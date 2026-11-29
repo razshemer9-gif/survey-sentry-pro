@@ -58,7 +58,6 @@
 
     --gradient-primary: linear-gradient(135deg, hsl(217 91% 38%) 0%, hsl(213 94% 56%) 100%);
     --gradient-hero: linear-gradient(160deg, hsl(217 91% 38%) 0%, hsl(199 89% 48%) 100%);
-    --gradient-soft: linear-gradient(180deg, hsl(214 95% 97%) 0%, hsl(210 40% 98%) 100%);
 
     --shadow-sm: 0 1px 2px hsl(217 91% 20% / 0.06);
     --shadow-md: 0 4px 14px -4px hsl(217 91% 25% / 0.12);
@@ -66,6 +65,22 @@
     --shadow-glow: 0 8px 28px -6px hsl(213 94% 56% / 0.45);
 
     --transition-base: all 0.22s cubic-bezier(0.4, 0, 0.2, 1);
+
+    /* ── Home, My Reports, Company Reports ──────────────────────────────
+       Named for what they are rather than for a colour, so the same class
+       serves both themes. The dark values are sampled from the approved
+       design; the light ones are the app's existing surfaces. */
+    --home-bg-top: 0 0% 100%;
+    --home-bg-bottom: 214 100% 98%;
+    --home-surface: #ffffff;
+    --home-surface-border: hsl(214 32% 89%);
+    --home-field: hsl(210 40% 96%);
+    --home-nav: rgba(255, 255, 255, 0.96);
+    --home-nav-active: hsl(214 95% 93%);
+    --gradient-soft: linear-gradient(180deg, hsl(var(--home-bg-top)) 0%, hsl(var(--home-bg-bottom)) 100%);
+    --home-cta-top: #1D7AE8;
+    --home-cta-bottom: #0B4FBF;
+    --home-muted: hsl(215 18% 42%);
   }
 
   .dark {
@@ -87,6 +102,28 @@
     --border: 217 33% 20%;
     --input: 217 33% 20%;
     --ring: 213 94% 56%;
+    /* Every screen's page background. Defined only in :root before, so in
+       dark mode the body kept a pale blue wash under dark cards. */
+    --gradient-soft: linear-gradient(180deg, hsl(var(--home-bg-top)) 0%, hsl(var(--home-bg-bottom)) 100%);
+    /* The bar at the top of the editor and the admin screens. It was left to
+       the light theme's blue gradient, and under the engineering preview to
+       a --header-bg that existed only in light — so in dark mode the bar had
+       no background of its own and its controls sat on bare page. */
+    --header-bg: 213 48% 14%;
+    --gradient-primary: linear-gradient(135deg, hsl(214 60% 15%) 0%, hsl(213 70% 23%) 100%);
+    --gradient-hero: hsl(var(--header-bg));
+
+    /* Sampled from the approved design. */
+    --home-bg-top: 210 72% 7%;
+    --home-bg-bottom: 210 72% 5%;
+    --home-surface: #182939;
+    --home-surface-border: #23384D;
+    --home-field: #182635;
+    --home-nav: rgba(21, 33, 46, 0.96);
+    --home-nav-active: #17385D;
+    --home-cta-top: #0D6DDC;
+    --home-cta-bottom: #00348A;
+    --home-muted: #93A7BD;
   }
 }
 
@@ -524,7 +561,32 @@ button:active, a:active { opacity: 0.85; }
    of these tokens, so a generated PDF is the same either way.
    ============================================================ */
 
+/* Shape, not colour: the same in either theme. */
 html.eng-ui {
+  --radius: 4px;
+  --r-sm: 2px;
+  --r-md: 3px;
+  --r-lg: 4px;
+  --r-xl: 4px;
+  --r-2xl: 4px;
+  --r-3xl: 6px;
+
+  --shadow-sm: none;
+  --shadow-md: 0 1px 2px hsl(222 24% 11% / 0.08);
+  --shadow-lg: 0 4px 14px -4px hsl(222 24% 11% / 0.28);
+  --shadow-glow: none;
+}
+
+/*
+ * The colours, and only in the light theme.
+ *
+ * `html.eng-ui` outranks `.dark`, so while these sat in the block above
+ * they won in dark mode too: --foreground became near-black and the two
+ * preview accounts read black text on a black screen — the greeting and
+ * "דוחות אחרונים" vanished. Dark mode now keeps the dark palette, and
+ * these apply where they were meant to.
+ */
+html.eng-ui:not(.dark) {
   --background: 220 14% 94%;
   --foreground: 222 24% 11%;
   --card: 0 0% 100%;
@@ -552,23 +614,10 @@ html.eng-ui {
   --input: 220 12% 74%;
   --ring: 211 100% 42%;
 
-  --radius: 4px;
-  --r-sm: 2px;
-  --r-md: 3px;
-  --r-lg: 4px;
-  --r-xl: 4px;
-  --r-2xl: 4px;
-  --r-3xl: 6px;
-
   --header-bg: 220 16% 13%;
   --gradient-primary: hsl(var(--header-bg));
   --gradient-hero: hsl(var(--header-bg));
   --gradient-soft: hsl(var(--background));
-
-  --shadow-sm: none;
-  --shadow-md: 0 1px 2px hsl(222 24% 11% / 0.08);
-  --shadow-lg: 0 4px 14px -4px hsl(222 24% 11% / 0.28);
-  --shadow-glow: none;
 }
 
 /* Figures line up in columns: costs, counts, dates, IDs. */
@@ -615,19 +664,58 @@ html.eng-ui {
   letter-spacing: 0.06em;
   opacity: 0.6;
 }
-.eng-ui :is(.brand-gradient, .hero-gradient) button.rounded-full {
+/*
+ * Back and Save, at the top of the report editor.
+ *
+ * They were two circles of white at 15% opacity. On the light blue header
+ * that was legible; on the dark one it was a smudge, and the consultant
+ * asked where the save button had gone — on a screen where leaving without
+ * saving is the one thing that costs an afternoon's work.
+ *
+ * Both are solid now, and they are not the same: Save is filled, Back is
+ * outlined. The one you must be able to find at a glance is the one that
+ * reads as a button.
+ */
+.toolbar-action {
+  border: 1px solid hsl(0 0% 100% / 0.6);
+  background: hsl(0 0% 100% / 0.2);
+  color: #fff;
+}
+.toolbar-action:hover {
+  background: hsl(0 0% 100% / 0.22);
+}
+.toolbar-action-primary {
+  border-color: #fff;
+  background: #fff;
+  color: hsl(214 70% 18%);
+  box-shadow: 0 1px 6px hsl(0 0% 0% / 0.25);
+}
+.toolbar-action-primary:hover {
+  background: hsl(0 0% 94%);
+}
+/* The engineering preview squares off the buttons in this bar and gives them
+   a 6%-white fill. That rule used to claim these two as well — same
+   specificity, later in the file — so it took the fill back and left a dark
+   icon on a dark box, which is exactly how the save button went missing. It
+   now excludes them: shape from the preview, colour from here. */
+.eng-ui :is(.brand-gradient, .hero-gradient) button.toolbar-action {
+  border-radius: 4px;
+}
+
+.eng-ui :is(.brand-gradient, .hero-gradient) button.rounded-full:not(.toolbar-action) {
   width: 2.25rem;
   height: 2.25rem;
   border-radius: 4px;
   border: 1px solid hsl(0 0% 100% / 0.16);
   background: hsl(0 0% 100% / 0.06);
 }
-.eng-ui :is(.brand-gradient, .hero-gradient) button.rounded-full:hover {
+.eng-ui :is(.brand-gradient, .hero-gradient) button.rounded-full:not(.toolbar-action):hover {
   background: hsl(0 0% 100% / 0.14);
 }
 
 /* ── Surfaces: borders carry the structure, not shadows ──────────────── */
-.eng-ui body { background: hsl(var(--background)); }
+/* Light only: in dark mode the page keeps the gradient every screen uses. */
+.eng-ui:not(.dark) body { background: hsl(var(--background)); }
 
 /* Section headings inside the report editor read as drawing-sheet labels. */
 .eng-ui h3.text-xs.text-primary {
@@ -712,4 +800,33 @@ html.eng-ui {
 .eng-ui .editor-total strong {
   font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   font-size: 1.125rem;
+}
+
+
+/* ── The Home surface ───────────────────────────────────────────────────
+   One gradient on the page itself rather than a panel behind the content,
+   so nothing has a visible edge the content has to sit inside. */
+/*
+ * The page's own background is painted on <body> — see --gradient-soft,
+ * which both themes now define from these same two colours. This used to
+ * carry the gradient AND a 100dvh minimum of its own, inside a shell that
+ * already reserves room for the bottom bar, so every screen was exactly
+ * one bottom-bar taller than the phone and scrolled with nowhere to go.
+ */
+.home-surface {
+  min-height: 100%;
+}
+
+.home-cta {
+  background: linear-gradient(180deg, var(--home-cta-top) 0%, var(--home-cta-bottom) 100%);
+}
+
+/* The one moment of motion on the screen, and only when the list has
+   actually been fetched. Respects a phone asked to keep still. */
+@media (prefers-reduced-motion: no-preference) {
+  .home-enter { animation: home-enter 220ms cubic-bezier(0.22, 1, 0.36, 1) both; }
+}
+@keyframes home-enter {
+  from { opacity: 0; transform: translateY(6px); }
+  to   { opacity: 1; transform: none; }
 }

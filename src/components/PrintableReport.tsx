@@ -15,7 +15,8 @@ import {
 } from "@/lib/element-stability";
 import { ELEMENT_STABILITY_HEADER_BANNER_APPROVAL, ELEMENT_STABILITY_HEADER_BANNER_SURVEY } from "@/lib/element-stability-banner";
 import { GENERAL_SAFETY_HEADER_BANNER_APPROVAL, GENERAL_SAFETY_HEADER_BANNER_SURVEY } from "@/lib/general-safety-banner";
-import { RISK_SURVEY_DEFAULT_FENCING_NOTE, RISK_SURVEY_SUBTITLE } from "@/lib/risk-survey";
+import { formatValidUntil, safetyClauses, splitItems } from "@/lib/general-safety";
+import { printableHazards, RISK_SURVEY_DEFAULT_FENCING_NOTE, RISK_SURVEY_SUBTITLE, riskApprovals, riskDisclaimers } from "@/lib/risk-survey";
 import { RISK_SURVEY_HEADER_BANNER } from "@/lib/risk-survey-banner";
 import React, { forwardRef } from "react";
 
@@ -66,14 +67,10 @@ export const PrintableReport = forwardRef<HTMLDivElement, Props>(({ report, sett
   // stamp seven times. See ./lib/report-signature.
   const settingsSignature = fmt.signatureImage || anySignature(settings);
 
-  const SAFETY_CLAUSES_FIXED = [
-    "המקום נבדק באזורים המיועדים להימצאות קהל בלבד.",
-    "מובהר בזאת כי האישור שנמסר הינו עבור השירות שהתקבל ונכון לרגע הבדיקה בלבד.",
-    "במידה ובוצע כל שינוי במקום לאחר הבדיקה, יש לעצור את הפעילות ולזמן בדיקה מחודשת.",
-    "במידה וקיימות מערכות חשמל ו/או גז, מחובת המזמין לזמן בדיקה.",
-    "אין לעשות כל שינוי במבנים אלא בידיעת הבודק ובאישורו. כל שינוי/שימוש שיעשה ללא אישור יהיה באחריות המזמין בלבד ותוקף האישור יבוטל.",
-  ];
-  const SAFETY_CLAUSE_6 = "אין האישור מתייחס לבטיחות המשתמשים אלא לבטיחות הסביבה.";
+  // The closing clauses, as this report prints them — see lib/general-safety.
+  const safetyClauseList = safetyClauses(report);
+  // Faults on one side, photographs that describe the place on the other.
+  const { findings: reportFindings, documentation: reportDocumentation } = splitItems(report);
 
   const itemTotal = (i: typeof report.items[0]) => (Number(i.estimatedCost) || 0) * (i.quantity ?? 1);
   const totalCost = report.items
@@ -103,6 +100,78 @@ export const PrintableReport = forwardRef<HTMLDivElement, Props>(({ report, sett
     { priority: undefined, label: "ממצאים נוספים", color: "#64748b", bg: "#f8fafc", border: "#e2e8f0" },
   ];
   const PRIORITY_BADGE_LABEL = ["דחוף", "גבוה", "רגיל"] as const;
+
+  /**
+   * A photograph that documents the place or the event rather than reporting
+   * a fault: a stage as it was built, the layout of a yard, a door that is
+   * perfectly in order. No number, no status, no cost — those belong to
+   * findings, and calling this one would misread the report.
+   */
+  const renderDocumentation = (item: typeof report.items[0], idx: number) => {
+    const photos = itemPhotos(item);
+    const text = [item.fieldNotes, item.notes].filter((t) => t && t.trim()).join("\n");
+    // One photograph gets room to be read; three share the row.
+    const perRow = Math.min(photos.length, 3) || 1;
+    const tileHeight = perRow === 1 ? 280 : perRow === 2 ? 210 : 150;
+    return (
+      <div
+        key={item.id}
+        data-pdf-no-break=""
+        style={{ border: "1px solid #e2e8f0", borderRadius: 14, overflow: "hidden", background: "#fff", pageBreakInside: "avoid" }}
+      >
+        <div data-pdf-no-break="" style={{ padding: "14px 20px 12px", background: "#f8fafc", borderBottom: "1px solid #e2e8f0" }}>
+          <div style={{ fontSize: 13, color: "#64748b", marginBottom: 3 }}>תיעוד {idx + 1}</div>
+          <div style={{ fontSize: 18, fontWeight: 700, color: "#0f172a" }}>{item.title}</div>
+          {text && text.split("\n").map((line, li) => (
+            <div key={li} data-pdf-no-break="" style={{ marginTop: li === 0 ? 8 : 0, fontSize: 15, color: "#334155", lineHeight: 1.7, whiteSpace: "pre-wrap" }}>
+              {line}
+            </div>
+          ))}
+        </div>
+        {photos.length > 0 && (
+          // Side by side, in equal-height tiles.
+          //
+          // Laying three photographs out two to a row once left a portrait
+          // one beside a landscape one at different heights, with the third
+          // hanging alone; stacking them instead gave each a third of a page.
+          // So: a row of tiles of one height, each photograph centred inside
+          // its own tile at its own shape. Heights line up whatever the
+          // orientation, nothing is cropped, and the whole row costs about a
+          // sixth of a page instead of three times that. Anyone who wants a
+          // closer look zooms, which is what a PDF on a screen is for.
+          <div style={{ padding: 14, display: "flex", flexWrap: "wrap", justifyContent: "center", gap: 10 }}>
+            {photos.map((src, i) => (
+              <div
+                key={i}
+                data-pdf-no-break=""
+                style={{
+                  flex: `0 0 calc(${100 / perRow}% - ${((perRow - 1) * 10) / perRow}px)`,
+                  height: tileHeight,
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "center",
+                }}
+              >
+                <img
+                  src={src}
+                  alt={item.title || `תיעוד ${idx + 1}`}
+                  style={{
+                    display: "block",
+                    maxWidth: "100%",
+                    maxHeight: "100%",
+                    width: "auto",
+                    height: "auto",
+                    borderRadius: 10,
+                    border: "1px solid #e2e8f0",
+                  }}
+                />
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+    );
+  };
 
   const renderItem = (item: typeof report.items[0], globalIdx: number) => {
     const refPhotos = item.referencePhotos && item.referencePhotos.length > 0
@@ -816,6 +885,9 @@ export const PrintableReport = forwardRef<HTMLDivElement, Props>(({ report, sett
     const accent = "#1e3a8a";
     const fencingNote = report.riskFencingNote ?? RISK_SURVEY_DEFAULT_FENCING_NOTE;
     const showFencingNote = report.riskFencingNoteEnabled !== false && fencingNote.trim().length > 0;
+    const riskHazards = printableHazards(report.items);
+    const riskApprovalList = riskApprovals(report);
+    const riskDisclaimerList = riskDisclaimers(report);
 
     return (
       // data-pdf-page-numbers: opt-in digits-only "1 / N" page indicator
@@ -850,26 +922,47 @@ export const PrintableReport = forwardRef<HTMLDivElement, Props>(({ report, sett
             </div>
           )}
 
-          {/* Photo cards — 2 per row; image + caption never split across pages */}
-          {report.items.length > 0 ? (
-            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 16 }}>
-              {report.items.map((item) => (
-                <div key={item.id} data-pdf-no-break="" style={{ border: "1px solid #e2e8f0", borderRadius: 12, overflow: "hidden", background: "#fff" }}>
-                  {item.photo && (
-                    <div style={{ width: "100%", height: 210, background: "#f8fafc", display: "flex", alignItems: "center", justifyContent: "center" }}>
-                      <img src={item.photo} alt="" crossOrigin="anonymous" style={{ maxWidth: "100%", maxHeight: "100%", objectFit: "contain", display: "block" }} />
-                    </div>
-                  )}
-                  {item.fieldNotes && (
-                    <div style={{ padding: "10px 14px", fontSize: 13, lineHeight: 1.65, color: "#1e293b", textAlign: "center" }}>
-                      {item.fieldNotes}
-                    </div>
-                  )}
+          {/* The hazards, as a table rather than a grid of cards.
+              Cards put a photograph beside a line of text and let the page
+              decide how they lined up, so a survey with photographs of
+              different shapes came out as a ragged patchwork. A table gives
+              every hazard the same three columns in the same order — the
+              same shape the element-stability report uses, which is the one
+              the office already reads.
+
+              A hazard with no photograph or no words still occupies its row:
+              the number column is what makes the list countable, and a gap
+              in it would be read as a hazard that went missing. One with
+              neither is left out before it gets here, by printableHazards. */}
+          {riskHazards.length > 0 ? (
+            <div style={{ marginTop: 4, border: `1px solid ${accent}`, direction: "rtl", fontSize: 13 }}>
+              <div data-pdf-no-break="" style={{ display: "grid", gridTemplateColumns: "56px 1fr 1fr", background: "#eff6ff", fontWeight: 800 }}>
+                <div style={{ padding: "8px 6px", borderLeft: `1px solid ${accent}`, textAlign: "center" }}>מס׳</div>
+                <div style={{ padding: "8px 6px", borderLeft: `1px solid ${accent}`, textAlign: "center" }}>תמונה</div>
+                <div style={{ padding: "8px 6px", textAlign: "center" }}>תיאור המפגע</div>
+              </div>
+              {riskHazards.map((item, i) => (
+                <div key={item.id} data-pdf-no-break="" style={{ display: "grid", gridTemplateColumns: "56px 1fr 1fr", borderTop: `1px solid ${accent}` }}>
+                  <div style={{ padding: "10px 6px", borderLeft: `1px solid ${accent}`, textAlign: "center", fontWeight: 700, color: accent }}>{i + 1}</div>
+                  <div style={{ padding: 10, borderLeft: `1px solid ${accent}` }}>
+                    {item.photo && (
+                      /* Capped, and keeping its own shape. At the full width
+                         of the column a portrait photograph came out some
+                         510 points tall — most of a page for one hazard,
+                         which is the table turning back into a column of
+                         cards. Anyone who wants a closer look zooms. */
+                      <img src={item.photo} alt={`מפגע ${i + 1}`} crossOrigin="anonymous"
+                        style={{ maxWidth: "100%", maxHeight: 220, width: "auto", height: "auto", display: "block", margin: "0 auto", borderRadius: 6, border: "1px solid #e2e8f0" }} />
+                    )}
+                  </div>
+                  <div style={{ padding: 10, fontSize: 13, lineHeight: 1.7, color: "#1e293b", whiteSpace: "pre-wrap", textAlign: "right", unicodeBidi: "plaintext" }}>
+                    {item.fieldNotes}
+                  </div>
                 </div>
               ))}
             </div>
           ) : (
-            <div style={{ fontSize: 14, color: "#94a3b8", textAlign: "center", padding: "40px 0" }}>לא נוספו תמונות</div>
+            <div style={{ fontSize: 14, color: "#94a3b8", textAlign: "center", padding: "40px 0" }}>לא נוספו מפגעים</div>
           )}
 
           {/* Fencing note — appears once, at the very end, framed across the page width */}
@@ -877,6 +970,50 @@ export const PrintableReport = forwardRef<HTMLDivElement, Props>(({ report, sett
             <div data-pdf-no-break="" style={{ marginTop: 28, border: `2px solid ${accent}`, borderRadius: 12, padding: "16px 20px", background: "#f0f4ff" }}>
               <div style={{ fontWeight: 800, color: accent, fontSize: 14, marginBottom: 6 }}>הנחיה לעניין הגדרות</div>
               <div style={{ fontSize: 13, lineHeight: 1.7, color: "#1e293b", whiteSpace: "pre-wrap" }}>{fencingNote}</div>
+            </div>
+          )}
+
+          {/* Required approvals.
+              Opt-out, so an untouched report prints all five: see
+              riskApprovals. A report whose list was deliberately emptied
+              prints no table at all rather than an empty one. */}
+          {riskApprovalList.length > 0 && (
+            <div data-pdf-no-break="" style={{ marginTop: 28, border: `2px solid ${accent}`, borderRadius: 12, padding: "16px 20px", background: "#f0f4ff", pageBreakInside: "avoid" }}>
+              <div style={{ fontWeight: 800, color: accent, fontSize: 14, marginBottom: 10 }}>אישורים נדרשים</div>
+              <div style={{ direction: "rtl", fontSize: 13, border: `1px solid ${accent}`, borderRadius: 6, overflow: "hidden" }}>
+                <div style={{ display: "flex", background: accent, color: "#ffffff", fontWeight: 700 }}>
+                  <div style={{ flex: 1, padding: "7px 12px", textAlign: "right" }} />
+                  <div style={{ width: 72, padding: "7px 12px", textAlign: "center", borderRight: "1px solid rgba(255,255,255,0.3)" }}>נדרש</div>
+                </div>
+                {riskApprovalList.map((approval, i) => (
+                  <div key={approval} style={{ display: "flex", background: i % 2 === 0 ? "#ffffff" : "#f8fafc", borderTop: "1px solid #cbd5e1" }}>
+                    <div style={{ flex: 1, padding: "8px 12px" }}>{approval}</div>
+                    <div style={{ width: 72, padding: "8px 12px", textAlign: "center", borderRight: "1px solid #cbd5e1" }}>
+                      <span style={{ display: "inline-block", width: 13, height: 13, background: accent, borderRadius: 3 }} />
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {/* Disclaimers — what the survey is, and what it is not.
+              Numbered, because they get referred to by number. Each clause
+              is marked rather than the block as a whole: nine of them will
+              not fit on the tail of a page, and a block that cannot fit
+              anywhere would be pushed to a page of its own with the rest of
+              the report left short. A clause, though, always fits. */}
+          {riskDisclaimerList.length > 0 && (
+            <div style={{ marginTop: 28, border: `1px solid ${accent}`, borderRadius: 12, padding: "16px 20px", background: "#f8fafc" }}>
+              <div data-pdf-no-break="" style={{ fontWeight: 800, color: accent, fontSize: 14, marginBottom: 10 }}>הערות וסייגים</div>
+              <div style={{ direction: "rtl" }}>
+                {riskDisclaimerList.map((line, i) => (
+                  <div key={i} data-pdf-no-break="" style={{ display: "flex", alignItems: "flex-start", gap: 8, marginBottom: 7 }}>
+                    <span style={{ flexShrink: 0, fontWeight: 700, minWidth: 20, textAlign: "right", fontSize: 12.5, color: accent }}>{i + 1}.</span>
+                    <span style={{ flex: 1, fontSize: 12.5, lineHeight: 1.75, color: "#1e293b", whiteSpace: "pre-wrap", unicodeBidi: "plaintext" }}>{line}</span>
+                  </div>
+                ))}
+              </div>
             </div>
           )}
 
@@ -1636,7 +1773,7 @@ export const PrintableReport = forwardRef<HTMLDivElement, Props>(({ report, sett
               style={{ width: "100%", height: 400, display: "block" }}
             />
           )}
-          <div style={{
+          <div data-pdf-no-break="" style={{
             padding: "24px 28px",
             display: "grid",
             gridTemplateColumns: "1fr 1fr",
@@ -1652,6 +1789,9 @@ export const PrintableReport = forwardRef<HTMLDivElement, Props>(({ report, sett
             )}
             <Field label="כתובת" value={report.address} />
             <Field label="תאריך הסקר" value={formatHebrewDate(report.surveyDate)} />
+            {report.surveyType === "general_safety" && report.safetyValidUntil && (
+              <Field label="תוקף האישור" value={formatValidUntil(report.safetyValidUntil)} />
+            )}
             {report.surveyType !== "general_safety" && report.buildingType && (
               <Field
                 label="סוג הבניין"
@@ -1708,12 +1848,19 @@ export const PrintableReport = forwardRef<HTMLDivElement, Props>(({ report, sett
 
       {/* CHECKLIST PAGE(S) */}
       <section style={{ padding: "48px", background: "#fff" }}>
+        {/* The heading only when there is something under it.
+            A survey whose items are all documentation has no findings, and
+            this printed as a title, a rule and then a gap — which to a
+            client reads as a section that went missing, not as one that was
+            never needed. */}
+        {reportFindings.length > 0 && (
+        <>
         <PageHeader title="חוות דעת מקצועית" company={settings.companyName} accentColor={surveyConfig.color} />
 
         <div style={{ marginTop: 24, display: "flex", flexDirection: "column", gap: 14 }}>
           {hasPriorities
             ? PRIORITY_GROUPS.flatMap(({ priority, label, color, bg, border }) => {
-                const groupItems = report.items.filter(i => i.priority === priority);
+                const groupItems = reportFindings.filter(i => i.priority === priority);
                 if (groupItems.length === 0) return [];
                 return [
                   <div
@@ -1724,37 +1871,43 @@ export const PrintableReport = forwardRef<HTMLDivElement, Props>(({ report, sett
                     <span style={{ fontSize: 16, fontWeight: 800, color }}>{label}</span>
                     <span style={{ fontSize: 13, color: "#64748b", marginRight: "auto" }}>({groupItems.length} ממצאים)</span>
                   </div>,
-                  ...groupItems.map(item => renderItem(item, report.items.indexOf(item))),
+                  ...groupItems.map(item => renderItem(item, reportFindings.indexOf(item))),
                 ];
               })
-            : report.items.map((item, idx) => renderItem(item, idx))
+            : reportFindings.map((item, idx) => renderItem(item, idx))
           }
         </div>
+        </>
+        )}
+
+        {/* What was photographed to describe the place, not to report a fault. */}
+        {reportDocumentation.length > 0 && (
+          <div style={{ marginTop: 32 }}>
+            <PageHeader title="תיעוד המקום" company={settings.companyName} accentColor={surveyConfig.color} />
+            <div style={{ marginTop: 20, display: "flex", flexDirection: "column", gap: 14 }}>
+              {reportDocumentation.map((item, idx) => renderDocumentation(item, idx))}
+            </div>
+          </div>
+        )}
 
         {/* Disclaimer clauses — general_safety: 1-5 always, 6 conditional */}
-        {report.surveyType === "general_safety" && (
-          <div data-pdf-page-break="" style={{ marginTop: 32, border: "2px solid #1e3a8a", borderRadius: 14, padding: "20px 24px", backgroundColor: "#f0f4ff" }}>
-            <h3 style={{ margin: "0 0 14px", fontSize: 17, fontWeight: 800, color: "#1e3a8a" }}>הערות וסייגים</h3>
+        {report.surveyType === "general_safety" && safetyClauseList.length > 0 && (
+          <div data-pdf-no-break="" style={{ marginTop: 32, border: "2px solid #1e3a8a", borderRadius: 14, padding: "20px 24px", backgroundColor: "#f0f4ff", pageBreakInside: "avoid" }}>
+            <h3 data-pdf-no-break="" style={{ margin: "0 0 14px", fontSize: 17, fontWeight: 800, color: "#1e3a8a" }}>הערות וסייגים</h3>
             <div style={{ direction: "rtl" }}>
-              {SAFETY_CLAUSES_FIXED.map((clause, idx) => (
-                <div key={idx} style={{ display: "flex", alignItems: "flex-start", marginBottom: 6, gap: 8 }}>
+              {safetyClauseList.map((clause, idx) => (
+                <div key={idx} data-pdf-no-break="" style={{ display: "flex", alignItems: "flex-start", marginBottom: 6, gap: 8 }}>
                   <span style={{ flexShrink: 0, fontWeight: 700, minWidth: 22, textAlign: "right", fontSize: 13, color: "#1e293b" }}>{idx + 1}.</span>
                   <span style={{ flex: 1, fontSize: 13, lineHeight: 1.8, color: "#1e293b" }}>{clause}</span>
                 </div>
               ))}
-              {(report.selectedClauses === undefined || report.selectedClauses.includes(5)) && (
-                <div style={{ display: "flex", alignItems: "flex-start", marginBottom: 6, gap: 8 }}>
-                  <span style={{ flexShrink: 0, fontWeight: 700, minWidth: 22, textAlign: "right", fontSize: 13, color: "#1e293b" }}>6.</span>
-                  <span style={{ flex: 1, fontSize: 13, lineHeight: 1.8, color: "#1e293b" }}>{SAFETY_CLAUSE_6}</span>
-                </div>
-              )}
             </div>
           </div>
         )}
 
         {/* Required approvals — general_safety only */}
         {report.surveyType === "general_safety" && (report.requiredApprovals?.length ?? 0) > 0 && (
-          <div data-pdf-page-break="" style={{ marginTop: 32, border: "2px solid #1e3a8a", borderRadius: 14, padding: "20px 24px", backgroundColor: "#f0f4ff" }}>
+          <div data-pdf-no-break="" style={{ marginTop: 32, border: "2px solid #1e3a8a", borderRadius: 14, padding: "20px 24px", backgroundColor: "#f0f4ff", pageBreakInside: "avoid" }}>
             <h3 style={{ margin: "0 0 12px", fontSize: 17, fontWeight: 800, color: "#1e3a8a" }}>אישורים נדרשים</h3>
             <div style={{ direction: "rtl", fontSize: 14, border: "1px solid #1e3a8a", borderRadius: 6, overflow: "hidden" }}>
               <div style={{ display: "flex", backgroundColor: "#1e3a8a", color: "#ffffff", fontWeight: 700 }}>
@@ -1775,7 +1928,7 @@ export const PrintableReport = forwardRef<HTMLDivElement, Props>(({ report, sett
 
         {/* Opinion summary */}
         {report.accessibilityComplianceStatus && (
-          <div style={{ marginTop: 32, border: "2px solid #1e3a8a", borderRadius: 14, padding: "20px 24px", backgroundColor: "#f0f4ff", pageBreakInside: "avoid" }}>
+          <div data-pdf-no-break="" style={{ marginTop: 32, border: "2px solid #1e3a8a", borderRadius: 14, padding: "20px 24px", backgroundColor: "#f0f4ff", pageBreakInside: "avoid" }}>
             <h3 style={{ margin: "0 0 12px", fontSize: 17, fontWeight: 800, color: "#1e3a8a" }}>
               {report.surveyType === "general_safety" ? "סיכום ממצאי הבדיקה:" : "סיכום חוות הדעת:"}
             </h3>
@@ -1820,8 +1973,8 @@ export const PrintableReport = forwardRef<HTMLDivElement, Props>(({ report, sett
           <div style={{ marginTop: 40, pageBreakInside: "avoid" }}>
             {report.generalNotes && (
               <>
-                <h3 style={{ margin: "0 0 8px", fontSize: 18, color: "#1e3a8a" }}>הערות כלליות</h3>
-                <div style={{ whiteSpace: "pre-wrap", lineHeight: 1.7, background: "#f8fafc", border: "1px solid #e2e8f0", borderRadius: 12, padding: 16, fontSize: 14, marginBottom: 32 }}>
+                <h3 data-pdf-no-break="" style={{ margin: "0 0 8px", fontSize: 18, color: "#1e3a8a" }}>הערות כלליות</h3>
+                <div data-pdf-no-break="" style={{ whiteSpace: "pre-wrap", lineHeight: 1.7, background: "#f8fafc", border: "1px solid #e2e8f0", borderRadius: 12, padding: 16, fontSize: 14, marginBottom: 32 }}>
                   {report.generalNotes}
                 </div>
               </>
@@ -1875,7 +2028,7 @@ export const PrintableReport = forwardRef<HTMLDivElement, Props>(({ report, sett
               </div>
             )}
 
-            <h3 style={{ margin: "0 0 12px", fontSize: 18, color: "#1e3a8a" }}>פרטי עורך הדוח</h3>
+            <h3 data-pdf-no-break="" style={{ margin: "0 0 12px", fontSize: 18, color: "#1e3a8a" }}>פרטי עורך הדוח</h3>
             <div style={{ fontSize: 14, color: "#334155", lineHeight: 2 }}>
               {(fmt.professionalName || settings.consultantName) && (
                 <div><strong>שם:</strong> {fmt.professionalName || settings.consultantName}</div>
@@ -1930,9 +2083,16 @@ function Field({ label, value, dark }: { label: string; value?: string; dark?: b
   );
 }
 
+/**
+ * A section heading in the printed report.
+ *
+ * data-pdf-no-break, because without it a page boundary could land inside
+ * the heading itself: "חוות דעת מקצועית" came out with its top half on one
+ * page and its underline on the next.
+ */
 function PageHeader({ title, company, accentColor }: { title: string; company: string; accentColor?: string }) {
   return (
-    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", borderBottom: `3px solid ${accentColor ?? "#2563eb"}`, paddingBottom: 12 }}>
+    <div data-pdf-no-break="" style={{ display: "flex", justifyContent: "space-between", alignItems: "center", borderBottom: `3px solid ${accentColor ?? "#2563eb"}`, paddingBottom: 12 }}>
       <h2 style={{ margin: 0, fontSize: 28, color: "#1e3a8a", fontWeight: 800 }}>{title}</h2>
       <div style={{ fontSize: 13, color: "#64748b" }}>{company}</div>
     </div>

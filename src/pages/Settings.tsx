@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { ArrowRight, BookOpen, Save, Users } from "lucide-react";
+import { ArrowRight, BookOpen, LogOut, Save, Users } from "lucide-react";
 import { toast } from "sonner";
 
 import { AppShell } from "@/components/AppShell";
@@ -13,11 +13,18 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { PhotoPicker } from "@/components/PhotoPicker";
 import { ConsultantSettings, SurveyReportFormat, SurveyType, SURVEY_TYPES } from "@/lib/types";
 import { ELEMENT_STABILITY_DEFAULT_TERMS } from "@/lib/element-stability";
-import { loadUserSettings, saveUserSettings } from "@/lib/storage";
+import { TimeoutError } from "@/lib/async";
+import { currentUserId } from "@/lib/current-user";
+import { loadUserSettings, publishDisplayName, saveUserSettings } from "@/lib/storage";
 import { cn } from "@/lib/utils";
+import { signOut } from "@/lib/auth";
+import { supabase } from "@/lib/supabase";
+import { clearCacheFor } from "@/lib/offline-db";
+import { ThemeToggle } from "@/components/ThemeToggle";
 import { useAuth } from "@/contexts/AuthContext";
 import { Switch } from "@/components/ui/switch";
 import { useCanPreviewEngUi, useEngUi } from "@/hooks/use-eng-ui";
+import { buildLabel } from "@/lib/build-version";
 import { setEngUiPreferred } from "@/lib/eng-ui";
 
 const SETTINGS_TAB_KEY = "settings:lastTab";
@@ -37,6 +44,10 @@ export default function Settings() {
   const { user, isAdmin } = useAuth();
   const [s, setS] = useState<ConsultantSettings | null>(null);
   const [savingType, setSavingType] = useState<SurveyType | null>(null);
+  const [savingAccount, setSavingAccount] = useState(false);
+  /** What the display name was when it last reached the server, so the
+   *  button beside it is live only when there is something to save. */
+  const [savedDisplayName, setSavedDisplayName] = useState("");
   const canPreview = useCanPreviewEngUi();
   const eng = useEngUi();
   // New design: reopen on the tab used last time — most consultants work in
@@ -55,7 +66,10 @@ export default function Settings() {
 
   useEffect(() => {
     if (!user) return;
-    loadUserSettings(user.id).then(setS);
+    loadUserSettings(user.id).then((loaded) => {
+      setS(loaded);
+      setSavedDisplayName(loaded.displayName ?? "");
+    });
   }, [user]);
 
   if (!s) return null;
@@ -78,31 +92,84 @@ export default function Settings() {
     );
   };
 
+  /**
+   * Say which kind of failure this was.
+   *
+   * "שגיאה בשמירת ההגדרות" is true of every one of them and useful for
+   * none: it does not say whether to try again in a second or to stop and
+   * ring somebody. A save that ran out of time is almost always the
+   * connection, and the one thing worth saying is that nothing was lost —
+   * the form is still filled in, and pressing save again is the whole fix.
+   */
+  const reportSaveFailure = (err: unknown, what: string) => {
+    const timedOut = err instanceof TimeoutError;
+    toast.error(timedOut ? `${what} — השרת לא השיב` : what, {
+      description: timedOut
+        ? "מה שמילאת עדיין כאן. נסה לשמור שוב, או מאוחר יותר אם אין חיבור."
+        : "מה שמילאת עדיין כאן. אפשר לנסות שוב.",
+    });
+  };
+
   const handleSave = async (type: SurveyType) => {
     if (!user || !s) return;
     setSavingType(type);
     try {
       await saveUserSettings(user.id, s);
       toast.success("ההגדרות נשמרו");
-    } catch {
-      toast.error("שגיאה בשמירת ההגדרות");
+    } catch (err) {
+      reportSaveFailure(err, "ההגדרות לא נשמרו");
     } finally {
       setSavingType(null);
     }
   };
 
+  const handleSaveAccount = async () => {
+    if (!user || !s) return;
+    setSavingAccount(true);
+    try {
+      await saveUserSettings(user.id, s);
+      // Also where everyone else's screens can read it — the monthly hours
+      // summary and the company report list name people from the profile.
+      await publishDisplayName(user.id, s.displayName ?? "");
+      setSavedDisplayName(s.displayName ?? "");
+      toast.success("השם נשמר");
+    } catch (err) {
+      reportSaveFailure(err, "השם לא נשמר");
+    } finally {
+      setSavingAccount(false);
+    }
+  };
+
   const headerTitle   = isAdmin ? "הגדרות מערכת" : "הגדרות אישיות";
+  async function handleSignOut() {
+    // Drop this account's cached reports before letting go of the session:
+    // the next person to sign in on this phone must not find them. Anything
+    // still waiting to be sent is left alone, and goes up on the next sign-in.
+    try {
+      // Bounded: signing out is the one thing that must always be possible,
+      // and it used to wait on a server that might never answer — the same
+      // stuck button, in the one place with no way around it.
+      const userId = await currentUserId();
+      if (userId) await clearCacheFor(userId);
+    } catch (err) {
+      console.warn("[sign-out] could not clear the cached reports", err);
+    }
+    await signOut();
+    navigate("/auth");
+  }
+
   const headerSubtitle = isAdmin
     ? "בחר סוג סקר וערוך את ההגדרות שלו"
     : "עדכן את הפרטים האישיים שלך";
 
   return (
     <AppShell>
-      <header className="brand-gradient text-primary-foreground px-5 pb-5 pt-4 safe-top rounded-b-3xl shadow-elev">
+      <header className="brand-gradient text-white px-5 pb-5 pt-4 safe-top rounded-b-3xl shadow-elev">
         <div className="flex items-center justify-between">
           <button
             onClick={() => navigate("/")}
-            className="grid h-10 w-10 place-items-center rounded-full bg-white/15"
+            aria-label="חזרה למסך הבית"
+            className="toolbar-action grid h-10 w-10 place-items-center rounded-full transition-colors"
           >
             <ArrowRight className="h-5 w-5" />
           </button>
@@ -572,8 +639,63 @@ export default function Settings() {
           })}
         </Tabs>
 
-        <p className="pb-2 pt-3 text-center text-xs text-muted-foreground">
+        {/* Yours, not a report's.
+            The display name sat inside the survey-type tabs, among the
+            fields that are printed on a דוח, which read as though each
+            survey type could be greeted differently. It belongs here, with
+            the other two things that are about you and not about a report:
+            which theme you see, and the way out. */}
+        <section className="mt-6 space-y-3 rounded-2xl border border-border bg-card p-4">
+          <h2 className="text-sm font-bold">החשבון שלך</h2>
+
+          <Field label="שם לתצוגה">
+            <div className="flex gap-2">
+              <Input
+                className="flex-1"
+                placeholder="איך לפנות אליך במסך הבית"
+                value={s.displayName ?? ""}
+                onChange={(e) =>
+                  setS((prev) =>
+                    prev ? { ...prev, displayName: e.target.value || undefined } : prev,
+                  )
+                }
+              />
+              <Button
+                onClick={handleSaveAccount}
+                disabled={savingAccount || (s.displayName ?? "") === savedDisplayName}
+                className="shrink-0 gap-2 rounded-xl"
+              >
+                <Save className="h-4 w-4" />
+                {savingAccount ? "שומר..." : "שמירה"}
+              </Button>
+            </div>
+          </Field>
+
+          <div className="flex items-center justify-between gap-3 pt-1">
+            <span className="text-sm font-semibold">מצב תצוגה</span>
+            <ThemeToggle />
+          </div>
+
+          {/* Signing out used to sit in the bar at the bottom of every
+              screen, one slip away from the button beside it. */}
+          <Button
+            onClick={handleSignOut}
+            variant="outline"
+            size="lg"
+            className="w-full gap-2 rounded-2xl text-destructive hover:bg-destructive/10 hover:text-destructive"
+          >
+            <LogOut className="h-5 w-5" />
+            יציאה מהחשבון
+          </Button>
+        </section>
+
+        <p className="pt-4 text-center text-xs text-muted-foreground">
           ההגדרות נשמרות בענן ומשויכות לחשבונך
+        </p>
+        {/* So "which version am I on?" has an answer, instead of being
+            guessed at from what is or is not on screen. */}
+        <p className="pb-2 pt-1 text-center text-[11px] text-muted-foreground/70">
+          {buildLabel()}
         </p>
       </div>
     </AppShell>

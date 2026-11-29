@@ -95,6 +95,10 @@ export interface ChecklistItem {
   quantity?: number;     // units (default 1); total = estimatedCost × quantity
   includeInCost?: boolean;
   priority?: 0 | 1 | 2; // קדימות לתיקון (0=דחוף, 1=גבוה, 2=רגיל)
+  /** Not a fault: a photograph and a line describing the place or the event
+   *  itself. Printed in its own section, counted in no total, given no
+   *  status. See lib/general-safety. */
+  documentation?: boolean;
   // One item can carry several photos: the first lives in `photo` and the
   // rest in `photos`, so a report written before that still opens correctly.
   // Read and write them through ./item-photos, never directly.
@@ -155,6 +159,10 @@ export interface SurveyReport {
   signatureDate?: string;
   signatureConsultantName?: string;
 
+  /** A mark the consultant puts on this report by hand — see
+   *  ./report-mark. Never set by the app, and never printed. */
+  mark?: "green" | "red";
+
   // Account that owns this report. Stamped from the row's device_id when a
   // report is loaded, so that an admin editing someone else's report saves it
   // back under the ORIGINAL author rather than taking it over. Undefined for a
@@ -169,8 +177,17 @@ export interface SurveyReport {
   reportMode?: "survey" | "approval";
   // Required approvals (general_safety only)
   requiredApprovals?: string[];
-  // Predefined disclaimer clauses (general_safety only) — indices of selected clauses
+  // Predefined disclaimer clauses (general_safety only) — indices of selected
+  // clauses. Superseded by safetyClauses below, and kept because reports
+  // written before the list could be edited still print from it.
   selectedClauses?: number[];
+  /** general_safety: the closing clauses as this report prints them, once
+   *  the consultant has edited the list. See lib/general-safety. */
+  safetyClauses?: string[];
+  /** general_safety: how long the approval holds — "YYYY-MM-DD" or
+   *  "YYYY-MM-DDTHH:mm". An approval for one evening is as common as one
+   *  for a year. */
+  safetyValidUntil?: string;
   // Education-safety inspection table — selected row numbers (1..20) that appear in PDF
   eduInspectionRows?: number[];
   // Education-safety free-text notes (appears above the inspection table in PDF)
@@ -219,6 +236,14 @@ export interface SurveyReport {
   riskInspectorName?: string;        // שם עורך הדו"ח
   riskFencingNote?: string;          // הנחיה בנושא גידור — free text, editable
   riskFencingNoteEnabled?: boolean;  // allows hiding the note entirely
+  /**
+   * The disclaimers printed under the required approvals.
+   *
+   * Unset means the standard set; an edited list replaces it wholesale, and
+   * an empty one prints nothing. Same shape as stabilityTerms, so the editor
+   * that reorders and removes them is the one people already know.
+   */
+  riskDisclaimers?: string[];
   // ── Form 8 — חוות דעת מורשה נגישות (טופס 8) ────────────────────────────────
   // חלק א' — פרטי העסק (report-specific; never taken from the sample DOCX)
   form8LocalAuthority?: string;      // אל: רשות רישוי עסקים __
@@ -327,6 +352,9 @@ export interface SurveyReportFormat {
 export interface ConsultantSettings {
   companyName: string;
   consultantName: string;
+  /** What the app calls this person on screen. Falls back to consultantName;
+   *  never an e-mail address — see lib/display-name. */
+  displayName?: string;
   license: string; // מספר רישוי שירות (מורשה נגישות)
   phone: string;
   email: string;

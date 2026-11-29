@@ -17,13 +17,11 @@ import { supabase } from "./supabase";
  * device — never a network call, because every cache read waits on it.
  * Null when nobody is signed in, which shows nothing rather than everything.
  */
-async function currentUserId(): Promise<string | null> {
-  const { data: { session } } = await supabase.auth.getSession();
-  return session?.user?.id ?? null;
-}
 import { RISK_SURVEY_DEFAULT_FENCING_NOTE } from "./risk-survey";
 import { FORM8_REQUIREMENTS } from "./form8-data";
-import { withTimeout } from "./async";
+import { withDeadline, withTimeout } from "./async";
+import { currentUserId, requireUserId as getUserId } from "./current-user";
+import { copyOfReport } from "./duplicate-report";
 import { cacheSettings, cachedSettings, resolveSettings } from "./settings-cache";
 import {
   getAllCachedReports,
@@ -33,16 +31,11 @@ import {
   markDeletedLocally,
   putCachedReport,
 } from "./offline-db";
-import { remoteGetReport, remoteListReports, remoteListReportAuthors, remoteListReportSummaries } from "./reports-remote";
+import { remoteGetReport, remoteListReports, remoteListReportAuthors, remoteListReportSummaries, remoteSetProfileName } from "./reports-remote";
 import { startSyncEngine, syncPendingReports } from "./sync-engine";
 
 const K_TEMPLATES = "ans.templates.v1";
 
-async function getUserId(): Promise<string> {
-  const { data: { user } } = await supabase.auth.getUser();
-  if (!user) throw new Error("משתמש לא מחובר");
-  return user.id;
-}
 
 function read<T>(key: string, fallback: T): T {
   try {
@@ -74,6 +67,81 @@ export function getLastRefreshError(): string | null {
 // mean tens of megabytes. The old 6s budget was tuned for "my reports only"
 // and is far too tight for that on a mobile connection.
 const LIST_TIMEOUT_MS = 30_000;
+
+/**
+ * Everything this device already holds, with no network at all.
+ *
+ * This is what the screen should draw first. listReports() below waits on two
+ * remote calls before it returns anything — the list of names, then every
+ * recent report in full, megabytes of photographs — so on a slow connection
+ * the consultant watched a spinner for up to a minute with a cache sitting
+ * on the device that could have answered at once.
+ *
+ * The sync engine is started here too, so work queued offline goes up whether
+ * or not anybody waits for the refresh.
+ */
+export async function cachedReports(): Promise<SurveyReport[]> {
+  startSyncEngine();
+  const userId = await currentUserId();
+  const cached = await getAllCachedReports(userId);
+  return cached.sort((a, b) => (b.updatedAt ?? 0) - (a.updatedAt ?? 0));
+}
+
+/**
+ * The same refresh listReports() does, but in two steps, each handed to the
+ * caller as soon as it is ready.
+ *
+ * The names arrive first and complete the list; the full reports follow and
+ * only add offline reach. Nothing here is awaited by the screen — it draws
+ * from the cache and takes these as they come.
+ */
+export async function refreshReports(
+  onReady?: (reports: SurveyReport[]) => void,
+): Promise<SurveyReport[]> {
+  lastRefreshError = null;
+  const userId = await currentUserId();
+
+  const merge = async (summaries: SurveyReport[]) => {
+    const cached = await getAllCachedReports(userId);
+    const byId = new Set(cached.map((r) => r.id));
+    return [...cached, ...summaries.filter((r) => !byId.has(r.id))]
+      .sort((a, b) => (b.updatedAt ?? 0) - (a.updatedAt ?? 0));
+  };
+
+  let summaries: SurveyReport[] = [];
+  try {
+    summaries = await withTimeout(remoteListReportSummaries(), LIST_TIMEOUT_MS, [] as SurveyReport[]);
+    onReady?.(await merge(summaries));
+  } catch (err) {
+    const detail = err instanceof Error ? err.message : String((err as { message?: string })?.message ?? err);
+    lastRefreshError = `שגיאה בטעינת רשימת הדוחות: ${detail}`;
+    console.error("[refreshReports] summary fetch failed:", err);
+  }
+
+  // Best-effort, and deliberately second: this is the heavy one. Failing here
+  // costs offline access to the newest reports, nothing more.
+  try {
+    const TIMED_OUT = Symbol("timeout");
+    const remote = await withTimeout<SurveyReport[] | typeof TIMED_OUT>(
+      remoteListReports(),
+      LIST_TIMEOUT_MS,
+      TIMED_OUT,
+    );
+    if (remote !== TIMED_OUT) {
+      const dirty = await getDirtyRows(userId);
+      const dirtyIds = new Set(dirty.map((r) => r.id));
+      for (const r of remote) {
+        if (!dirtyIds.has(r.id)) await putCachedReport(r, false, userId);
+      }
+    }
+  } catch (err) {
+    console.warn("[refreshReports] offline prefetch failed:", err);
+  }
+
+  const final = await merge(summaries);
+  onReady?.(final);
+  return final;
+}
 
 export async function listReports(): Promise<SurveyReport[]> {
   startSyncEngine();
@@ -130,6 +198,25 @@ export async function listReports(): Promise<SurveyReport[]> {
  * Returns {} when offline or when the profiles table is unreachable; callers
  * treat a missing name as "no badge" rather than an error.
  */
+/**
+ * Put this account's chosen name where other people's screens can read it.
+ *
+ * The name lives in the person's own settings, which only they can load, so
+ * until it is copied here the monthly summary and the company report list
+ * have nothing to show but an e-mail address. Failing is not worth a
+ * message: the name is saved either way, and this is the part that can be
+ * done again simply by saving again.
+ */
+export async function publishDisplayName(userId: string, name: string): Promise<void> {
+  const trimmed = name.trim();
+  if (!trimmed) return;
+  try {
+    await withTimeout(remoteSetProfileName(userId, trimmed), 6000, undefined);
+  } catch {
+    /* offline, or the row is not ours — the name is still saved locally */
+  }
+}
+
 export async function listReportAuthors(): Promise<Record<string, string>> {
   try {
     return await withTimeout(remoteListReportAuthors(), 6000, {} as Record<string, string>);
@@ -162,6 +249,28 @@ export async function saveReport(report: SurveyReport): Promise<SurveyReport> {
   await putCachedReport(updated, true, await currentUserId());
   void syncPendingReports();
   return updated;
+}
+
+/**
+ * A second report that begins where this one ended — a full copy, down to
+ * the photographs and the signature, and independent of the original from
+ * the moment it is made. See ./duplicate-report for what "independent"
+ * costs and why.
+ *
+ * The original is fetched in full first: a list screen may be holding only
+ * a summary of it, with the photographs stripped out, and copying that
+ * would produce a report whose pictures had quietly vanished.
+ */
+export async function duplicateReport(id: string): Promise<SurveyReport> {
+  const original = await getReport(id);
+  if (!original) throw new Error("הדוח לא נמצא");
+  const copy = copyOfReport(original, {
+    id: uuid(),
+    itemId: uuid,
+    ownerId: (await currentUserId()) ?? undefined,
+    now: Date.now(),
+  });
+  return saveReport(copy);
 }
 
 export async function deleteReport(id: string): Promise<void> {
@@ -342,10 +451,27 @@ export async function loadUserSettings(userId: string): Promise<ConsultantSettin
   return resolveSettings(null, cachedSettings(userId));
 }
 
+/**
+ * Thirty seconds to store the settings, then it has failed.
+ *
+ * Generous, because the settings carry a stamp and a signature and the phone
+ * is often on mobile data at a site. But bounded, because the alternative is
+ * what it was: a request that never settles, and a button that says
+ * "שומר..." until the screen is closed — neither done nor failed, with
+ * nothing the person can do about it. A save has to end in an answer.
+ */
+const SETTINGS_SAVE_DEADLINE_MS = 30_000;
+
 export async function saveUserSettings(userId: string, s: ConsultantSettings): Promise<void> {
-  const { error } = await supabase
-    .from("user_settings")
-    .upsert({ user_id: userId, settings: s, updated_at: Date.now() });
+  // Promise.resolve, because a Supabase query builder is a thenable rather
+  // than a real promise and cannot be raced against a timer as it stands.
+  const { error } = await withDeadline(
+    Promise.resolve(
+      supabase.from("user_settings").upsert({ user_id: userId, settings: s, updated_at: Date.now() }),
+    ),
+    SETTINGS_SAVE_DEADLINE_MS,
+    "השרת לא השיב",
+  );
   if (error) throw error;
   // Only once the server has it, so the local copy never gets ahead of it.
   cacheSettings(userId, s);

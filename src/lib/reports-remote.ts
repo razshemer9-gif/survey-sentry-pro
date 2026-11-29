@@ -11,13 +11,11 @@
 // If the admin migration has not been run, admins simply get their own reports
 // back and the feature stays dormant.
 import { SurveyReport } from "./types";
+import { requireUserId as getUserId } from "./current-user";
 import { supabase } from "./supabase";
+import { nameForAccount } from "./display-name";
 
-async function getUserId(): Promise<string> {
-  const { data: { user } } = await supabase.auth.getUser();
-  if (!user) throw new Error("משתמש לא מחובר");
-  return user.id;
-}
+
 
 /** Stamp the owning account onto the report payload — see SurveyReport.ownerId. */
 function withOwner(data: SurveyReport, deviceId: string): SurveyReport {
@@ -81,10 +79,29 @@ export async function remoteListReports(limit = OFFLINE_PREFETCH): Promise<Surve
  *
  * Requires report-summaries.sql. Without it the RPC is missing and the caller
  * falls back to own-reports-only, which is the pre-existing behaviour.
+ *
+ * The limit is the ceiling on what can be found at all: the rows come back
+ * newest-first, so anything past it is not merely further down the screen,
+ * it is absent, and a search for an older site returns nothing. We therefore
+ * ask for the most the function will give. Its own `least(p_limit, 1000)`
+ * still clamps us, so past a thousand reports the list needs searching on
+ * the server rather than in the browser. Until then the warning below is
+ * what tells us the day has come.
  */
+export const SUMMARY_LIMIT = 1000;
+
+/** True when the server had at least as many rows as we asked for, i.e. the
+ *  list may be cut short and older reports are missing from it. */
+export function summariesWereTruncated(rows: unknown[]): boolean {
+  return rows.length >= SUMMARY_LIMIT;
+}
+
 export async function remoteListReportSummaries(): Promise<SurveyReport[]> {
-  const { data, error } = await supabase.rpc("list_report_summaries", { p_limit: 300 });
+  const { data, error } = await supabase.rpc("list_report_summaries", { p_limit: SUMMARY_LIMIT });
   if (error) throw error;
+  if (summariesWereTruncated((data ?? []) as unknown[])) {
+    console.warn(`[reports] the list stops at ${SUMMARY_LIMIT} reports; older ones are not searchable`);
+  }
   return ((data ?? []) as { id: string; device_id: string; summary: SurveyReport }[])
     .map((row) => withOwner(row.summary, row.device_id))
     .sort((a, b) => (b.updatedAt ?? 0) - (a.updatedAt ?? 0));
@@ -201,14 +218,33 @@ export async function remoteDeleteReport(id: string): Promise<void> {
  * Display name per account id, for showing who wrote a report.
  * Only owners/admins can read other people's profiles (RLS), so for an
  * employee this resolves to just themselves — which is all they ever need.
- * profiles.full_name is frequently empty, hence the email fallback.
+ * In order: the name the person saved for themselves, the name the owner
+ * recorded for that account, and only then the address — which identifies an
+ * account nobody has named yet, on screens where that matters more than
+ * politeness. Without the middle step every one of these lists showed raw
+ * e-mail addresses, because profiles.full_name starts empty on every
+ * account.
  */
+/**
+ * Record this account's name on its own profile row.
+ *
+ * Only on its own: the policy that permits this is "a user may update their
+ * own profile", so an account cannot rename anyone else by calling it.
+ */
+export async function remoteSetProfileName(userId: string, fullName: string): Promise<void> {
+  const { error } = await supabase
+    .from("profiles").update({ full_name: fullName }).eq("user_id", userId);
+  if (error) throw error;
+}
+
 export async function remoteListReportAuthors(): Promise<Record<string, string>> {
   const { data, error } = await supabase.from("profiles").select("user_id, full_name, email");
   if (error) return {};
   const map: Record<string, string> = {};
   for (const row of (data ?? []) as { user_id: string; full_name: string | null; email: string | null }[]) {
-    const name = (row.full_name || "").trim() || (row.email || "").trim();
+    const name = (row.full_name || "").trim()
+      || nameForAccount(row.email)
+      || (row.email || "").trim();
     if (name) map[row.user_id] = name;
   }
   return map;
