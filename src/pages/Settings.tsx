@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { ArrowRight, BookOpen, LogOut, Save, Users } from "lucide-react";
+import { ArrowRight, BookOpen, KeyRound, LogOut, Save, Users } from "lucide-react";
 import { toast } from "sonner";
 
 import { AppShell } from "@/components/AppShell";
@@ -17,7 +17,9 @@ import { TimeoutError } from "@/lib/async";
 import { currentUserId } from "@/lib/current-user";
 import { loadUserSettings, publishDisplayName, saveUserSettings } from "@/lib/storage";
 import { cn } from "@/lib/utils";
-import { signOut } from "@/lib/auth";
+import { setNewPassword, signOut } from "@/lib/auth";
+import { authErrorMessage } from "@/lib/auth-errors";
+import { MIN_PASSWORD_LENGTH, passwordProblem } from "@/lib/password-recovery";
 import { supabase } from "@/lib/supabase";
 import { clearCacheFor } from "@/lib/offline-db";
 import { ThemeToggle } from "@/components/ThemeToggle";
@@ -48,6 +50,14 @@ export default function Settings() {
   /** What the display name was when it last reached the server, so the
    *  button beside it is live only when there is something to save. */
   const [savedDisplayName, setSavedDisplayName] = useState("");
+  /** Changing your own password: folded away until asked for, because
+   *  almost every visit to this page is about something else. */
+  const [pwOpen,    setPwOpen]    = useState(false);
+  const [pw,        setPw]        = useState("");
+  const [pwConfirm, setPwConfirm] = useState("");
+  const [pwShow,    setPwShow]    = useState(false);
+  const [pwSaving,  setPwSaving]  = useState(false);
+  const [pwError,   setPwError]   = useState("");
   const canPreview = useCanPreviewEngUi();
   const eng = useEngUi();
   // New design: reopen on the tab used last time — most consultants work in
@@ -139,6 +149,36 @@ export default function Settings() {
       setSavingAccount(false);
     }
   };
+
+  /**
+   * Change your own password, while signed in.
+   *
+   * The current password is not asked for. Supabase does not require it, and
+   * demanding it here would only be theatre: whoever holds this session can
+   * already read and write every report the account owns, so a second copy of
+   * the password protects nothing that is not already open. What does matter
+   * is that the session is real, and the server checks that on every call.
+   */
+  async function handleChangePassword() {
+    const problem = passwordProblem(pw, pwConfirm);
+    if (problem) {
+      setPwError(problem);
+      return;
+    }
+    setPwError("");
+    setPwSaving(true);
+    try {
+      await setNewPassword(pw);
+      setPw("");
+      setPwConfirm("");
+      setPwOpen(false);
+      toast.success("הסיסמה עודכנה");
+    } catch (err) {
+      setPwError(authErrorMessage(err));
+    } finally {
+      setPwSaving(false);
+    }
+  }
 
   const headerTitle   = isAdmin ? "הגדרות מערכת" : "הגדרות אישיות";
   async function handleSignOut() {
@@ -675,6 +715,83 @@ export default function Settings() {
             <span className="text-sm font-semibold">מצב תצוגה</span>
             <ThemeToggle />
           </div>
+
+          {/* Folded away until asked for: almost every visit here is about
+              something else, and two password fields sitting open above the
+              way out would be noise on every one of them. */}
+          {!pwOpen ? (
+            <Button
+              onClick={() => { setPwError(""); setPwOpen(true); }}
+              variant="outline"
+              className="w-full gap-2 rounded-2xl"
+            >
+              <KeyRound className="h-4 w-4" />
+              שינוי סיסמה
+            </Button>
+          ) : (
+            <div className="space-y-3 rounded-2xl border border-border bg-muted/30 p-3">
+              <h3 className="text-sm font-bold">שינוי סיסמה</h3>
+
+              <Field label="סיסמה חדשה">
+                <Input
+                  type={pwShow ? "text" : "password"}
+                  autoComplete="new-password"
+                  dir="ltr"
+                  value={pw}
+                  onChange={(e) => setPw(e.target.value)}
+                  placeholder="••••••••"
+                />
+                <p className="pt-1 text-xs text-muted-foreground">
+                  {MIN_PASSWORD_LENGTH} תווים לפחות
+                </p>
+              </Field>
+
+              <Field label="אימות סיסמה">
+                <Input
+                  type={pwShow ? "text" : "password"}
+                  autoComplete="new-password"
+                  dir="ltr"
+                  value={pwConfirm}
+                  onChange={(e) => setPwConfirm(e.target.value)}
+                  placeholder="••••••••"
+                />
+              </Field>
+
+              <label className="flex w-fit cursor-pointer items-center gap-2 text-sm text-muted-foreground">
+                <input
+                  type="checkbox"
+                  checked={pwShow}
+                  onChange={(e) => setPwShow(e.target.checked)}
+                  className="h-4 w-4 cursor-pointer"
+                />
+                הצג סיסמה
+              </label>
+
+              {pwError && <p className="text-sm font-medium text-destructive">{pwError}</p>}
+
+              <div className="flex gap-2">
+                <Button
+                  onClick={handleChangePassword}
+                  disabled={pwSaving}
+                  className="flex-1 gap-2 rounded-xl"
+                >
+                  <Save className="h-4 w-4" />
+                  {pwSaving ? "שומר..." : "שמור סיסמה"}
+                </Button>
+                <Button
+                  onClick={() => {
+                    setPwOpen(false);
+                    setPw(""); setPwConfirm(""); setPwError("");
+                  }}
+                  disabled={pwSaving}
+                  variant="outline"
+                  className="rounded-xl"
+                >
+                  ביטול
+                </Button>
+              </div>
+            </div>
+          )}
 
           {/* Signing out used to sit in the bar at the bottom of every
               screen, one slip away from the button beside it. */}

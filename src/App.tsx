@@ -1,6 +1,7 @@
-import { lazy, Suspense } from "react";
+import { lazy, Suspense, useState } from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { HashRouter, Navigate, Route, Routes } from "react-router-dom";
+import { capturedRecovery } from "@/lib/password-recovery";
 import { Toaster as Sonner } from "@/components/ui/sonner";
 import { Toaster } from "@/components/ui/toaster";
 import { TooltipProvider } from "@/components/ui/tooltip";
@@ -25,6 +26,7 @@ const ScheduleUpload = lazy(() => importWithReload(() => import("./pages/Schedul
 const HoursSummary   = lazy(() => importWithReload(() => import("./pages/HoursSummary.tsx")));
 const UserManagement = lazy(() => importWithReload(() => import("./pages/UserManagement.tsx")));
 const AuthPage       = lazy(() => importWithReload(() => import("./pages/AuthPage.tsx")));
+const SetPassword    = lazy(() => importWithReload(() => import("./pages/SetPasswordPage.tsx")));
 
 const queryClient = new QueryClient();
 
@@ -43,6 +45,38 @@ function ProtectedRoute({ children }: { children: React.ReactNode }) {
   return <>{children}</>;
 }
 
+/**
+ * Stands in front of the router when the app was opened by a password
+ * recovery link.
+ *
+ * It has to be in front, and not at a route, because the token arrives in the
+ * same hash the router reads: `#access_token=...&type=recovery` is not a route
+ * and would land on "not found", and by then the library has wiped it anyway.
+ * Here the address is never consulted — the answer was taken once, on import,
+ * by lib/password-recovery.
+ *
+ * On the way out the address is set deliberately, because the library left it
+ * empty: to the reports list once a password has been chosen, or to the
+ * sign-in page when the link was refused.
+ */
+function RecoveryGate({ children }: { children: React.ReactNode }) {
+  const [callback, setCallback] = useState(capturedRecovery);
+
+  if (callback.kind === "none") return <>{children}</>;
+
+  return (
+    <Suspense fallback={<LoadingSpinner />}>
+      <SetPassword
+        callback={callback}
+        onDone={(to) => {
+          window.location.hash = to === "app" ? "#/" : "#/auth";
+          setCallback({ kind: "none" });
+        }}
+      />
+    </Suspense>
+  );
+}
+
 function AdminRoute({ children }: { children: React.ReactNode }) {
   const { user, loading, isAdmin } = useAuth();
   if (loading) return <LoadingSpinner />;
@@ -56,28 +90,30 @@ const App = () => (
     <TooltipProvider>
       <Toaster />
       <Sonner position="top-center" />
-      <HashRouter>
-        <AuthProvider>
-          <EngUiRoot />
-          <Suspense fallback={<LoadingSpinner />}>
-            <Routes>
-              <Route path="/auth" element={<AuthPage />} />
-              <Route path="/" element={<ProtectedRoute><Index /></ProtectedRoute>} />
-              <Route path="/report/:id" element={<ProtectedRoute><ReportEditor /></ProtectedRoute>} />
-              <Route path="/settings" element={<ProtectedRoute><Settings /></ProtectedRoute>} />
-              <Route path="/my-reports" element={<ProtectedRoute><MyReports /></ProtectedRoute>} />
-              <Route path="/hours" element={<ProtectedRoute><WorkHours /></ProtectedRoute>} />
-              <Route path="/hours/schedule" element={<ProtectedRoute><ScheduleUpload /></ProtectedRoute>} />
-              <Route path="/hours/summary" element={<ProtectedRoute><HoursSummary /></ProtectedRoute>} />
-              <Route path="/company-reports" element={<AdminRoute><CompanyReports /></AdminRoute>} />
-              <Route path="/standards" element={<AdminRoute><Standards /></AdminRoute>} />
-              <Route path="/admin/users" element={<AdminRoute><UserManagement /></AdminRoute>} />
-              {/* ADD ALL CUSTOM ROUTES ABOVE THE CATCH-ALL "*" ROUTE */}
-              <Route path="*" element={<NotFound />} />
-            </Routes>
-          </Suspense>
-        </AuthProvider>
-      </HashRouter>
+      <RecoveryGate>
+        <HashRouter>
+          <AuthProvider>
+            <EngUiRoot />
+            <Suspense fallback={<LoadingSpinner />}>
+              <Routes>
+                <Route path="/auth" element={<AuthPage />} />
+                <Route path="/" element={<ProtectedRoute><Index /></ProtectedRoute>} />
+                <Route path="/report/:id" element={<ProtectedRoute><ReportEditor /></ProtectedRoute>} />
+                <Route path="/settings" element={<ProtectedRoute><Settings /></ProtectedRoute>} />
+                <Route path="/my-reports" element={<ProtectedRoute><MyReports /></ProtectedRoute>} />
+                <Route path="/hours" element={<ProtectedRoute><WorkHours /></ProtectedRoute>} />
+                <Route path="/hours/schedule" element={<ProtectedRoute><ScheduleUpload /></ProtectedRoute>} />
+                <Route path="/hours/summary" element={<ProtectedRoute><HoursSummary /></ProtectedRoute>} />
+                <Route path="/company-reports" element={<AdminRoute><CompanyReports /></AdminRoute>} />
+                <Route path="/standards" element={<AdminRoute><Standards /></AdminRoute>} />
+                <Route path="/admin/users" element={<AdminRoute><UserManagement /></AdminRoute>} />
+                {/* ADD ALL CUSTOM ROUTES ABOVE THE CATCH-ALL "*" ROUTE */}
+                <Route path="*" element={<NotFound />} />
+              </Routes>
+            </Suspense>
+          </AuthProvider>
+        </HashRouter>
+      </RecoveryGate>
     </TooltipProvider>
   </QueryClientProvider>
 );
