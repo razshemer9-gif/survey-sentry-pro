@@ -235,10 +235,13 @@ const Index = () => {
 
         {/* The schedule, which is a separate app kept by the operations
             manager. The same button as the two around it, because from here
-            it is the same kind of thing — somewhere you go to work — and the
-            small arrow is what says it opens in a tab of its own rather than
-            staying in this app. See lib/sibling-apps for why it is linked
-            and not framed. */}
+            it is the same kind of thing: somewhere you go to work.
+            It carried a small arrow to mark that it leaves the app, and that
+            is gone at the owner's call — three identical buttons is the look
+            he wants, and the people using this know whose app the schedule
+            is. The note for screen readers stays, since it costs nothing on
+            screen. See lib/sibling-apps for why it is linked and not
+            framed. */}
         <a
           href={SCHEDULE_APP_URL}
           target="_blank"
@@ -250,7 +253,6 @@ const Index = () => {
               <CalendarDays className="h-5 w-5" />
             </span>
             <span className="whitespace-nowrap">לוח זמנים</span>
-            <ExternalLink aria-hidden className="ms-auto h-[18px] w-[18px] shrink-0 opacity-70" />
           </span>
           <span className="sr-only">(נפתח בלשונית חדשה)</span>
         </a>
