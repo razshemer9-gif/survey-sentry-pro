@@ -1,21 +1,17 @@
-// The "engineering" look — a new design being tried out by two people
-// before anyone else sees it.
+// The design the app wears.
 //
-// Everyone else gets the app exactly as it was: the new look is a class on
-// <html> (`eng-ui`) that every new style hangs off, plus a few screens that
-// draw differently while it is on. Taking someone off the list, or flipping
-// the switch in Settings, puts them straight back on the old design.
+// It began as "the engineering look", shown to two people while it was being
+// tried out: a class on <html> (`eng-ui`) that every new style hangs off,
+// plus a few screens that draw differently while it is on. It is now what
+// everybody gets.
+//
+// The switch stays, and it is per device rather than per account. Nobody is
+// told they must use a design because somebody else approved it, and a
+// consultant standing on a site who finds something unreadable on their own
+// phone can go back without waiting for a release.
 
-/** Compared trimmed and in lower case, like static-calc-access. */
-const PREVIEW_USERS = ["razshemer9@gmail.com", "ziv@shemera.co.il"];
-
-export function canPreviewEngUi(email?: string | null): boolean {
-  if (!email) return false;
-  return PREVIEW_USERS.includes(email.trim().toLowerCase());
-}
-
-// The two of them can switch back to the old design for a comparison; the
-// choice is kept on the device. On by default.
+// The choice is kept on the device, and the new design is what you get until
+// you say otherwise.
 const PREF_KEY = "ui:engineering";
 const listeners = new Set<() => void>();
 

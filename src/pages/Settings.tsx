@@ -25,7 +25,7 @@ import { clearCacheFor } from "@/lib/offline-db";
 import { ThemeToggle } from "@/components/ThemeToggle";
 import { useAuth } from "@/contexts/AuthContext";
 import { Switch } from "@/components/ui/switch";
-import { useCanPreviewEngUi, useEngUi } from "@/hooks/use-eng-ui";
+import { useEngUi } from "@/hooks/use-eng-ui";
 import { buildLabel } from "@/lib/build-version";
 import { setEngUiPreferred } from "@/lib/eng-ui";
 
@@ -58,7 +58,6 @@ export default function Settings() {
   const [pwShow,    setPwShow]    = useState(false);
   const [pwSaving,  setPwSaving]  = useState(false);
   const [pwError,   setPwError]   = useState("");
-  const canPreview = useCanPreviewEngUi();
   const eng = useEngUi();
   // New design: reopen on the tab used last time — most consultants work in
   // one survey type, so this saves a tap and a sideways scroll per visit.
@@ -223,16 +222,19 @@ export default function Settings() {
       <div className="px-4 pt-4 pb-6" dir="rtl">
 
         {/* ── New-design trial switch (preview users only) ── */}
-        {canPreview && (
-          <label className="mb-4 flex cursor-pointer select-none items-center justify-between gap-3 rounded-2xl border border-dashed border-primary/40 bg-card px-3 py-2.5">
-            <span className="min-w-0">
-              <span className="block text-sm font-semibold">עיצוב הנדסי (ניסיוני)</span>
-              <span className="block text-xs text-muted-foreground">מוצג רק לך ולזיו. כיבוי מחזיר לעיצוב הקודם במכשיר הזה.</span>
-            </span>
-            {/* The switch component is drawn for LTR; in RTL its thumb runs off the track. */}
-            <span dir="ltr" className="shrink-0"><Switch checked={eng} onCheckedChange={setEngUiPreferred} /></span>
-          </label>
-        )}
+        {/* Everybody's now, not two people's trial. The dashed outline and
+            the word "ניסיוני" went with the list: both said this was not
+            quite the real app yet, which is no longer true. The switch stays,
+            per device, so nobody is stuck with a design that does not work on
+            the phone in their hand. */}
+        <label className="mb-4 flex cursor-pointer select-none items-center justify-between gap-3 rounded-2xl border border-border bg-card px-3 py-2.5">
+          <span className="min-w-0">
+            <span className="block text-sm font-semibold">העיצוב החדש</span>
+            <span className="block text-xs text-muted-foreground">כיבוי מחזיר לעיצוב הקודם, במכשיר הזה בלבד.</span>
+          </span>
+          {/* The switch component is drawn for LTR; in RTL its thumb runs off the track. */}
+          <span dir="ltr" className="shrink-0"><Switch checked={eng} onCheckedChange={setEngUiPreferred} /></span>
+        </label>
 
         {/* ── Admin quick-links ── */}
         {isAdmin && (
