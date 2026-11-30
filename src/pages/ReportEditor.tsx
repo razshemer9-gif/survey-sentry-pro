@@ -40,6 +40,7 @@ import { FORM8_REQUIREMENTS } from "@/lib/form8-data";
 import { derivedRowText, viewingPositionsFromText } from "@/lib/form8-derived";
 import { accessibilityScopeOf, accessibilityScopeLabel, scopeChecks, scopeFromChecks } from "@/lib/accessibility-scope";
 import { STANDARDS_DATA } from "@/lib/standards-data";
+import { form8IdentitySync } from "@/lib/form8-identity";
 import { getReport, loadUserSettings, saveReport, saveUserSettings } from "@/lib/storage";
 import { isDirty } from "@/lib/offline-db";
 import { subscribeSyncStatus } from "@/lib/sync-engine";
@@ -105,6 +106,21 @@ export default function ReportEditor() {
     if (!user) return;
     loadUserSettings(user.id).then(setSettings);
   }, [user]);
+
+  // A טופס 8 carries its own copy of who signed it, so that an owner or an
+  // admin opening somebody else's report cannot print their own name on it.
+  // The copy is refreshed here, from הגדרות, and only for the person who
+  // wrote the report — see lib/form8-identity. Without this the details would
+  // be frozen at the moment the report was created, with nowhere to correct
+  // them now that the editor no longer asks for them.
+  const syncedIdentity = useRef<string | null>(null);
+  useEffect(() => {
+    if (!report || !user) return;
+    if (syncedIdentity.current === report.id) return;
+    const patch = form8IdentitySync(report, settings, user.id);
+    syncedIdentity.current = report.id;
+    if (patch) setReport((prev) => (prev ? { ...prev, ...patch } : prev));
+  }, [report, settings, user]);
 
   // Keep reportRef in sync so handleGenerate always saves the latest state
   useEffect(() => { reportRef.current = report; }, [report]);
@@ -619,46 +635,11 @@ export default function ReportEditor() {
                       <Input type="date" value={report.form8OpinionDate || ""} onChange={(e) => update({ form8OpinionDate: e.target.value })} />
                     </Field>
 
-                    <h3 className="mt-2 px-1 text-xs font-bold text-primary">שם וחתימה</h3>
-                    <p className="px-1 text-xs text-muted-foreground">
-                      הפרטים נטענו מהגדרות החשבון. עריכה כאן תשפיע רק על הדוח הנוכחי.
-                    </p>
-                    <Field label='מורשה מתו"ס — שם'>
-                      <Input value={report.form8ExpertName || ""} onChange={(e) => update({ form8ExpertName: e.target.value })} />
-                    </Field>
-                    <Field label='מורשה מתו"ס — ת"ז'>
-                      <Input value={report.form8ExpertId || ""} onChange={(e) => update({ form8ExpertId: e.target.value })} dir="ltr" />
-                    </Field>
-                    <Field label='מורשה מתו"ס — מס׳ רישום'>
-                      <Input value={report.form8ExpertRegistrationNumber || ""} onChange={(e) => update({ form8ExpertRegistrationNumber: e.target.value })} dir="ltr" />
-                    </Field>
-                    <Field label='מורשה מתו"ס — שם הפנקס'>
-                      <Input value={report.form8ExpertRegistryName || ""} onChange={(e) => update({ form8ExpertRegistryName: e.target.value })} />
-                    </Field>
-                    <Field label="מורשה שירות — שם">
-                      <Input value={report.form8ServiceExpertName || ""} onChange={(e) => update({ form8ServiceExpertName: e.target.value })} />
-                    </Field>
-                    <Field label='מורשה שירות — ת"ז'>
-                      <Input value={report.form8ServiceExpertId || ""} onChange={(e) => update({ form8ServiceExpertId: e.target.value })} dir="ltr" />
-                    </Field>
-                    <Field label="מורשה שירות — מס׳ רישום">
-                      <Input value={report.form8ServiceRegistrationNumber || ""} onChange={(e) => update({ form8ServiceRegistrationNumber: e.target.value })} dir="ltr" />
-                    </Field>
-                    <Field label="מורשה שירות — שם הפנקס">
-                      <Input value={report.form8ServiceRegistryName || ""} onChange={(e) => update({ form8ServiceRegistryName: e.target.value })} />
-                    </Field>
-                    <Field label="כתובת">
-                      <Input value={report.form8ExpertAddress || ""} onChange={(e) => update({ form8ExpertAddress: e.target.value })} />
-                    </Field>
-                    <Field label="מספר טלפון">
-                      <Input value={report.form8ExpertPhone || ""} onChange={(e) => update({ form8ExpertPhone: e.target.value })} dir="ltr" />
-                    </Field>
-                    <Field label='כתובת דוא"ל'>
-                      <Input value={report.form8ExpertEmail || ""} onChange={(e) => update({ form8ExpertEmail: e.target.value })} dir="ltr" />
-                    </Field>
-                    <Field label="חותמת וחתימה">
-                      <PhotoPicker value={report.form8ExpertSignature} onChange={(u) => update({ form8ExpertSignature: u })} aspect="video" label="עדכן חותמת לדוח זה בלבד" />
-                    </Field>
+                    {/* The מורשה נגישות details and the stamp stood here, twelve
+                        boxes drawn twice over, once for each variant of the form.
+                        They are one person's and they are asked for once, in
+                        הגדרות; lib/form8-identity carries a change there into the
+                        reports that person wrote. */}
                   </>
                 ) : isForm8 ? (
                   <>
@@ -694,46 +675,11 @@ export default function ReportEditor() {
                       <Input type="date" value={report.surveyDate} onChange={(e) => update({ surveyDate: e.target.value })} />
                     </Field>
 
-                    <h3 className="mt-2 px-1 text-xs font-bold text-primary">חלק ב' — פרטי מורשה נגישות</h3>
-                    <p className="px-1 text-xs text-muted-foreground">
-                      הפרטים נטענו מהגדרות החשבון. עריכה כאן תשפיע רק על הדוח הנוכחי.
-                    </p>
-                    <Field label='מורשה מתו"ס — שם'>
-                      <Input value={report.form8ExpertName || ""} onChange={(e) => update({ form8ExpertName: e.target.value })} />
-                    </Field>
-                    <Field label='מורשה מתו"ס — ת"ז'>
-                      <Input value={report.form8ExpertId || ""} onChange={(e) => update({ form8ExpertId: e.target.value })} dir="ltr" />
-                    </Field>
-                    <Field label='מורשה מתו"ס — מס׳ רישום'>
-                      <Input value={report.form8ExpertRegistrationNumber || ""} onChange={(e) => update({ form8ExpertRegistrationNumber: e.target.value })} dir="ltr" />
-                    </Field>
-                    <Field label='מורשה מתו"ס — שם הפנקס'>
-                      <Input value={report.form8ExpertRegistryName || ""} onChange={(e) => update({ form8ExpertRegistryName: e.target.value })} />
-                    </Field>
-                    <Field label="מורשה שירות — שם">
-                      <Input value={report.form8ServiceExpertName || ""} onChange={(e) => update({ form8ServiceExpertName: e.target.value })} />
-                    </Field>
-                    <Field label='מורשה שירות — ת"ז'>
-                      <Input value={report.form8ServiceExpertId || ""} onChange={(e) => update({ form8ServiceExpertId: e.target.value })} dir="ltr" />
-                    </Field>
-                    <Field label="מורשה שירות — מס׳ רישום">
-                      <Input value={report.form8ServiceRegistrationNumber || ""} onChange={(e) => update({ form8ServiceRegistrationNumber: e.target.value })} dir="ltr" />
-                    </Field>
-                    <Field label="מורשה שירות — שם הפנקס">
-                      <Input value={report.form8ServiceRegistryName || ""} onChange={(e) => update({ form8ServiceRegistryName: e.target.value })} />
-                    </Field>
-                    <Field label="כתובת">
-                      <Input value={report.form8ExpertAddress || ""} onChange={(e) => update({ form8ExpertAddress: e.target.value })} />
-                    </Field>
-                    <Field label="מספר טלפון">
-                      <Input value={report.form8ExpertPhone || ""} onChange={(e) => update({ form8ExpertPhone: e.target.value })} dir="ltr" />
-                    </Field>
-                    <Field label='כתובת דוא"ל'>
-                      <Input value={report.form8ExpertEmail || ""} onChange={(e) => update({ form8ExpertEmail: e.target.value })} dir="ltr" />
-                    </Field>
-                    <Field label="חתימת המורשה">
-                      <PhotoPicker value={report.form8ExpertSignature} onChange={(u) => update({ form8ExpertSignature: u })} aspect="video" label="עדכן חתימה לדוח זה בלבד" />
-                    </Field>
+                    {/* The מורשה נגישות details and the stamp stood here, twelve
+                        boxes drawn twice over, once for each variant of the form.
+                        They are one person's and they are asked for once, in
+                        הגדרות; lib/form8-identity carries a change there into the
+                        reports that person wrote. */}
                   </>
                 ) : isRisk ? (
                   <>
