@@ -214,12 +214,14 @@ const Index = () => {
         <button
           type="button"
           onClick={openNewDialog}
-          className="home-cta mt-6 flex h-16 w-full items-center justify-center gap-3 rounded-[28px] text-[21px] font-extrabold text-white transition-[transform,filter] active:scale-[0.99] active:brightness-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:ring-[var(--home-cta-top)] focus-visible:ring-offset-[hsl(var(--home-bg-top))]"
+          className="home-cta mt-6 flex h-16 w-full items-center justify-center rounded-[28px] text-[21px] font-extrabold text-white transition-[transform,filter] active:scale-[0.99] active:brightness-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:ring-[var(--home-cta-top)] focus-visible:ring-offset-[hsl(var(--home-bg-top))]"
         >
-          <span aria-hidden className="grid h-9 w-9 place-items-center rounded-xl bg-white/15">
-            <Plus className="h-5 w-5" />
+          <span className="home-cta-row">
+            <span aria-hidden className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-white/15">
+              <Plus className="h-5 w-5" />
+            </span>
+            <span className="whitespace-nowrap">יצירת דוח חדש</span>
           </span>
-          יצירת דוח חדש
         </button>
 
         {/* Hours, where the bottom bar used to carry it.
@@ -229,12 +231,14 @@ const Index = () => {
             like it belonged to a different app. */}
         <Link
           to="/hours"
-          className="home-cta mt-3 flex h-16 w-full items-center justify-center gap-3 rounded-[28px] text-[21px] font-extrabold text-white transition-[transform,filter] active:scale-[0.99] active:brightness-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:ring-[var(--home-cta-top)] focus-visible:ring-offset-[hsl(var(--home-bg-top))]"
+          className="home-cta mt-3 flex h-16 w-full items-center justify-center rounded-[28px] text-[21px] font-extrabold text-white transition-[transform,filter] active:scale-[0.99] active:brightness-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:ring-[var(--home-cta-top)] focus-visible:ring-offset-[hsl(var(--home-bg-top))]"
         >
-          <span aria-hidden className="grid h-9 w-9 place-items-center rounded-xl bg-white/15">
-            <Clock className="h-5 w-5" />
+          <span className="home-cta-row">
+            <span aria-hidden className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-white/15">
+              <Clock className="h-5 w-5" />
+            </span>
+            <span className="whitespace-nowrap">שעות נוספות</span>
           </span>
-          שעות נוספות
         </Link>
 
       </div>
