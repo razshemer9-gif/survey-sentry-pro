@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { nextPreference, readPreference, resolveTheme, savePreference } from "./theme";
-import { resolveDisplayName, greeting, greetingName, nameForAccount } from "./display-name";
+import { resolveDisplayName, greeting, greetingName } from "./display-name";
 import { SURVEY_COLOR_ON_DARK, surveyColor } from "./survey-colors";
 import { SURVEY_TYPES } from "./types";
 
@@ -48,110 +48,53 @@ describe("theme preference", () => {
 });
 
 describe("what to call the person", () => {
-  it("prefers a display name they set for themselves", () => {
-    expect(resolveDisplayName({ displayName: "רז", consultantName: "יוסי שמר" })).toBe("רז");
+  it("uses the name the owner recorded on the account", () => {
+    expect(resolveDisplayName(null, "דנה לוי")).toBe("דנה לוי");
   });
 
-  it("falls back to the professional name already in their settings", () => {
+  it("greets a brand-new employee who has filled in nothing", () => {
+    // The whole point of recording it when the account is opened.
+    expect(greeting(null, "דנה לוי")).toBe("שלום דנה");
+  });
+
+  it("falls back to the professional name a report is signed with", () => {
     expect(resolveDisplayName({ consultantName: "יוסי שמר" })).toBe("יוסי שמר");
-  });
-
-  it("falls back to the name on the profile", () => {
-    expect(resolveDisplayName({}, "זיו שמר")).toBe("זיו שמר");
-  });
-
-  // The whole point: this is what would have been on screen.
-  it("never shows an e-mail address", () => {
-    expect(resolveDisplayName({ displayName: "razshemer9@gmail.com" }, "someone@example.com")).toBe("");
-    expect(greeting({ displayName: "razshemer9@gmail.com" })).toBe("שלום");
-  });
-
-  it("greets with one name, not three", () => {
-    expect(greetingName({ consultantName: "זיו שלמה שמר" })).toBe("זיו");
     expect(greeting({ consultantName: "יוסי שמר" })).toBe("שלום יוסי");
   });
 
-  it("says hello on its own when there is no name anywhere", () => {
+  it("prefers the recorded name over the signing one", () => {
+    // An employee signing on behalf of the office must not be greeted by
+    // their employer's name.
+    expect(greeting({ consultantName: "רז שמר" }, "דנה לוי")).toBe("שלום דנה");
+  });
+
+  it("greets without a name rather than inventing one", () => {
     expect(greeting(null)).toBe("שלום");
-    expect(greeting({ displayName: "   ", consultantName: "" }, "  ")).toBe("שלום");
-  });
-});
-
-/**
- * The three people who use the app, named by the owner. An account is
- * greeted properly on its first launch, before anyone has been to הגדרות.
- */
-describe("the names recorded for the accounts", () => {
-  it("knows each of the three", () => {
-    expect(nameForAccount("ziv@example.com")).toBe("זיו");
-    expect(nameForAccount("shemerziv@example.com")).toBe("זיו");
-    expect(nameForAccount("info@example.com")).toBe("מריס");
-    expect(nameForAccount("raz@example.com")).toBe("רז");
+    expect(greeting({ consultantName: "" }, "")).toBe("שלום");
+    expect(greeting({ consultantName: "   " }, "   ")).toBe("שלום");
   });
 
-  it("reads the address whatever its case, and ignores the domain", () => {
-    expect(nameForAccount("RAZ@Example.COM")).toBe("רז");
-    expect(nameForAccount("  Info@somewhere.else  ")).toBe("מריס");
+  it("never puts an address on screen, from either source", () => {
+    expect(greeting(null, "dana@shemera.co.il")).toBe("שלום");
+    expect(greeting({ consultantName: "office@example.com" })).toBe("שלום");
+    expect(resolveDisplayName({ consultantName: "a@b.co" }, "c@d.co")).toBe("");
   });
 
-  it("has nothing to say about an account it was not told about", () => {
-    expect(nameForAccount("someone@example.com")).toBe("");
-    expect(nameForAccount(undefined)).toBe("");
-    expect(nameForAccount("")).toBe("");
+  it("greets with the first name only", () => {
+    expect(greetingName(null, "זיו שלמה שמר")).toBe("זיו");
+    expect(greeting(null, "דנה לוי כהן")).toBe("שלום דנה");
   });
 
-  it("greets each account by name with nothing in settings", () => {
-    expect(greeting(null, null, "ziv@example.com")).toBe("שלום זיו");
-    expect(greeting(null, null, "info@example.com")).toBe("שלום מריס");
-    expect(greeting({}, null, "raz@example.com")).toBe("שלום רז");
+  // The two stopgaps this replaced. Neither should come back: one kept real
+  // people's names in the source, the other let two answers disagree.
+  it("has no table of addresses, and no name of its own to offer", async () => {
+    const mod = await import("./display-name");
+    expect(Object.keys(mod).sort()).toEqual(["greeting", "greetingName", "resolveDisplayName"]);
   });
 
-  it("is beaten by a display name the person chose", () => {
-    expect(greeting({ displayName: "זיוי" }, null, "ziv@example.com")).toBe("שלום זיוי");
-  });
-
-  // An employee who signs reports on behalf of the office must not be
-  // greeted by the office's name.
-  it("beats the professional name a report is signed with", () => {
-    expect(greeting({ consultantName: "רז שמר" }, null, "info@example.com")).toBe("שלום מריס");
-  });
-
-  it("still never puts an address on screen", () => {
-    expect(greeting(null, null, "unknown@example.com")).toBe("שלום");
-  });
-
-  // The table is a stopgap for accounts opened before there was anywhere to
-  // record a name. A name the owner actually typed is not a guess, and must
-  // not lose to one.
-  it("is beaten by the name the owner recorded on the account", () => {
-    expect(greeting(null, "מרים כהן", "info@example.com")).toBe("שלום מרים");
-    expect(greeting(null, "זיו שמר", "ziv@example.com")).toBe("שלום זיו");
-  });
-
-  it("is still used where the owner recorded nothing", () => {
-    expect(greeting(null, null, "info@example.com")).toBe("שלום מריס");
-    expect(greeting(null, "", "info@example.com")).toBe("שלום מריס");
-    expect(greeting(null, "   ", "info@example.com")).toBe("שלום מריס");
-  });
-});
-
-describe("the name the owner records when opening an account", () => {
-  it("greets a brand-new employee who has filled in nothing", () => {
-    // The whole point: no settings, no table entry, nothing typed by them.
-    expect(greeting(null, "דנה לוי", "dana@shemera.co.il")).toBe("שלום דנה");
-  });
-
-  it("yields to a name the person later chose for themselves", () => {
-    expect(greeting({ displayName: "דני" }, "דנה לוי", "dana@shemera.co.il")).toBe("שלום דני");
-  });
-
-  it("beats the professional name a report is signed with", () => {
-    expect(greeting({ consultantName: "רז שמר" }, "דנה לוי", "dana@shemera.co.il"))
-      .toBe("שלום דנה");
-  });
-
-  it("is refused if it is an address", () => {
-    expect(greeting(null, "dana@shemera.co.il", "dana@shemera.co.il")).toBe("שלום");
+  it("does not read a name out of the address", () => {
+    expect(greeting(null, "", )).toBe("שלום");
+    expect(resolveDisplayName({ consultantName: "" }, null)).toBe("");
   });
 });
 
