@@ -1,14 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { exportRows, jobLines, matchLabel, summarise, totalMinutes } from "./hours-summary";
-import type { ScheduleRow } from "./schedule";
+import { exportRows, jobLines, summarise, totalMinutes } from "./hours-summary";
 import type { WorkHoursEntry } from "./work-hours";
 import { readWorkbook, writeSheet } from "./xlsx";
-
-const schedule: ScheduleRow[] = [
-  { id: "s-2", date: "2026-11-23", name: "פסטיבל אור ראשון" },
-  { id: "s-3", date: "2026-11-23", name: 'גן עירוני "שקד"' },
-  { id: "s-4", date: "2026-11-24", name: "יריד חורף" },
-];
 
 const names: Record<string, string> = { u1: "זיו", u2: "מריס" };
 const nameOf = (id: string) => names[id] ?? "עובד";
@@ -35,7 +28,7 @@ const entries: WorkHoursEntry[] = [
   },
 ];
 
-const lines = jobLines(entries, "2026-11", schedule, nameOf);
+const lines = jobLines(entries, "2026-11", nameOf);
 
 describe("flattening a month into jobs", () => {
   it("leaves out days from other months", () => {
@@ -43,30 +36,21 @@ describe("flattening a month into jobs", () => {
     expect(lines).toHaveLength(4);
   });
 
-  it("marks a job that is on the schedule for its day", () => {
-    expect(lines.find((l) => l.job.id === "j1")?.match).toBe("exact");
+  it("keeps the job exactly as it was written", () => {
+    // There is no schedule to check it against any more, and no verdict to
+    // attach: the name is the consultant's word for what they did.
+    expect(lines.find((l) => l.job.id === "j1")?.job.name).toBe("פסטיבל אור ראשון");
+    expect(lines.find((l) => l.job.id === "j4")?.job.name).toBe("גן עירוני שקד");
   });
 
-  it("matches through quotation marks the two people typed differently", () => {
-    expect(lines.find((l) => l.job.id === "j4")?.match).toBe("exact");
+  it("names the employee who logged it", () => {
+    expect(lines.find((l) => l.job.id === "j4")?.employee).toBe("מריס");
   });
 
-  it("marks a job that is on no schedule", () => {
-    expect(lines.find((l) => l.job.id === "j3")?.match).toBe("none");
-  });
-
-  it("trusts a job picked from the schedule without re-reading its text", () => {
-    // Picked, not typed: there is nothing that could have been typed wrong,
-    // even though this name appears nowhere in the schedule.
-    const picked = jobLines(
-      [{
-        id: "p", date: "2026-11-23", ownerId: "u1", createdAt: 1, updatedAt: 1,
-        jobs: [{ id: "jp", name: "שם אחר לגמרי", kind: "hourly", from: "17:00", to: "18:00", scheduleId: "s-2" }],
-      }],
-      "2026-11", schedule, nameOf,
-    );
-    expect(picked[0].match).toBe("exact");
-    expect(picked[0].scheduledAs).toBe("פסטיבל אור ראשון");
+  it("orders by employee, then by date", () => {
+    expect(lines.map((l) => `${l.employee}-${l.date}`)).toEqual([
+      "זיו-2026-11-23", "זיו-2026-11-23", "זיו-2026-11-24", "מריס-2026-11-23",
+    ]);
   });
 });
 
@@ -84,11 +68,6 @@ describe("the total per employee", () => {
 
   it("counts the days worked, not the jobs", () => {
     expect(summaries.find((s) => s.employee === "זיו")!.days).toBe(2);
-  });
-
-  it("counts the hourly jobs that are not on the schedule", () => {
-    expect(summaries.find((s) => s.employee === "זיו")!.unmatched).toBe(1);
-    expect(summaries.find((s) => s.employee === "מריס")!.unmatched).toBe(0);
   });
 
   it("puts the biggest total first", () => {
@@ -123,10 +102,14 @@ describe("the workbook the finance office takes away", () => {
     expect(fixed[3]).toBe("מחיר קבוע");
   });
 
-  it("says of each event whether it matched the schedule", () => {
+  it("carries no schedule columns, in either sheet", () => {
+    // They were the last thing the schedule touched. A column that is always
+    // blank is worse than no column: it reads as missing data.
+    const flat = rows.flat().join("|");
+    expect(flat).not.toContain("לו״ז");
+    expect(rows[2]).toEqual(["עובד", "שעות לתשלום", "אירועים", "עבודות במחיר קבוע", "ימי עבודה"]);
     const detail = rows.slice(rows.findIndex((r) => r[0] === "פירוט"));
-    expect(detail.find((r) => r[2] === "פסטיבל אור ראשון")![8]).toBe(matchLabel("exact"));
-    expect(detail.find((r) => r[2] === "אירוע שלא בלוז")![8]).toBe(matchLabel("none"));
+    expect(detail[1]).toEqual(["עובד", "תאריך", "עבודה", "סוג", "התחלה", "סיום", "שעות", "מקום"]);
   });
 
   it("survives being written to a real .xlsx and read back", async () => {

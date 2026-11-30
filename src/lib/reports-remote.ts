@@ -13,7 +13,6 @@
 import { SurveyReport } from "./types";
 import { requireUserId as getUserId } from "./current-user";
 import { supabase } from "./supabase";
-import { nameForAccount } from "./display-name";
 
 
 
@@ -226,18 +225,6 @@ export async function remoteDeleteReport(id: string): Promise<void> {
  * account.
  */
 /**
- * Record this account's name on its own profile row.
- *
- * Only on its own: the policy that permits this is "a user may update their
- * own profile", so an account cannot rename anyone else by calling it.
- */
-export async function remoteSetProfileName(userId: string, fullName: string): Promise<void> {
-  const { error } = await supabase
-    .from("profiles").update({ full_name: fullName }).eq("user_id", userId);
-  if (error) throw error;
-}
-
-/**
  * The name recorded on this account's profile, or "" when there is none.
  *
  * The owner types it when the account is opened, so a new consultant is
@@ -256,9 +243,10 @@ export async function remoteListReportAuthors(): Promise<Record<string, string>>
   if (error) return {};
   const map: Record<string, string> = {};
   for (const row of (data ?? []) as { user_id: string; full_name: string | null; email: string | null }[]) {
-    const name = (row.full_name || "").trim()
-      || nameForAccount(row.email)
-      || (row.email || "").trim();
+    // The name the owner recorded, and otherwise the address — which is
+    // not a name, but is better than an unlabelled row, and now only
+    // happens for an account nobody has named yet.
+    const name = (row.full_name || "").trim() || (row.email || "").trim();
     if (name) map[row.user_id] = name;
   }
   return map;

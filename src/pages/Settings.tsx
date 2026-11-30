@@ -15,7 +15,7 @@ import { ConsultantSettings, SurveyReportFormat, SurveyType, SURVEY_TYPES } from
 import { ELEMENT_STABILITY_DEFAULT_TERMS } from "@/lib/element-stability";
 import { TimeoutError } from "@/lib/async";
 import { currentUserId } from "@/lib/current-user";
-import { loadUserSettings, publishDisplayName, saveUserSettings } from "@/lib/storage";
+import { loadUserSettings, saveUserSettings } from "@/lib/storage";
 import { cn } from "@/lib/utils";
 import { setNewPassword, signOut } from "@/lib/auth";
 import { authErrorMessage } from "@/lib/auth-errors";
@@ -46,10 +46,6 @@ export default function Settings() {
   const { user, isAdmin } = useAuth();
   const [s, setS] = useState<ConsultantSettings | null>(null);
   const [savingType, setSavingType] = useState<SurveyType | null>(null);
-  const [savingAccount, setSavingAccount] = useState(false);
-  /** What the display name was when it last reached the server, so the
-   *  button beside it is live only when there is something to save. */
-  const [savedDisplayName, setSavedDisplayName] = useState("");
   /** Changing your own password: folded away until asked for, because
    *  almost every visit to this page is about something else. */
   const [pwOpen,    setPwOpen]    = useState(false);
@@ -75,10 +71,7 @@ export default function Settings() {
 
   useEffect(() => {
     if (!user) return;
-    loadUserSettings(user.id).then((loaded) => {
-      setS(loaded);
-      setSavedDisplayName(loaded.displayName ?? "");
-    });
+    loadUserSettings(user.id).then(setS);
   }, [user]);
 
   if (!s) return null;
@@ -132,22 +125,6 @@ export default function Settings() {
     }
   };
 
-  const handleSaveAccount = async () => {
-    if (!user || !s) return;
-    setSavingAccount(true);
-    try {
-      await saveUserSettings(user.id, s);
-      // Also where everyone else's screens can read it — the monthly hours
-      // summary and the company report list name people from the profile.
-      await publishDisplayName(user.id, s.displayName ?? "");
-      setSavedDisplayName(s.displayName ?? "");
-      toast.success("השם נשמר");
-    } catch (err) {
-      reportSaveFailure(err, "השם לא נשמר");
-    } finally {
-      setSavingAccount(false);
-    }
-  };
 
   /**
    * Change your own password, while signed in.
@@ -690,28 +667,11 @@ export default function Settings() {
         <section className="mt-6 space-y-3 rounded-2xl border border-border bg-card p-4">
           <h2 className="text-sm font-bold">החשבון שלך</h2>
 
-          <Field label="שם לתצוגה">
-            <div className="flex gap-2">
-              <Input
-                className="flex-1"
-                placeholder="איך לפנות אליך במסך הבית"
-                value={s.displayName ?? ""}
-                onChange={(e) =>
-                  setS((prev) =>
-                    prev ? { ...prev, displayName: e.target.value || undefined } : prev,
-                  )
-                }
-              />
-              <Button
-                onClick={handleSaveAccount}
-                disabled={savingAccount || (s.displayName ?? "") === savedDisplayName}
-                className="shrink-0 gap-2 rounded-xl"
-              >
-                <Save className="h-4 w-4" />
-                {savingAccount ? "שומר..." : "שמירה"}
-              </Button>
-            </div>
-          </Field>
+          {/* The display name was typed here, by each person for themselves.
+              It is set in ניהול משתמשים now, when the account is opened, so
+              that nobody has to come here to be greeted properly — and so
+              that there is one answer to what somebody is called rather than
+              two that can disagree. */}
 
           <div className="flex items-center justify-between gap-3 pt-1">
             <span className="text-sm font-semibold">מצב תצוגה</span>

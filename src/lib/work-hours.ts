@@ -29,15 +29,13 @@ export const JOB_KIND_SHORT: Record<JobKind, string> = {
 
 export type WorkJob = {
   id: string;
-  /** The job as the schedule calls it, where there is a schedule. */
+  /** What the consultant calls the job. Looked up in the schedule app. */
   name: string;
   kind: JobKind;
   /** "HH:MM", 24-hour. Required for an hourly job, absent from a fixed one. */
   from?: string;
   to?: string;
   place?: string;
-  /** The schedule row this was picked from, when it was picked and not typed. */
-  scheduleId?: string;
 };
 
 export type WorkHoursEntry = {
