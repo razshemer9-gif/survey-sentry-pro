@@ -84,6 +84,23 @@ function AdminRoute({ children }: { children: React.ReactNode }) {
   return <>{children}</>;
 }
 
+/**
+ * Stricter than AdminRoute: the owner only.
+ *
+ * Other people's surveys are not a management screen. An admin runs users,
+ * standards and hours; reading every account's reports is the owner's alone,
+ * and the database agrees — the policies on reports and report_summaries
+ * name 'owner', so an admin reaching this route would be served an empty
+ * list rather than a denial. Turning them away here says why.
+ */
+function OwnerRoute({ children }: { children: React.ReactNode }) {
+  const { user, loading, isOwner } = useAuth();
+  if (loading) return <LoadingSpinner />;
+  if (!user) return <Navigate to="/auth" replace />;
+  if (!isOwner) return <Navigate to="/" replace />;
+  return <>{children}</>;
+}
+
 const App = () => (
   <QueryClientProvider client={queryClient}>
     <TooltipProvider>
@@ -102,7 +119,7 @@ const App = () => (
                 <Route path="/my-reports" element={<ProtectedRoute><MyReports /></ProtectedRoute>} />
                 <Route path="/hours" element={<ProtectedRoute><WorkHours /></ProtectedRoute>} />
                 <Route path="/hours/summary" element={<ProtectedRoute><HoursSummary /></ProtectedRoute>} />
-                <Route path="/company-reports" element={<AdminRoute><CompanyReports /></AdminRoute>} />
+                <Route path="/company-reports" element={<OwnerRoute><CompanyReports /></OwnerRoute>} />
                 <Route path="/standards" element={<AdminRoute><Standards /></AdminRoute>} />
                 <Route path="/admin/users" element={<AdminRoute><UserManagement /></AdminRoute>} />
                 {/* ADD ALL CUSTOM ROUTES ABOVE THE CATCH-ALL "*" ROUTE */}
