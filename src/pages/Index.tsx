@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
-import { Plus, Calculator, CalendarDays, ChevronLeft, Clock, ExternalLink, Settings as SettingsIcon } from "lucide-react";
+import { Plus, Calculator, CalendarDays, ChevronLeft, Clock, ExternalLink, UserRound } from "lucide-react";
 import { AppShell } from "@/components/AppShell";
 import {
   Dialog, DialogContent, DialogHeader, DialogTitle,
@@ -184,7 +184,7 @@ const Index = () => {
             aria-label="הגדרות"
             className="home-cta grid h-11 w-11 place-items-center rounded-2xl text-white shadow-md transition-transform active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--home-cta-top)] focus-visible:ring-offset-2 focus-visible:ring-offset-[var(--home-bg-top)]"
           >
-            <SettingsIcon className="h-[22px] w-[22px]" />
+            <UserRound className="h-[22px] w-[22px]" />
           </Link>
 
           <img
