@@ -18,6 +18,8 @@ const NotFound       = lazy(() => importWithReload(() => import("./pages/NotFoun
 const ReportEditor   = lazy(() => importWithReload(() => import("./pages/ReportEditor.tsx")));
 const Settings       = lazy(() => importWithReload(() => import("./pages/Settings.tsx")));
 const MyReports      = lazy(() => importWithReload(() => import("./pages/MyReports.tsx")));
+const SettingsTypes = lazy(() => importWithReload(() => import("./pages/SettingsTypes.tsx")));
+const SettingsType = lazy(() => importWithReload(() => import("./pages/SettingsType.tsx")));
 const CompanyReports = lazy(() => importWithReload(() => import("./pages/CompanyReports.tsx")));
 const Standards      = lazy(() => importWithReload(() => import("./pages/Standards.tsx")));
 const WorkHours      = lazy(() => importWithReload(() => import("./pages/WorkHours.tsx")));
@@ -118,6 +120,8 @@ const App = () => (
                 <Route path="/hours" element={<ProtectedRoute><WorkHours /></ProtectedRoute>} />
                 <Route path="/hours/summary" element={<ProtectedRoute><HoursSummary /></ProtectedRoute>} />
                 <Route path="/company-reports" element={<OwnerRoute><CompanyReports /></OwnerRoute>} />
+                <Route path="/settings/types" element={<ProtectedRoute><SettingsTypes /></ProtectedRoute>} />
+                <Route path="/settings/types/:type" element={<ProtectedRoute><SettingsType /></ProtectedRoute>} />
                 <Route path="/standards" element={<AdminRoute><Standards /></AdminRoute>} />
                 <Route path="/admin/users" element={<AdminRoute><UserManagement /></AdminRoute>} />
                 {/* ADD ALL CUSTOM ROUTES ABOVE THE CATCH-ALL "*" ROUTE */}

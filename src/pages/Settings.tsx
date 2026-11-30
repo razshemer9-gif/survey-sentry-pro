@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { ArrowRight, BookOpen, KeyRound, LogOut, Save, Users } from "lucide-react";
 import { toast } from "sonner";
@@ -7,144 +7,56 @@ import { AppShell } from "@/components/AppShell";
 import { Field } from "@/components/Field";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Textarea } from "@/components/ui/textarea";
-import { Label } from "@/components/ui/label";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { PhotoPicker } from "@/components/PhotoPicker";
-import { ConsultantSettings, SurveyReportFormat, SurveyType, SURVEY_TYPES } from "@/lib/types";
-import { ELEMENT_STABILITY_DEFAULT_TERMS } from "@/lib/element-stability";
-import { TimeoutError } from "@/lib/async";
+import { ThemeToggle } from "@/components/ThemeToggle";
+import { Group, GroupHeader, Row, RowInput } from "@/components/settings/Rows";
+import { useSettings } from "@/hooks/use-settings";
+import { useAuth } from "@/contexts/AuthContext";
 import { currentUserId } from "@/lib/current-user";
-import { loadUserSettings, saveUserSettings } from "@/lib/storage";
-import { cn } from "@/lib/utils";
 import { setNewPassword, signOut } from "@/lib/auth";
 import { authErrorMessage } from "@/lib/auth-errors";
 import { MIN_PASSWORD_LENGTH, passwordProblem } from "@/lib/password-recovery";
-import { supabase } from "@/lib/supabase";
 import { clearCacheFor } from "@/lib/offline-db";
-import { ThemeToggle } from "@/components/ThemeToggle";
-import { useAuth } from "@/contexts/AuthContext";
-import { Switch } from "@/components/ui/switch";
 import { buildLabel } from "@/lib/build-version";
 
-const SETTINGS_TAB_KEY = "settings:lastTab";
-
-const TAB_ORDER: { id: SurveyType; label: string }[] = [
-  { id: "accessibility",     label: "נגישות" },
-  { id: "general_safety",    label: "בטיחות כללי" },
-  { id: "education_safety",  label: 'בטיחות מוס"ח' },
-  { id: "welfare_inspection", label: "רווחה" },
-  { id: "element_stability", label: "יציבות אלמנטים" },
-  { id: "risk_survey",       label: "סקר סיכונים" },
-  { id: "accessibility_form_8", label: "טופס 8" },
-];
-
+/**
+ * The settings, as three screens rather than one page of seven tabs.
+ *
+ * This one holds what every report reads: the company, the person, and the
+ * two registrations טופס 8 prints. What belongs to a single survey type is a
+ * tap away, in a list, because five of the seven tabs were drawing exactly
+ * the same seven boxes and four of those boxes had never been filled in.
+ *
+ * Values are rows rather than boxed inputs. A label on the right, its value
+ * on the left, hairlines between — so that reading the screen is possible
+ * without reading seven captions explaining what each section is for.
+ */
 export default function Settings() {
   const navigate = useNavigate();
   const { user, isAdmin } = useAuth();
-  const [s, setS] = useState<ConsultantSettings | null>(null);
-  const [savingType, setSavingType] = useState<SurveyType | null>(null);
-  /** Changing your own password: folded away until asked for, because
-   *  almost every visit to this page is about something else. */
+  const { settings: s, setSettings: setS, save, saving } = useSettings();
+
   const [pwOpen,    setPwOpen]    = useState(false);
   const [pw,        setPw]        = useState("");
   const [pwConfirm, setPwConfirm] = useState("");
   const [pwShow,    setPwShow]    = useState(false);
   const [pwSaving,  setPwSaving]  = useState(false);
   const [pwError,   setPwError]   = useState("");
-  // New design: reopen on the tab used last time — most consultants work in
-  // one survey type, so this saves a tap and a sideways scroll per visit.
-  const [tab, setTab] = useState<string>(() => {
-    try {
-      const saved = localStorage.getItem(SETTINGS_TAB_KEY);
-      if (saved && TAB_ORDER.some((t) => t.id === saved)) return saved;
-    } catch { /* storage unavailable — start on the first tab */ }
-    return "accessibility";
-  });
-  function changeTab(v: string) {
-    setTab(v);
-    try { localStorage.setItem(SETTINGS_TAB_KEY, v); } catch { /* ignore */ }
-  }
-
-  useEffect(() => {
-    if (!user) return;
-    loadUserSettings(user.id).then(setS);
-  }, [user]);
-
-  if (!s) return null;
-
-  const getFormat = (type: SurveyType): SurveyReportFormat =>
-    s.reportFormats?.[type] ?? { surveyType: type };
-
-  const updateFormat = (type: SurveyType, patch: Partial<SurveyReportFormat>) => {
-    const current = getFormat(type);
-    setS((prev) =>
-      prev
-        ? {
-            ...prev,
-            reportFormats: {
-              ...prev.reportFormats,
-              [type]: { ...current, ...patch },
-            },
-          }
-        : prev,
-    );
-  };
-
-  /**
-   * Say which kind of failure this was.
-   *
-   * "שגיאה בשמירת ההגדרות" is true of every one of them and useful for
-   * none: it does not say whether to try again in a second or to stop and
-   * ring somebody. A save that ran out of time is almost always the
-   * connection, and the one thing worth saying is that nothing was lost —
-   * the form is still filled in, and pressing save again is the whole fix.
-   */
-  const reportSaveFailure = (err: unknown, what: string) => {
-    const timedOut = err instanceof TimeoutError;
-    toast.error(timedOut ? `${what} — השרת לא השיב` : what, {
-      description: timedOut
-        ? "מה שמילאת עדיין כאן. נסה לשמור שוב, או מאוחר יותר אם אין חיבור."
-        : "מה שמילאת עדיין כאן. אפשר לנסות שוב.",
-    });
-  };
-
-  const handleSave = async (type: SurveyType) => {
-    if (!user || !s) return;
-    setSavingType(type);
-    try {
-      await saveUserSettings(user.id, s);
-      toast.success("ההגדרות נשמרו");
-    } catch (err) {
-      reportSaveFailure(err, "ההגדרות לא נשמרו");
-    } finally {
-      setSavingType(null);
-    }
-  };
-
 
   /**
    * Change your own password, while signed in.
    *
    * The current password is not asked for. Supabase does not require it, and
    * demanding it here would only be theatre: whoever holds this session can
-   * already read and write every report the account owns, so a second copy of
-   * the password protects nothing that is not already open. What does matter
-   * is that the session is real, and the server checks that on every call.
+   * already read and write every report the account owns.
    */
   async function handleChangePassword() {
     const problem = passwordProblem(pw, pwConfirm);
-    if (problem) {
-      setPwError(problem);
-      return;
-    }
+    if (problem) { setPwError(problem); return; }
     setPwError("");
     setPwSaving(true);
     try {
       await setNewPassword(pw);
-      setPw("");
-      setPwConfirm("");
-      setPwOpen(false);
+      setPw(""); setPwConfirm(""); setPwOpen(false);
       toast.success("הסיסמה עודכנה");
     } catch (err) {
       setPwError(authErrorMessage(err));
@@ -153,15 +65,10 @@ export default function Settings() {
     }
   }
 
-  const headerTitle   = isAdmin ? "הגדרות מערכת" : "הגדרות אישיות";
   async function handleSignOut() {
     // Drop this account's cached reports before letting go of the session:
-    // the next person to sign in on this phone must not find them. Anything
-    // still waiting to be sent is left alone, and goes up on the next sign-in.
+    // the next person to sign in on this phone must not find them.
     try {
-      // Bounded: signing out is the one thing that must always be possible,
-      // and it used to wait on a server that might never answer — the same
-      // stuck button, in the one place with no way around it.
       const userId = await currentUserId();
       if (userId) await clearCacheFor(userId);
     } catch (err) {
@@ -171,13 +78,12 @@ export default function Settings() {
     navigate("/auth");
   }
 
-  const headerSubtitle = isAdmin
-    ? "בחר סוג סקר וערוך את ההגדרות שלו"
-    : "עדכן את הפרטים האישיים שלך";
+  if (!s || !user) return null;
+  const set = (patch: Partial<typeof s>) => setS((prev) => prev && { ...prev, ...patch });
 
   return (
     <AppShell>
-      <header className="brand-gradient text-white px-5 pb-5 pt-4 safe-top rounded-b-3xl shadow-elev">
+      <header className="brand-gradient safe-top px-5 pb-5 pt-4 text-white shadow-elev">
         <div className="flex items-center justify-between">
           <button
             onClick={() => navigate("/")}
@@ -186,588 +92,147 @@ export default function Settings() {
           >
             <ArrowRight className="h-5 w-5" />
           </button>
-          <div className="text-sm font-semibold opacity-90">הגדרות</div>
-          {/* The two management screens sit in the toolbar rather than as a
-              row of cards below it: they leave this screen rather than change
-              anything on it, which is what the back arrow opposite them does
-              too. The row they replaced pushed the settings themselves below
-              the fold on a phone. */}
-          {isAdmin ? (
+          {/* The two management screens leave this one rather than change
+              anything on it, which is what the arrow opposite them does too. */}
+          {isAdmin && (
             <div className="flex items-center gap-1">
-              <button
-                onClick={() => navigate("/standards")}
-                aria-label="מאגר ממצאים"
-                title="מאגר ממצאים"
-                className="toolbar-action grid h-10 w-10 place-items-center rounded-full transition-colors"
-              >
+              <button onClick={() => navigate("/standards")} aria-label="מאגר ממצאים" title="מאגר ממצאים"
+                className="toolbar-action grid h-10 w-10 place-items-center rounded-full transition-colors">
                 <BookOpen className="h-5 w-5" />
               </button>
-              <button
-                onClick={() => navigate("/admin/users")}
-                aria-label="ניהול משתמשים"
-                title="ניהול משתמשים"
-                className="toolbar-action grid h-10 w-10 place-items-center rounded-full transition-colors"
-              >
+              <button onClick={() => navigate("/admin/users")} aria-label="ניהול משתמשים" title="ניהול משתמשים"
+                className="toolbar-action grid h-10 w-10 place-items-center rounded-full transition-colors">
                 <Users className="h-5 w-5" />
               </button>
             </div>
-          ) : (
-            <div className="w-10" />
           )}
         </div>
-        <h1 className="mt-3 text-2xl font-extrabold">{headerTitle}</h1>
-        <p className="mt-1 text-sm opacity-85">{headerSubtitle}</p>
+        <h1 className="mt-3 text-2xl font-extrabold">הגדרות</h1>
       </header>
 
-      <div className="px-4 pt-4 pb-6" dir="rtl">
-
-        {/* ── Your own details, asked for once ──────────────────────────
-            These belong to the person, not to a report type, and every type
-            that needs them reads them from here. They used to be scattered:
-            the name, telephone and e-mail inside each of the seven tabs, and
-            the identity number, registrations and registers inside the טופס 8
-            tab, where in practice nobody ever found them — across 24 filed
-            forms the same details had been retyped every time, leaving three
-            spellings of one address and three of one register on a statutory
-            document. */}
-        {/* The company, not the person and not the survey type.
-            Both of these were rendered inside every survey-type tab, which
-            made them look like five separate settings; they always wrote to
-            one shared value, so editing "the accessibility one" silently
-            changed the address on every other report type too. One company,
-            one place to name it. */}
+      <div className="space-y-1 px-4 pb-10 pt-2" dir="rtl">
         {isAdmin && (
-          <section className="mb-5 space-y-3 rounded-2xl border border-border bg-card p-4">
-            <div>
-              <h2 className="text-sm font-bold">פרטי החברה</h2>
-              <p className="mt-0.5 text-xs text-muted-foreground">
-                משותפים לכל סוגי הסקרים ולכל המשתמשים.
-              </p>
-            </div>
-
-            <Field label="שם חברה">
-              <Input
-                placeholder='למשל: יועצי נגישות מתו"ס'
-                value={s.companyName ?? ""}
-                onChange={(e) => setS((prev) => (prev ? { ...prev, companyName: e.target.value } : prev))}
-              />
-            </Field>
-
-            <Field label="כתובת המשרד">
-              <Input
-                placeholder="רחוב, עיר"
-                value={s.address ?? ""}
-                onChange={(e) => setS((prev) => (prev ? { ...prev, address: e.target.value } : prev))}
-              />
-            </Field>
-          </section>
+          <>
+            <GroupHeader>החברה</GroupHeader>
+            <Group>
+              <Row label="שם">
+                <RowInput value={s.companyName ?? ""} onChange={(v) => set({ companyName: v })}
+                  placeholder='יועצי נגישות מתו"ס' />
+              </Row>
+              <Row label="כתובת">
+                <RowInput value={s.address ?? ""} onChange={(v) => set({ address: v })} placeholder="רחוב, עיר" />
+              </Row>
+            </Group>
+          </>
         )}
 
-        <section className="mb-5 space-y-3 rounded-2xl border border-border bg-card p-4">
-          <div>
-            <h2 className="text-sm font-bold">הפרטים שלך</h2>
-            <p className="mt-0.5 text-xs text-muted-foreground">
-              נכנסים אוטומטית לכל דוח חדש שמבקש אותם. שינוי כאן לא משנה דוחות שכבר נוצרו.
-            </p>
-          </div>
+        <GroupHeader>הפרטים שלי</GroupHeader>
+        <Group>
+          <Row label="שם מלא">
+            <RowInput value={s.consultantName ?? ""} onChange={(v) => set({ consultantName: v })}
+              placeholder="השם שייחתם על הדוחות" />
+          </Row>
+          <Row label="תעודת זהות">
+            <RowInput value={s.idNumber ?? ""} onChange={(v) => set({ idNumber: v || undefined })}
+              dir="ltr" inputMode="numeric" placeholder="000000000" />
+          </Row>
+          <Row label="טלפון">
+            <RowInput value={s.phone ?? ""} onChange={(v) => set({ phone: v })} dir="ltr" inputMode="tel" />
+          </Row>
+          <Row label="דוא״ל">
+            <RowInput value={s.email ?? ""} onChange={(v) => set({ email: v })} dir="ltr" inputMode="email" />
+          </Row>
+          <Row label="מספר רישיון">
+            <RowInput value={s.license ?? ""} onChange={(v) => set({ license: v })} dir="ltr" />
+          </Row>
+        </Group>
 
-          <Field label="שם מלא">
-            <Input
-              placeholder="השם שייחתם על הדוחות"
-              value={s.consultantName ?? ""}
-              onChange={(e) => setS((prev) => (prev ? { ...prev, consultantName: e.target.value } : prev))}
-            />
-          </Field>
+        {/* Two registrations, one person. טופס 8 prints both, three times
+            over — in the expert's table, beside the signature, and in the
+            details table. */}
+        <GroupHeader>מורשה נגישות — פנקס הרשם</GroupHeader>
+        <Group>
+          <Row label='מתו"ס'>
+            <RowInput value={s.accessibilityMatosRegistration ?? ""}
+              onChange={(v) => set({ accessibilityMatosRegistration: v || undefined })} dir="ltr" />
+          </Row>
+          <Row label='שם הפנקס — מתו"ס'>
+            <RowInput value={s.accessibilityMatosRegistry ?? ""}
+              onChange={(v) => set({ accessibilityMatosRegistry: v || undefined })} />
+          </Row>
+          <Row label="שירות">
+            <RowInput value={s.accessibilityServiceRegistration ?? ""}
+              onChange={(v) => set({ accessibilityServiceRegistration: v || undefined })} dir="ltr" />
+          </Row>
+          <Row label="שם הפנקס — שירות">
+            <RowInput value={s.accessibilityServiceRegistry ?? ""}
+              onChange={(v) => set({ accessibilityServiceRegistry: v || undefined })} />
+          </Row>
+        </Group>
 
-          <Field label='מספר ת"ז'>
-            <Input
-              dir="ltr" inputMode="numeric" placeholder="000000000"
-              value={s.idNumber ?? ""}
-              onChange={(e) => setS((prev) => (prev ? { ...prev, idNumber: e.target.value || undefined } : prev))}
-            />
-          </Field>
+        <div className="pt-5">
+          <Group>
+            <Row label="סוגי דוחות" onClick={() => navigate("/settings/types")} />
+          </Group>
+        </div>
 
-          <div className="grid grid-cols-2 gap-3">
-            <Field label="טלפון">
-              <Input
-                dir="ltr" placeholder="050-0000000"
-                value={s.phone ?? ""}
-                onChange={(e) => setS((prev) => (prev ? { ...prev, phone: e.target.value } : prev))}
-              />
-            </Field>
-            <Field label='דוא"ל'>
-              <Input
-                dir="ltr" placeholder="email@example.com"
-                value={s.email ?? ""}
-                onChange={(e) => setS((prev) => (prev ? { ...prev, email: e.target.value } : prev))}
-              />
-            </Field>
-          </div>
+        <Button onClick={save} disabled={saving} className="mt-5 h-12 w-full gap-2 rounded-xl text-base font-bold">
+          <Save className="h-4 w-4" />
+          {saving ? "שומר..." : "שמור"}
+        </Button>
 
-          <Field label="מספר רישיון">
-            <Input
-              value={s.license ?? ""}
-              onChange={(e) => setS((prev) => (prev ? { ...prev, license: e.target.value } : prev))}
-            />
-          </Field>
+        <GroupHeader>החשבון</GroupHeader>
+        <Group>
+          <Row label="מצב תצוגה"><ThemeToggle /></Row>
+        </Group>
 
-          {/* The registrar's register, which טופס 8 prints three times over:
-              in the expert's table, beside the signature, and in the details
-              table. The same person holds both registrations, so only the
-              register itself differs between the two halves. */}
-          <div className="space-y-3 rounded-xl border border-border bg-muted/30 p-3">
-            <h3 className="text-xs font-bold text-primary">רישום בפנקס הרשם — למורשה נגישות</h3>
-            <p className="text-[11px] leading-relaxed text-muted-foreground">
-              נדרש בטופס 8. מופיע שם בטבלת פרטי המורשה, ליד החתימה, ובטבלת הפרטים.
-            </p>
-            <div className="grid grid-cols-2 gap-3">
-              <Field label='מס׳ רישום — מתו"ס'>
-                <Input
-                  dir="ltr"
-                  value={s.accessibilityMatosRegistration ?? ""}
-                  onChange={(e) => setS((prev) => (prev ? { ...prev, accessibilityMatosRegistration: e.target.value || undefined } : prev))}
-                />
-              </Field>
-              <Field label='שם הפנקס — מתו"ס'>
-                <Input
-                  placeholder='מורשה נגישות מתו"ס'
-                  value={s.accessibilityMatosRegistry ?? ""}
-                  onChange={(e) => setS((prev) => (prev ? { ...prev, accessibilityMatosRegistry: e.target.value || undefined } : prev))}
-                />
-              </Field>
-              <Field label="מס׳ רישום — שירות">
-                <Input
-                  dir="ltr"
-                  value={s.accessibilityServiceRegistration ?? ""}
-                  onChange={(e) => setS((prev) => (prev ? { ...prev, accessibilityServiceRegistration: e.target.value || undefined } : prev))}
-                />
-              </Field>
-              <Field label="שם הפנקס — שירות">
-                <Input
-                  placeholder="מורשה נגישות השירות"
-                  value={s.accessibilityServiceRegistry ?? ""}
-                  onChange={(e) => setS((prev) => (prev ? { ...prev, accessibilityServiceRegistry: e.target.value || undefined } : prev))}
-                />
-              </Field>
-            </div>
-          </div>
-        </section>
-
-        <Tabs value={tab} onValueChange={changeTab} dir="rtl">
-          <TabsList className="w-full mb-5 h-11 justify-start gap-1 overflow-x-auto no-scrollbar rounded-2xl [scroll-snap-type:x_proximity]">
-            {TAB_ORDER.map((t) => (
-              <TabsTrigger
-                key={t.id}
-                value={t.id}
-                className="shrink-0 text-xs font-semibold rounded-xl px-4 [scroll-snap-align:start]"
-              >
-                {t.label}
-              </TabsTrigger>
-            ))}
-          </TabsList>
-
-          {TAB_ORDER.map(({ id }) => {
-            const surveyConfig = SURVEY_TYPES.find((t) => t.id === id)!;
-            const fmt    = getFormat(id);
-            const upd    = (patch: Partial<SurveyReportFormat>) => updateFormat(id, patch);
-            const isSaving = savingType === id;
-
-            return (
-              <TabsContent key={id} value={id} className="space-y-4 mt-0">
-
-                {/* The welfare inspection is the ministry's own form, printed
-                    as it is written. Only the stamp below reaches it, so say
-                    so rather than let the other fields look as if they do. */}
-                {id === "welfare_inspection" && (
-                  <p className="rounded-xl bg-muted/60 px-3 py-2.5 text-xs leading-relaxed text-muted-foreground">
-                    דוח הרווחה הוא הטופס הרשמי של משרד הרווחה ומודפס כלשונו. מתוך ההגדרות כאן משפיעה עליו <strong className="text-foreground">החתימה והחותמת</strong> בלבד — היא נכנסת לשורת "חתימת עורך המבדק" בעמוד האחרון.
-                  </p>
-                )}
-
-                {/* ── Personal details / PDF text overrides / media — not used by
-                    Form 8, which has its own dedicated מורשה נגישות identity
-                    below instead of the generic professional fields. ── */}
-                {id !== "accessibility_form_8" && (
-                <>
-                {/* The name, telephone, e-mail and licence number stood here,
-                    drawn again inside each of the seven tabs although one
-                    value served them all. They are at the top of the screen
-                    now, asked for once. Only the role stays: it is the
-                    capacity this particular kind of report is signed in. */}
-                <Field label="תפקיד / הסמכה">
-                  <Input
-                    placeholder='למשל: מורשה נגישות מתו"ס'
-                    value={fmt.professionalRole ?? ""}
-                    onChange={(e) => upd({ professionalRole: e.target.value || undefined })}
-                  />
-                </Field>
-
-                {/* ── Admin-only: PDF text overrides ── */}
-                {isAdmin && (
-                  <>
-                    <Field label="כותרת הדוח (PDF)">
-                      <Input
-                        placeholder={surveyConfig.pdfTitle}
-                        value={fmt.reportTitle ?? ""}
-                        onChange={(e) => upd({ reportTitle: e.target.value || undefined })}
-                      />
-                    </Field>
-
-                    <Field label="הקדמה קבועה">
-                      <Textarea
-                        placeholder="טקסט שיופיע בתחילת הדוח, לפני הממצאים"
-                        value={fmt.fixedIntroduction ?? ""}
-                        onChange={(e) =>
-                          upd({ fixedIntroduction: e.target.value || undefined })
-                        }
-                        rows={4}
-                        className="text-sm"
-                      />
-                    </Field>
-
-                    <Field label="שם בעל המקצוע (דוח)">
-                      <Input
-                        placeholder="יקרא מ'שם בעל המקצוע' אם ריק"
-                        value={fmt.professionalName ?? ""}
-                        onChange={(e) =>
-                          upd({ professionalName: e.target.value || undefined })
-                        }
-                      />
-                    </Field>
-
-                    <Field label="מספר רישיון / תעודה (דוח)">
-                      <Input
-                        placeholder="יקרא ממספר הרישיון אם ריק"
-                        value={fmt.licenseNumber ?? ""}
-                        onChange={(e) =>
-                          upd({ licenseNumber: e.target.value || undefined })
-                        }
-                        dir="ltr"
-                      />
-                    </Field>
-                  </>
-                )}
-
-                {/* ── Media (all users) ── */}
-                <Field label="לוגו חברה">
-                  <div className="space-y-2">
-                    <PhotoPicker
-                      value={fmt.companyLogo}
-                      onChange={(u) => upd({ companyLogo: u || undefined })}
-                      aspect="square"
-                      label="העלה לוגו"
-                    />
-                    {fmt.companyLogo && (
-                      <Button
-                        onClick={() => upd({ companyLogo: undefined })}
-                        variant="outline"
-                        size="sm"
-                        className="w-full text-destructive hover:bg-destructive/10"
-                      >
-                        נקה לוגו
-                      </Button>
-                    )}
-                  </div>
-                </Field>
-
-                </>
-                )}
-                {/* Outside the guard above: טופס 8 signs with this stamp
-                    too, so every tab can set one. */}
-                <Field label="חתימה וחותמת">
-                  <div className="space-y-2">
-                    <PhotoPicker
-                      value={fmt.signatureImage}
-                      onChange={(u) => upd({ signatureImage: u || undefined })}
-                      aspect="video"
-                      label="העלה חתימה וחותמת"
-                    />
-                    {fmt.signatureImage && (
-                      <Button
-                        onClick={() => upd({ signatureImage: undefined })}
-                        variant="outline"
-                        size="sm"
-                        className="w-full text-destructive hover:bg-destructive/10"
-                      >
-                        נקה חתימה וחותמת
-                      </Button>
-                    )}
-                  </div>
-                </Field>
-
-                {/* ── Element stability: dedicated settings ── */}
-                {id === "element_stability" && (
-                  <div className="space-y-4 rounded-2xl border-2 border-primary/20 bg-card p-4">
-                    <h3 className="font-bold text-sm text-primary">הגדרות דוח יציבות אלמנטים</h3>
-
-                    <Field label="תמונת Footer (אופציונלי — מחליף את הפוטר הטקסטואלי)">
-                      <div className="space-y-2">
-                        <PhotoPicker value={fmt.footerImage} onChange={(u) => upd({ footerImage: u || undefined })} label="העלה תמונת Footer" />
-                        {fmt.footerImage && (
-                          <Button onClick={() => upd({ footerImage: undefined })} variant="outline" size="sm" className="w-full text-destructive hover:bg-destructive/10">נקה Footer</Button>
-                        )}
-                      </div>
-                    </Field>
-
-                    <div className="space-y-2">
-                      {([
-                        { key: "showFooter", label: "הצג Footer בכל עמוד" },
-                        { key: "showSignature", label: "הצג חתימה וחותמת בעמוד האחרון" },
-                      ] as const).map(({ key, label }) => (
-                        <label key={key} className="flex items-center gap-2.5 cursor-pointer select-none text-sm">
-                          <input
-                            type="checkbox"
-                            checked={fmt[key] !== false}
-                            onChange={(e) => upd({ [key]: e.target.checked } as Partial<SurveyReportFormat>)}
-                            className="h-4 w-4 accent-primary"
-                          />
-                          {label}
-                        </label>
-                      ))}
-                    </div>
-
-                    <Field label='נוסח "המתקנים נמצאו יציבים"'>
-                      <Input placeholder="המתקנים נמצאו יציבים" value={fmt.resultStableText ?? ""} onChange={(e) => upd({ resultStableText: e.target.value || undefined })} />
-                    </Field>
-                    <Field label='נוסח "המתקנים נמצאו לא יציבים"'>
-                      <Input placeholder="המתקנים נמצאו לא יציבים" value={fmt.resultUnstableText ?? ""} onChange={(e) => upd({ resultUnstableText: e.target.value || undefined })} />
-                    </Field>
-
-                    <div className="space-y-2">
-                      <div className="flex items-center justify-between">
-                        <Label className="text-sm font-bold text-primary">רשימת התנאים — ברירת מחדל לדוחות חדשים</Label>
-                        <button type="button" onClick={() => upd({ stabilityTermsDefault: undefined })} className="text-xs text-muted-foreground underline hover:text-primary">שחזר מקורי</button>
-                      </div>
-                      <p className="text-xs text-muted-foreground">התו {"{validUntil}"} יוחלף בתאריך התוקף שיוזן בדוח.</p>
-                      {(() => {
-                        const terms = fmt.stabilityTermsDefault ?? [...ELEMENT_STABILITY_DEFAULT_TERMS];
-                        const setTerms = (n: string[]) => upd({ stabilityTermsDefault: n });
-                        return (
-                          <>
-                            {terms.map((t, i) => (
-                              <div key={i} className="flex items-start gap-1.5">
-                                <span className="text-xs font-bold text-muted-foreground pt-2 w-4 shrink-0">{i + 1}.</span>
-                                <Textarea value={t} onChange={(e) => { const n = [...terms]; n[i] = e.target.value; setTerms(n); }} rows={2} className="flex-1 text-sm" dir="rtl" style={{ unicodeBidi: "plaintext" }} />
-                                <div className="flex flex-col gap-0.5 pt-1">
-                                  <button type="button" onClick={() => { if (i === 0) return; const n = [...terms]; [n[i - 1], n[i]] = [n[i], n[i - 1]]; setTerms(n); }} disabled={i === 0} className="text-muted-foreground hover:text-foreground disabled:opacity-30 text-xs">▲</button>
-                                  <button type="button" onClick={() => { if (i === terms.length - 1) return; const n = [...terms]; [n[i + 1], n[i]] = [n[i], n[i + 1]]; setTerms(n); }} disabled={i === terms.length - 1} className="text-muted-foreground hover:text-foreground disabled:opacity-30 text-xs">▼</button>
-                                  <button type="button" onClick={() => setTerms(terms.filter((_, j) => j !== i))} className="text-muted-foreground hover:text-destructive text-xs">✕</button>
-                                </div>
-                              </div>
-                            ))}
-                            <button type="button" onClick={() => setTerms([...terms, ""])} className="w-full rounded-lg border border-dashed border-border py-2 text-xs font-semibold text-muted-foreground hover:border-primary/50 hover:text-primary">+ הוסף סעיף</button>
-                          </>
-                        );
-                      })()}
-                    </div>
-                  </div>
-                )}
-
-                {/* ── Form 8 (טופס 8): מורשה נגישות identity, entered once and
-                    snapshotted into every new report of this type. ── */}
-                {/* טופס 8 signs with the same stamp as everything else now,
-                    so the field above serves it too; a stamp set for any
-                    type is used when this one has none of its own.
-
-                    The טופס 8 block stood here: twelve fields holding the
-                    מורשה נגישות name, identity number, registrations,
-                    registers and contact details. Every one of them is
-                    the person's own, so they are asked for once at the
-                    top of this screen now. See lib/form8-prefill. */}
-
-                {/* ── Welfare inspection: what is particular to this ministry's
-                    form. The inspector's name, identity number, telephone,
-                    e-mail and years of experience are asked for once at the
-                    top of this screen, as טופס 8 asks for the same. ── */}
-                {id === "welfare_inspection" && (
-                  <div className="space-y-5 rounded-2xl border-2 border-primary/20 bg-card p-4">
-                    <div>
-                      <h3 className="font-bold text-sm text-primary">פרטי עורך המבדק</h3>
-                      <p className="mt-1 text-xs text-muted-foreground">
-                        השם, הטלפון והדוא״ל נלקחים מפרטי החשבון שלמעלה. כאן רק מה שמיוחד למבדק הרווחה.
-                      </p>
-                      <div className="mt-3 space-y-4">
-                        {/* One value, kept on the account rather than on
-                            this report type, because it is a fact about the
-                            person. It is drawn here because מבדק הרווחה is
-                            the only form that asks for it — "מצהיר בזאת כי
-                            הנני בעל/ת וותק של" — and a box nobody can place
-                            is a box nobody fills. */}
-                        <Field label="שנות ותק">
-                          <Input
-                            dir="ltr" inputMode="numeric" placeholder="למשל: 10"
-                            value={s.yearsExperience ?? ""}
-                            onChange={(e) => setS((prev) => (prev ? { ...prev, yearsExperience: e.target.value || undefined } : prev))}
-                          />
-                        </Field>
-                        <Field label="מספר תעודת רישום">
-                          <Input value={fmt.welfareRegistrationNum ?? ""} onChange={(e) => upd({ welfareRegistrationNum: e.target.value || undefined })} dir="ltr" />
-                        </Field>
-                        <Field label="הגדרת הכשירות">
-                          <div className="flex flex-col gap-2">
-                            {([
-                              { v: "safety_engineer", label: "מהנדס בטיחות רשום" },
-                              { v: "safety_officer", label: "ממונה על הבטיחות (יש לצרף אישור כשירות בתוקף)" },
-                              { v: "school_safety_inspector", label: "עורך מבדקי בטיחות של מוסדות חינוך" },
-                            ] as const).map(({ v, label }) => (
-                              <button
-                                key={v}
-                                type="button"
-                                onClick={() => upd({ welfareQualification: fmt.welfareQualification === v ? undefined : v })}
-                                className={cn(
-                                  "rounded-lg border py-2 px-3 text-xs font-semibold text-right transition-colors",
-                                  fmt.welfareQualification === v
-                                    ? "bg-primary text-primary-foreground border-primary"
-                                    : "bg-background text-muted-foreground border-border hover:border-primary/50"
-                                )}
-                              >
-                                {label}
-                              </button>
-                            ))}
-                          </div>
-                        </Field>
-                      </div>
-                    </div>
-
-                    <p className="text-xs text-muted-foreground">
-                      הפרטים האלה ימולאו אוטומטית בכל מבדק רווחה חדש, וניתן לשנות אותם בתוך הדוח. שינוי כאן לא ישפיע על דוחות שכבר נוצרו.
-                    </p>
-                  </div>
-                )}
-
-                <Button
-                  onClick={() => handleSave(id)}
-                  className="w-full gap-2 rounded-2xl"
-                  size="lg"
-                  disabled={isSaving}
-                >
-                  <Save className="h-5 w-5" />
-                  {isSaving ? "שומר..." : "שמור הגדרות"}
-                </Button>
-
-              </TabsContent>
-            );
-          })}
-        </Tabs>
-
-        {/* Yours, not a report's.
-            The display name sat inside the survey-type tabs, among the
-            fields that are printed on a דוח, which read as though each
-            survey type could be greeted differently. It belongs here, with
-            the other two things that are about you and not about a report:
-            which theme you see, and the way out. */}
-        <section className="mt-6 space-y-3 rounded-2xl border border-border bg-card p-4">
-          <h2 className="text-sm font-bold">החשבון שלך</h2>
-
-          {/* The display name was typed here, by each person for themselves.
-              It is set in ניהול משתמשים now, when the account is opened, so
-              that nobody has to come here to be greeted properly — and so
-              that there is one answer to what somebody is called rather than
-              two that can disagree. */}
-
-          <div className="flex items-center justify-between gap-3 pt-1">
-            <span className="text-sm font-semibold">מצב תצוגה</span>
-            <ThemeToggle />
-          </div>
-
-          {/* Folded away until asked for: almost every visit here is about
-              something else, and two password fields sitting open above the
-              way out would be noise on every one of them. */}
+        {/* Folded away until asked for: almost every visit here is about
+            something else, and two password fields sitting open above the way
+            out would be noise on every one of them. */}
+        <div className="pt-2">
           {!pwOpen ? (
-            <Button
-              onClick={() => { setPwError(""); setPwOpen(true); }}
-              variant="outline"
-              className="w-full gap-2 rounded-2xl"
-            >
+            <Button onClick={() => { setPwError(""); setPwOpen(true); }} variant="outline"
+              className="w-full gap-2 rounded-xl">
               <KeyRound className="h-4 w-4" />
               שינוי סיסמה
             </Button>
           ) : (
-            <div className="space-y-3 rounded-2xl border border-border bg-muted/30 p-3">
-              <h3 className="text-sm font-bold">שינוי סיסמה</h3>
-
+            <div className="space-y-3 rounded-xl bg-card p-4">
               <Field label="סיסמה חדשה">
-                <Input
-                  type={pwShow ? "text" : "password"}
-                  autoComplete="new-password"
-                  dir="ltr"
-                  value={pw}
-                  onChange={(e) => setPw(e.target.value)}
-                  placeholder="••••••••"
-                />
-                <p className="pt-1 text-xs text-muted-foreground">
-                  {MIN_PASSWORD_LENGTH} תווים לפחות
-                </p>
+                <Input type={pwShow ? "text" : "password"} autoComplete="new-password" dir="ltr"
+                  value={pw} onChange={(e) => setPw(e.target.value)} placeholder="••••••••" />
+                <p className="pt-1 text-xs text-muted-foreground">{MIN_PASSWORD_LENGTH} תווים לפחות</p>
               </Field>
-
               <Field label="אימות סיסמה">
-                <Input
-                  type={pwShow ? "text" : "password"}
-                  autoComplete="new-password"
-                  dir="ltr"
-                  value={pwConfirm}
-                  onChange={(e) => setPwConfirm(e.target.value)}
-                  placeholder="••••••••"
-                />
+                <Input type={pwShow ? "text" : "password"} autoComplete="new-password" dir="ltr"
+                  value={pwConfirm} onChange={(e) => setPwConfirm(e.target.value)} placeholder="••••••••" />
               </Field>
-
               <label className="flex w-fit cursor-pointer items-center gap-2 text-sm text-muted-foreground">
-                <input
-                  type="checkbox"
-                  checked={pwShow}
-                  onChange={(e) => setPwShow(e.target.checked)}
-                  className="h-4 w-4 cursor-pointer"
-                />
+                <input type="checkbox" checked={pwShow} onChange={(e) => setPwShow(e.target.checked)}
+                  className="h-4 w-4 cursor-pointer" />
                 הצג סיסמה
               </label>
-
               {pwError && <p className="text-sm font-medium text-destructive">{pwError}</p>}
-
               <div className="flex gap-2">
-                <Button
-                  onClick={handleChangePassword}
-                  disabled={pwSaving}
-                  className="flex-1 gap-2 rounded-xl"
-                >
+                <Button onClick={handleChangePassword} disabled={pwSaving} className="flex-1 gap-2 rounded-xl">
                   <Save className="h-4 w-4" />
                   {pwSaving ? "שומר..." : "שמור סיסמה"}
                 </Button>
-                <Button
-                  onClick={() => {
-                    setPwOpen(false);
-                    setPw(""); setPwConfirm(""); setPwError("");
-                  }}
-                  disabled={pwSaving}
-                  variant="outline"
-                  className="rounded-xl"
-                >
-                  ביטול
-                </Button>
+                <Button onClick={() => { setPwOpen(false); setPw(""); setPwConfirm(""); setPwError(""); }}
+                  disabled={pwSaving} variant="outline" className="rounded-xl">ביטול</Button>
               </div>
             </div>
           )}
+        </div>
 
-          {/* Signing out used to sit in the bar at the bottom of every
-              screen, one slip away from the button beside it. */}
-          <Button
-            onClick={handleSignOut}
-            variant="outline"
-            size="lg"
-            className="w-full gap-2 rounded-2xl text-destructive hover:bg-destructive/10 hover:text-destructive"
-          >
-            <LogOut className="h-5 w-5" />
-            יציאה מהחשבון
-          </Button>
-        </section>
+        <Button onClick={handleSignOut} variant="outline" size="lg"
+          className="mt-2 w-full gap-2 rounded-xl text-destructive hover:bg-destructive/10 hover:text-destructive">
+          <LogOut className="h-5 w-5" />
+          יציאה מהחשבון
+        </Button>
 
-        <p className="pt-4 text-center text-xs text-muted-foreground">
-          ההגדרות נשמרות בענן ומשויכות לחשבונך
-        </p>
-        {/* So "which version am I on?" has an answer, instead of being
-            guessed at from what is or is not on screen. */}
-        <p className="pb-2 pt-1 text-center text-[11px] text-muted-foreground/70">
-          {buildLabel()}
-        </p>
+        {/* So "which version am I on?" has an answer. */}
+        <p className="pb-2 pt-5 text-center text-[11px] text-muted-foreground/70">{buildLabel()}</p>
       </div>
     </AppShell>
   );
