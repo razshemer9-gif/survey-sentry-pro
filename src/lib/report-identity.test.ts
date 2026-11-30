@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { form8IdentitySync } from "./form8-identity";
+import { reportIdentitySync } from "./report-identity";
 import { ConsultantSettings, SurveyReport } from "./types";
 
 /**
@@ -28,7 +28,7 @@ const report = (over: Partial<SurveyReport> = {}): SurveyReport =>
 
 describe("refreshing a טופס 8's own details from הגדרות", () => {
   it("fills what the report is missing", () => {
-    const patch = form8IdentitySync(report(), settings, ME);
+    const patch = reportIdentitySync(report(), settings, ME);
     expect(patch).toMatchObject({
       form8ExpertName: "יוסי שמר",
       form8ServiceExpertName: "יוסי שמר",
@@ -41,46 +41,45 @@ describe("refreshing a טופס 8's own details from הגדרות", () => {
   });
 
   it("carries a corrected registration number into the report", () => {
-    const patch = form8IdentitySync(
+    const patch = reportIdentitySync(
       report({ form8ExpertRegistrationNumber: "52502" }), settings, ME);
     expect(patch?.form8ExpertRegistrationNumber).toBe("52521");
   });
 
   it("replaces a stamp that is out of date", () => {
-    const patch = form8IdentitySync(
+    const patch = reportIdentitySync(
       report({ form8ExpertSignature: "data:image/jpeg;base64,OLD" }), settings, ME);
     expect(patch?.form8ExpertSignature).toBe("data:image/jpeg;base64,NEW");
   });
 
   it("does nothing when the report already agrees", () => {
-    const already = form8IdentitySync(report(), settings, ME)!;
-    expect(form8IdentitySync(report(already), settings, ME)).toBeNull();
+    const already = reportIdentitySync(report(), settings, ME)!;
+    expect(reportIdentitySync(report(already), settings, ME)).toBeNull();
   });
 
   it("never touches someone else's report", () => {
     // The owner opening an employee's טופס 8 must not sign it in their name.
-    expect(form8IdentitySync(report({ ownerId: SOMEONE_ELSE }), settings, ME)).toBeNull();
+    expect(reportIdentitySync(report({ ownerId: SOMEONE_ELSE }), settings, ME)).toBeNull();
   });
 
   it("treats a report with no stamped owner as the viewer's own", () => {
     // resolveOwnerId falls back to the current user; a report written offline
     // and not yet synced has no ownerId of its own.
-    expect(form8IdentitySync(report({ ownerId: undefined }), settings, ME)).not.toBeNull();
+    expect(reportIdentitySync(report({ ownerId: undefined }), settings, ME)).not.toBeNull();
   });
 
-  it("leaves other survey types alone", () => {
-    expect(form8IdentitySync(report({ surveyType: "accessibility" }), settings, ME)).toBeNull();
-    expect(form8IdentitySync(report({ surveyType: "welfare_inspection" }), settings, ME)).toBeNull();
+  it("leaves a survey type with no details of its own alone", () => {
+    expect(reportIdentitySync(report({ surveyType: "accessibility" }), settings, ME)).toBeNull();
   });
 
   it("covers the event variant of the form", () => {
-    expect(form8IdentitySync(report({ surveyType: "accessibility_form_8_event" }), settings, ME))
+    expect(reportIdentitySync(report({ surveyType: "accessibility_form_8_event" }), settings, ME))
       .not.toBeNull();
   });
 
   it("never wipes a value הגדרות has not been given", () => {
     const empty = { ...settings, idNumber: "", accessibilityServiceRegistry: "" };
-    const patch = form8IdentitySync(
+    const patch = reportIdentitySync(
       report({ form8ExpertId: "028702819", form8ServiceRegistryName: "מורשה שירות" }),
       empty as ConsultantSettings, ME);
     expect(patch).not.toHaveProperty("form8ExpertId");
@@ -88,6 +87,43 @@ describe("refreshing a טופס 8's own details from הגדרות", () => {
   });
 
   it("does nothing without a signed-in account", () => {
-    expect(form8IdentitySync(report(), settings, "")).toBeNull();
+    expect(reportIdentitySync(report(), settings, "")).toBeNull();
+  });
+});
+
+describe("the other survey types that ask who inspected", () => {
+  it("names the inspector on a stability report", () => {
+    // 142 of these carried four spellings of two names, one of them with an
+    // invisible right-to-left mark in front of it.
+    const patch = reportIdentitySync(
+      report({ surveyType: "element_stability", elementInspectorName: "יוסי" }), settings, ME);
+    expect(patch).toEqual({ elementInspectorName: "יוסי שמר" });
+  });
+
+  it("names the author on a risk survey", () => {
+    const patch = reportIdentitySync(
+      report({ surveyType: "risk_survey", riskInspectorName: "יוסי שמר מהנדס בטיחות" }), settings, ME);
+    expect(patch).toEqual({ riskInspectorName: "יוסי שמר" });
+  });
+
+  it("fills the welfare inspector's details, split into given and family name", () => {
+    const patch = reportIdentitySync(report({ surveyType: "welfare_inspection" }), settings, ME);
+    expect(patch).toMatchObject({
+      welfareInspectorFirstName: "יוסי",
+      welfareInspectorLastName: "שמר",
+      welfareInspectorId: "028702819",
+      welfareInspectorPhone: "052-6886601",
+    });
+  });
+
+  it("corrects a mistyped identity number on a welfare report", () => {
+    const patch = reportIdentitySync(
+      report({ surveyType: "welfare_inspection", welfareInspectorId: "02870289" }), settings, ME);
+    expect(patch?.welfareInspectorId).toBe("028702819");
+  });
+
+  it("still refuses to touch another person's report", () => {
+    expect(reportIdentitySync(
+      report({ surveyType: "element_stability", ownerId: SOMEONE_ELSE }), settings, ME)).toBeNull();
   });
 });

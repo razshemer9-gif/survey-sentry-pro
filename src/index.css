@@ -554,11 +554,14 @@ button:active, a:active { opacity: 0.85; }
 /* end of styles */
 
 /* ============================================================
-   ENGINEERING UI — the new design, on trial.
-   Everything below applies only under <html class="eng-ui">, which is set
-   for the two preview users (src/lib/eng-ui.ts). Everyone else never
-   matches any of it. The printed report is styled inline and reads none
-   of these tokens, so a generated PDF is the same either way.
+   ENGINEERING UI — the design.
+   Everything below applies under <html class="eng-ui">, which index.html
+   carries outright. The class used to be put on at runtime, by a switch in
+   הגדרות, back when this was a design on trial beside an older one. There
+   is no older one to go back to now, so the class is static; the selectors
+   are kept rather than stripped from several hundred rules for no visible
+   gain. The printed report is styled inline and reads none of these tokens,
+   so a generated PDF never depended on any of it.
    ============================================================ */
 
 /* Shape, not colour: the same in either theme. */
