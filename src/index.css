@@ -696,6 +696,17 @@ html.eng-ui:not(.dark) {
 .toolbar-action-primary:hover {
   background: hsl(0 0% 94%);
 }
+/* GO, the voice assistant, between the title and Save. Green, because it is
+   the one button in the bar that sets something going. */
+.toolbar-go {
+  border-color: hsl(142 69% 72%);
+  background: hsl(142 72% 34%);
+  color: #fff;
+  box-shadow: 0 1px 6px hsl(0 0% 0% / 0.25);
+}
+.toolbar-go:hover {
+  background: hsl(142 72% 30%);
+}
 /* The engineering preview squares off the buttons in this bar and gives them
    a 6%-white fill. That rule used to claim these two as well — same
    specificity, later in the file — so it took the fill back and left a dark
