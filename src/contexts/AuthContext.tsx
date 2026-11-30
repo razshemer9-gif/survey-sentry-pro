@@ -12,6 +12,14 @@ interface AuthContextValue {
   loading: boolean;
   role: UserRole | null;
   isAdmin: boolean;
+  /**
+   * Reports belong to the person who wrote them, and only the owner reads
+   * across accounts. An admin manages people — users, standards, hours — but
+   * a manager is not a reader of other people's surveys, so דוחות החברה is
+   * the owner's alone. Kept apart from isAdmin so that narrowing one does not
+   * quietly narrow the other.
+   */
+  isOwner: boolean;
   refreshRole: () => Promise<void>;
 }
 
@@ -20,6 +28,7 @@ const AuthContext = createContext<AuthContextValue>({
   loading: true,
   role: null,
   isAdmin: false,
+  isOwner: false,
   refreshRole: async () => {},
 });
 
@@ -145,9 +154,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   const isAdmin = role === "owner" || role === "admin";
+  const isOwner = role === "owner";
 
   return (
-    <AuthContext.Provider value={{ user, loading, role, isAdmin, refreshRole }}>
+    <AuthContext.Provider value={{ user, loading, role, isAdmin, isOwner, refreshRole }}>
       {children}
     </AuthContext.Provider>
   );

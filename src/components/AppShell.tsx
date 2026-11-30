@@ -17,12 +17,12 @@ import { useAuth } from "@/contexts/AuthContext";
  */
 export function BottomNav() {
   const { pathname } = useLocation();
-  const { isAdmin } = useAuth();
+  const { isOwner } = useAuth();
 
   const tabs = [
     { to: "/", label: "בית", icon: Home, match: (p: string) => p === "/" },
     { to: "/my-reports", label: "הדוחות שלי", icon: FileStack, match: (p: string) => p.startsWith("/my-reports") || p.startsWith("/report") },
-    ...(isAdmin
+    ...(isOwner
       ? [{ to: "/company-reports", label: "דוחות החברה", icon: Building2, match: (p: string) => p.startsWith("/company-reports") }]
       : []),
   ];
