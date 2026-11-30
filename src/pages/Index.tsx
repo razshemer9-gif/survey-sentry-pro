@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
-import { Plus, Calculator, ChevronLeft, ExternalLink, Settings as SettingsIcon } from "lucide-react";
+import { Plus, Calculator, ChevronLeft, Clock, ExternalLink, Settings as SettingsIcon } from "lucide-react";
 import { AppShell } from "@/components/AppShell";
 import { Button } from "@/components/ui/button";
 import {
@@ -221,6 +221,36 @@ const Index = () => {
           </span>
           יצירת דוח חדש
         </button>
+
+        {/* Hours, where the bottom bar used to carry it.
+            Deliberately a tier below the button above it — the card surface
+            rather than the blue, shorter, and a smaller radius — because
+            creating a report is what this screen is for, and two gradients
+            of equal weight would leave a consultant choosing between them.
+            Close under the CTA rather than in a section of its own: the two
+            things you start from here belong together. */}
+        <Link
+          to="/hours"
+          className="mt-3 flex h-14 w-full items-center gap-3 rounded-[22px] border px-4 text-[17px] font-bold transition-[transform,background-color] active:scale-[0.99] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--home-cta-top)] focus-visible:ring-offset-2 focus-visible:ring-offset-[hsl(var(--home-bg-top))]"
+          style={{
+            background: "var(--home-surface)",
+            borderColor: "var(--home-surface-border)",
+          }}
+        >
+          <span
+            aria-hidden
+            className="grid h-9 w-9 shrink-0 place-items-center rounded-xl"
+            style={{ background: "var(--home-field)", color: "var(--home-cta-top)" }}
+          >
+            <Clock className="h-5 w-5" />
+          </span>
+          שעות נוספות
+          <ChevronLeft
+            aria-hidden
+            className="ms-auto h-5 w-5 shrink-0"
+            style={{ color: "var(--home-muted)" }}
+          />
+        </Link>
 
       </div>
 
