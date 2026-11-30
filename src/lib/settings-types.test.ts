@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { isTypeConfigured, labelForType, SETTINGS_TYPES } from "./settings-types";
+import { isTypeConfigured, labelForType, SETTINGS_TYPES, typeFacts } from "./settings-types";
 import { ConsultantSettings } from "./types";
 
 const base = { reportFormats: {} } as unknown as ConsultantSettings;
@@ -42,6 +42,61 @@ describe("which survey types say 'לא הוגדר'", () => {
     const s = withFormat("accessibility", { signatureImage: "data:," });
     expect(isTypeConfigured(s, "accessibility")).toBe(true);
     expect(isTypeConfigured(s, "welfare_inspection")).toBe(false);
+  });
+});
+
+describe("טופס 8's registrations", () => {
+  it("count as setting the type, though they are held on the account", () => {
+    const s = { reportFormats: {}, accessibilityMatosRegistration: "52521" } as unknown as ConsultantSettings;
+    expect(isTypeConfigured(s, "accessibility_form_8")).toBe(true);
+    expect(isTypeConfigured(s, "accessibility")).toBe(false);
+  });
+
+  it("show on its card, and only on its card", () => {
+    const s = {
+      reportFormats: {},
+      accessibilityMatosRegistration: "52521",
+      accessibilityServiceRegistry: 'מורשה נגישות שירות',
+    } as unknown as ConsultantSettings;
+    expect(typeFacts(s, "accessibility_form_8")).toEqual([
+      { label: 'מתו"ס', value: "52521" },
+      { label: "פנקס שירות", value: "מורשה נגישות שירות" },
+    ]);
+    expect(typeFacts(s, "accessibility")).toEqual([]);
+  });
+});
+
+describe("what a type's card lists", () => {
+  it("nothing, when nothing is set", () => {
+    expect(typeFacts(base, "risk_survey")).toEqual([]);
+    expect(typeFacts(null, "risk_survey")).toEqual([]);
+  });
+
+  it("the licence number only on the types that print it", () => {
+    const s = {
+      reportFormats: {
+        general_safety: { surveyType: "general_safety", licenseNumber: "123" },
+        risk_survey: { surveyType: "risk_survey", licenseNumber: "456" },
+      },
+    } as unknown as ConsultantSettings;
+    expect(typeFacts(s, "general_safety")).toContainEqual({ label: "רישיון", value: "123" });
+    expect(typeFacts(s, "risk_survey").some((f) => f.label === "רישיון")).toBe(false);
+  });
+
+  it("the old shared licence number, where a type has none of its own", () => {
+    const s = { reportFormats: {}, license: "999" } as unknown as ConsultantSettings;
+    expect(typeFacts(s, "accessibility")).toEqual([{ label: "רישיון", value: "999" }]);
+  });
+
+  it("the welfare particulars, in words", () => {
+    const s = {
+      yearsExperience: "10",
+      reportFormats: { welfare_inspection: { surveyType: "welfare_inspection", welfareQualification: "safety_officer" } },
+    } as unknown as ConsultantSettings;
+    expect(typeFacts(s, "welfare_inspection")).toEqual([
+      { label: "ותק", value: "10 שנים" },
+      { label: "כשירות", value: "ממונה על הבטיחות" },
+    ]);
   });
 });
 

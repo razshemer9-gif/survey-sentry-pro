@@ -6,20 +6,18 @@ import { Textarea } from "@/components/ui/textarea";
 import { PhotoPicker } from "@/components/PhotoPicker";
 import { Group, GroupHeader, Row, RowInput } from "@/components/settings/Rows";
 import { useSettings } from "@/hooks/use-settings";
-import { SETTINGS_TYPES, labelForType } from "@/lib/settings-types";
+import { LICENSE_TYPES, SETTINGS_TYPES, WELFARE_QUALIFICATIONS, labelForType } from "@/lib/settings-types";
 import { ELEMENT_STABILITY_DEFAULT_TERMS } from "@/lib/element-stability";
 import { SurveyReportFormat, SurveyType } from "@/lib/types";
 
 /**
  * One survey type's settings.
  *
- * What a type carries is small — a stamp, the capacity it is signed in, and
- * for two of them a handful of particulars. It used to sit behind a tab
- * beside four boxes nobody ever filled in (the report title, a fixed
- * introduction, and a second copy of the name and licence number that the
- * account already holds). Those boxes are gone; the printed report has always
- * fallen back to the account's own values when they were empty, which is
- * every report ever produced here, so nothing about the output changes.
+ * What a type carries is small — a stamp, the capacity it is signed in, the
+ * licence number where its report prints one, and for a few of them a handful
+ * of particulars (טופס 8's two registrations among them). The report title
+ * and fixed introduction that used to sit here were never filled in by
+ * anybody and are gone; the printed report falls back to its defaults.
  */
 export default function SettingsType() {
   const navigate = useNavigate();
@@ -28,7 +26,7 @@ export default function SettingsType() {
 
   const known = SETTINGS_TYPES.some((t) => t.id === type);
   if (!known) {
-    navigate("/settings/types", { replace: true });
+    navigate("/settings", { replace: true });
     return null;
   }
   const id = type as SurveyType;
@@ -36,14 +34,17 @@ export default function SettingsType() {
 
   const fmt = formatFor(id);
   const upd = (patch: Partial<SurveyReportFormat>) => patchFormat(id, patch);
+  // Values held once on the account rather than per type — the registrations
+  // and the years of experience — written from the one type that prints them.
+  const setAccount = (patch: Partial<typeof settings>) => setSettings((prev) => prev && { ...prev, ...patch });
 
   return (
     <AppShell>
       <header className="brand-gradient safe-top px-5 pb-5 pt-4 text-white shadow-elev">
         <button
-          onClick={() => navigate("/settings/types")}
-          aria-label="חזרה לסוגי דוחות"
-          className="toolbar-action grid h-10 w-10 place-items-center rounded-full transition-colors"
+          onClick={() => navigate("/settings")}
+          aria-label="חזרה להגדרות"
+          className="toolbar-action toolbar-action-primary grid h-10 w-10 place-items-center rounded-full transition-colors active:scale-95"
         >
           <ArrowRight className="h-5 w-5" />
         </button>
@@ -73,6 +74,33 @@ export default function SettingsType() {
           )}
         </Group>
 
+        {/* Two registrations, one person. טופס 8 prints both, three times
+            over — in the expert's table, beside the signature, and in the
+            details table — and no other report prints either. */}
+        {id === "accessibility_form_8" && (
+          <>
+            <GroupHeader>מורשה נגישות — פנקס הרשם</GroupHeader>
+            <Group>
+              <Row label='מתו"ס'>
+                <RowInput value={settings.accessibilityMatosRegistration ?? ""}
+                  onChange={(v) => setAccount({ accessibilityMatosRegistration: v || undefined })} dir="ltr" />
+              </Row>
+              <Row label='שם הפנקס — מתו"ס'>
+                <RowInput value={settings.accessibilityMatosRegistry ?? ""}
+                  onChange={(v) => setAccount({ accessibilityMatosRegistry: v || undefined })} />
+              </Row>
+              <Row label="שירות">
+                <RowInput value={settings.accessibilityServiceRegistration ?? ""}
+                  onChange={(v) => setAccount({ accessibilityServiceRegistration: v || undefined })} dir="ltr" />
+              </Row>
+              <Row label="שם הפנקס — שירות">
+                <RowInput value={settings.accessibilityServiceRegistry ?? ""}
+                  onChange={(v) => setAccount({ accessibilityServiceRegistry: v || undefined })} />
+              </Row>
+            </Group>
+          </>
+        )}
+
         {id !== "accessibility_form_8" && (
           <>
             <GroupHeader>בדוח</GroupHeader>
@@ -84,6 +112,19 @@ export default function SettingsType() {
                   placeholder='מורשה נגישות מתו"ס'
                 />
               </Row>
+              {/* Only the layouts that print it. An account that filled the
+                  old, shared box still prints that value; it shows here as
+                  the placeholder until this type is given its own. */}
+              {LICENSE_TYPES.includes(id) && (
+                <Row label="מספר רישיון">
+                  <RowInput
+                    value={fmt.licenseNumber ?? ""}
+                    onChange={(v) => upd({ licenseNumber: v || undefined })}
+                    placeholder={settings.license || undefined}
+                    dir="ltr"
+                  />
+                </Row>
+              )}
             </Group>
           </>
         )}
@@ -103,18 +144,14 @@ export default function SettingsType() {
               <Row label="שנות ותק">
                 <RowInput
                   value={settings.yearsExperience ?? ""}
-                  onChange={(v) => setSettings((prev) => prev && { ...prev, yearsExperience: v || undefined })}
+                  onChange={(v) => setAccount({ yearsExperience: v || undefined })}
                   dir="ltr" inputMode="numeric" placeholder="10"
                 />
               </Row>
             </Group>
             <GroupHeader>הגדרת הכשירות</GroupHeader>
             <Group className="p-2">
-              {([
-                { v: "safety_engineer", label: "מהנדס בטיחות רשום" },
-                { v: "safety_officer", label: "ממונה על הבטיחות" },
-                { v: "school_safety_inspector", label: "עורך מבדקי בטיחות של מוסדות חינוך" },
-              ] as const).map(({ v, label }) => (
+              {(Object.entries(WELFARE_QUALIFICATIONS) as [keyof typeof WELFARE_QUALIFICATIONS, string][]).map(([v, label]) => (
                 <button
                   key={v}
                   type="button"
@@ -217,7 +254,7 @@ export default function SettingsType() {
           </>
         )}
 
-        <Button onClick={save} disabled={saving} className="mt-5 h-12 w-full gap-2 rounded-xl text-base font-bold">
+        <Button onClick={() => save()} disabled={saving} className="mt-5 h-12 w-full gap-2 rounded-xl text-base font-bold">
           <Save className="h-4 w-4" />
           {saving ? "שומר..." : "שמור"}
         </Button>

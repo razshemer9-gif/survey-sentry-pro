@@ -1,15 +1,17 @@
 import { useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { ArrowRight, BookOpen, KeyRound, LogOut, Save, Users } from "lucide-react";
+import { ArrowRight, BookOpen, ChevronLeft, KeyRound, LogOut, Save, Users } from "lucide-react";
 import { toast } from "sonner";
 
 import { AppShell } from "@/components/AppShell";
 import { Field } from "@/components/Field";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { ThemeToggle } from "@/components/ThemeToggle";
 import { Group, GroupHeader, Row, RowInput } from "@/components/settings/Rows";
 import { useSettings } from "@/hooks/use-settings";
+import { useResolvedTheme } from "@/hooks/use-theme";
+import { SETTINGS_TYPES, TypeFact, isTypeConfigured, typeFacts } from "@/lib/settings-types";
+import { surveyColor } from "@/lib/survey-colors";
 import { useAuth } from "@/contexts/AuthContext";
 import { currentUserId } from "@/lib/current-user";
 import { setNewPassword, signOut } from "@/lib/auth";
@@ -19,21 +21,22 @@ import { clearCacheFor } from "@/lib/offline-db";
 import { buildLabel } from "@/lib/build-version";
 
 /**
- * The settings, as three screens rather than one page of seven tabs.
+ * The settings, as one screen and a screen per survey type.
  *
- * This one holds what every report reads: the company, the person, and the
- * two registrations טופס 8 prints. What belongs to a single survey type is a
- * tap away, in a list, because five of the seven tabs were drawing exactly
- * the same seven boxes and four of those boxes had never been filled in.
+ * This one holds what every report reads — the company and the person — and,
+ * below them, every survey type as a card showing the fixed values its
+ * reports are printed with. A card opens that type's own screen. What only
+ * one type prints (טופס 8's registrations, a licence number) lives on that
+ * type's screen, not here among the person's details.
  *
  * Values are rows rather than boxed inputs. A label on the right, its value
- * on the left, hairlines between — so that reading the screen is possible
- * without reading seven captions explaining what each section is for.
+ * on the left, hairlines between.
  */
 export default function Settings() {
   const navigate = useNavigate();
   const { user, isAdmin } = useAuth();
-  const { settings: s, setSettings: setS, save, saving } = useSettings();
+  const { settings: s, setSettings: setS, save, saving, dirty } = useSettings();
+  const isDark = useResolvedTheme() === "dark";
 
   const [pwOpen,    setPwOpen]    = useState(false);
   const [pw,        setPw]        = useState("");
@@ -78,6 +81,14 @@ export default function Settings() {
     navigate("/auth");
   }
 
+  /** A type's screen loads the settings afresh, so what was typed here and
+   *  not yet saved would be gone on the way back. Save it on the way out;
+   *  if that fails, stay, with what was typed still on screen. */
+  async function openType(id: string) {
+    if (dirty && !(await save())) return;
+    navigate(`/settings/types/${id}`);
+  }
+
   if (!s || !user) return null;
   const set = (patch: Partial<typeof s>) => setS((prev) => prev && { ...prev, ...patch });
 
@@ -88,21 +99,26 @@ export default function Settings() {
           <button
             onClick={() => navigate("/")}
             aria-label="חזרה למסך הבית"
-            className="toolbar-action grid h-10 w-10 place-items-center rounded-full transition-colors"
+            className="toolbar-action toolbar-action-primary grid h-10 w-10 place-items-center rounded-full transition-colors active:scale-95"
           >
             <ArrowRight className="h-5 w-5" />
           </button>
-          {/* The two management screens leave this one rather than change
-              anything on it, which is what the arrow opposite them does too. */}
+          {/* The two management screens, each in a colour of its own and
+              named, so they read as places to go rather than as two grey
+              squares that have to be guessed at. */}
+          {/* opacity: the header rule that greys out a secondary screen's
+              eyebrow line would otherwise catch this row too. */}
           {isAdmin && (
-            <div className="flex items-center gap-1">
-              <button onClick={() => navigate("/standards")} aria-label="מאגר ממצאים" title="מאגר ממצאים"
-                className="toolbar-action grid h-10 w-10 place-items-center rounded-full transition-colors">
-                <BookOpen className="h-5 w-5" />
+            <div className="flex items-center gap-2" style={{ opacity: 1, letterSpacing: "normal" }}>
+              <button onClick={() => navigate("/standards")}
+                className="flex h-10 items-center gap-1.5 rounded-lg bg-amber-400 px-3 text-sm font-bold text-slate-900 shadow-md transition hover:bg-amber-300 active:scale-95">
+                <BookOpen className="h-4 w-4" />
+                מאגר ממצאים
               </button>
-              <button onClick={() => navigate("/admin/users")} aria-label="ניהול משתמשים" title="ניהול משתמשים"
-                className="toolbar-action grid h-10 w-10 place-items-center rounded-full transition-colors">
-                <Users className="h-5 w-5" />
+              <button onClick={() => navigate("/admin/users")}
+                className="flex h-10 items-center gap-1.5 rounded-lg bg-emerald-500 px-3 text-sm font-bold text-white shadow-md transition hover:bg-emerald-400 active:scale-95">
+                <Users className="h-4 w-4" />
+                משתמשים
               </button>
             </div>
           )}
@@ -142,49 +158,28 @@ export default function Settings() {
           <Row label="דוא״ל">
             <RowInput value={s.email ?? ""} onChange={(v) => set({ email: v })} dir="ltr" inputMode="email" />
           </Row>
-          <Row label="מספר רישיון">
-            <RowInput value={s.license ?? ""} onChange={(v) => set({ license: v })} dir="ltr" />
-          </Row>
         </Group>
 
-        {/* Two registrations, one person. טופס 8 prints both, three times
-            over — in the expert's table, beside the signature, and in the
-            details table. */}
-        <GroupHeader>מורשה נגישות — פנקס הרשם</GroupHeader>
-        <Group>
-          <Row label='מתו"ס'>
-            <RowInput value={s.accessibilityMatosRegistration ?? ""}
-              onChange={(v) => set({ accessibilityMatosRegistration: v || undefined })} dir="ltr" />
-          </Row>
-          <Row label='שם הפנקס — מתו"ס'>
-            <RowInput value={s.accessibilityMatosRegistry ?? ""}
-              onChange={(v) => set({ accessibilityMatosRegistry: v || undefined })} />
-          </Row>
-          <Row label="שירות">
-            <RowInput value={s.accessibilityServiceRegistration ?? ""}
-              onChange={(v) => set({ accessibilityServiceRegistration: v || undefined })} dir="ltr" />
-          </Row>
-          <Row label="שם הפנקס — שירות">
-            <RowInput value={s.accessibilityServiceRegistry ?? ""}
-              onChange={(v) => set({ accessibilityServiceRegistry: v || undefined })} />
-          </Row>
-        </Group>
-
-        <div className="pt-5">
-          <Group>
-            <Row label="סוגי דוחות" onClick={() => navigate("/settings/types")} />
-          </Group>
-        </div>
-
-        <Button onClick={save} disabled={saving} className="mt-5 h-12 w-full gap-2 rounded-xl text-base font-bold">
+        <Button onClick={() => save()} disabled={saving} className="mt-5 h-12 w-full gap-2 rounded-xl text-base font-bold">
           <Save className="h-4 w-4" />
           {saving ? "שומר..." : "שמור"}
         </Button>
 
+        <GroupHeader>סוגי דוחות</GroupHeader>
+        <div className="space-y-2.5">
+          {SETTINGS_TYPES.map(({ id, label }) => (
+            <TypeCard
+              key={id}
+              label={label}
+              color={surveyColor(id, isDark)}
+              facts={typeFacts(s, id)}
+              stamp={s.reportFormats?.[id]?.signatureImage}
+              configured={isTypeConfigured(s, id)}
+              onClick={() => openType(id)}
+            />
+          ))}
+        </div>
         <GroupHeader>החשבון</GroupHeader>
-        <Group>
-          <Row label="מצב תצוגה"><ThemeToggle /></Row>
-        </Group>
 
         {/* Folded away until asked for: almost every visit here is about
             something else, and two password fields sitting open above the way
@@ -235,5 +230,61 @@ export default function Settings() {
         <p className="pb-2 pt-5 text-center text-[11px] text-muted-foreground/70">{buildLabel()}</p>
       </div>
     </AppShell>
+  );
+}
+
+/**
+ * One survey type, as a card in its own colour: its name, the fixed values
+ * its reports are printed with, and its stamp when it has one. A type with
+ * nothing set says so, in a colour that is not the type's own, so the ones
+ * still waiting stand out from the ones that are ready.
+ */
+function TypeCard({ label, color, facts, stamp, configured, onClick }: {
+  label: string;
+  color: string;
+  facts: TypeFact[];
+  stamp?: string;
+  configured: boolean;
+  onClick: () => void;
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      className="relative flex w-full items-stretch gap-3 overflow-hidden rounded-2xl border p-4 pr-5 text-right transition active:scale-[0.99]"
+      style={{
+        borderColor: color + "55",
+        background: `linear-gradient(to left, ${color}22, ${color}08 55%), hsl(var(--card))`,
+      }}
+    >
+      <span aria-hidden className="absolute inset-y-0 right-0 w-1.5" style={{ background: color }} />
+      <div className="min-w-0 flex-1">
+        <div className="flex items-center gap-2">
+          <span aria-hidden className="h-2.5 w-2.5 shrink-0 rounded-full" style={{ background: color }} />
+          <span className="text-[16px] font-extrabold" style={{ color }}>{label}</span>
+        </div>
+        {facts.length > 0 ? (
+          <dl className="mt-2 space-y-1 text-[13px]">
+            {facts.map((f) => (
+              <div key={f.label} className="flex gap-2">
+                <dt className="shrink-0 text-muted-foreground">{f.label}</dt>
+                <dd className="min-w-0 truncate font-medium text-foreground" dir="auto">{f.value}</dd>
+              </div>
+            ))}
+          </dl>
+        ) : !stamp && (
+          <p className="mt-2 text-[13px] font-medium text-amber-600 dark:text-amber-400">
+            {configured ? "מוגדר" : "לא הוגדר — הקש כדי להגדיר"}
+          </p>
+        )}
+      </div>
+      <div className="flex shrink-0 flex-col items-end justify-between gap-2">
+        <ChevronLeft className="h-5 w-5" style={{ color }} aria-hidden />
+        {stamp && (
+          <img src={stamp} alt="חותמת" className="h-11 w-16 rounded-md border bg-white object-contain p-0.5"
+            style={{ borderColor: color + "55" }} />
+        )}
+      </div>
+    </button>
   );
 }
