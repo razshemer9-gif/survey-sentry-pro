@@ -242,6 +242,39 @@ export default function Settings() {
             forms the same details had been retyped every time, leaving three
             spellings of one address and three of one register on a statutory
             document. */}
+        {/* The company, not the person and not the survey type.
+            Both of these were rendered inside every survey-type tab, which
+            made them look like five separate settings; they always wrote to
+            one shared value, so editing "the accessibility one" silently
+            changed the address on every other report type too. One company,
+            one place to name it. */}
+        {isAdmin && (
+          <section className="mb-5 space-y-3 rounded-2xl border border-border bg-card p-4">
+            <div>
+              <h2 className="text-sm font-bold">פרטי החברה</h2>
+              <p className="mt-0.5 text-xs text-muted-foreground">
+                משותפים לכל סוגי הסקרים ולכל המשתמשים.
+              </p>
+            </div>
+
+            <Field label="שם חברה">
+              <Input
+                placeholder='למשל: יועצי נגישות מתו"ס'
+                value={s.companyName ?? ""}
+                onChange={(e) => setS((prev) => (prev ? { ...prev, companyName: e.target.value } : prev))}
+              />
+            </Field>
+
+            <Field label="כתובת המשרד">
+              <Input
+                placeholder="רחוב, עיר"
+                value={s.address ?? ""}
+                onChange={(e) => setS((prev) => (prev ? { ...prev, address: e.target.value } : prev))}
+              />
+            </Field>
+          </section>
+        )}
+
         <section className="mb-5 space-y-3 rounded-2xl border border-border bg-card p-4">
           <div>
             <h2 className="text-sm font-bold">הפרטים שלך</h2>
@@ -362,35 +395,6 @@ export default function Settings() {
 
             return (
               <TabsContent key={id} value={id} className="space-y-4 mt-0">
-
-                {/* ── Admin-only: company / PDF settings ── */}
-                {isAdmin && (
-                  <>
-                    <Field label="שם חברה">
-                      <Input
-                        placeholder='למשל: יועצי נגישות מתו"ס'
-                        value={s.companyName ?? ""}
-                        onChange={(e) =>
-                          setS((prev) =>
-                            prev ? { ...prev, companyName: e.target.value } : prev,
-                          )
-                        }
-                      />
-                    </Field>
-
-                    <Field label="כתובת המשרד">
-                      <Input
-                        placeholder="רחוב, עיר"
-                        value={s.address ?? ""}
-                        onChange={(e) =>
-                          setS((prev) =>
-                            prev ? { ...prev, address: e.target.value } : prev,
-                          )
-                        }
-                      />
-                    </Field>
-                  </>
-                )}
 
                 {/* The welfare inspection is the ministry's own form, printed
                     as it is written. Only the stamp below reaches it, so say
