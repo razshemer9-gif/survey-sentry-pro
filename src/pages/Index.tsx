@@ -2,11 +2,9 @@ import { useEffect, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { Plus, Calculator, CalendarDays, ChevronLeft, Clock, ExternalLink, Settings as SettingsIcon } from "lucide-react";
 import { AppShell } from "@/components/AppShell";
-import { Button } from "@/components/ui/button";
 import {
   Dialog, DialogContent, DialogHeader, DialogTitle,
 } from "@/components/ui/dialog";
-import { accessibilityScopeLabel, scopeFromChecks } from "@/lib/accessibility-scope";
 import { loadPublishedDisplayName, loadStartingItems, loadUserSettings, newReport, refreshReports, saveReport } from "@/lib/storage";
 import { startSyncEngine } from "@/lib/sync-engine";
 import { welfareInspectorPrefill } from "@/lib/welfare-prefill";
@@ -31,10 +29,6 @@ const Index = () => {
   const [typeDialogOpen, setTypeDialogOpen] = useState(false);
   const [selectedType, setSelectedType] = useState<SurveyType | null>(null);
   const [creating, setCreating] = useState(false);
-  // Which certification(s) an accessibility report covers. Both are ticked by
-  // default — the consultant unticks the one they are not certified for.
-  const [scopeMatos, setScopeMatos] = useState(true);
-  const [scopeService, setScopeService] = useState(true);
   // Account id -> display name, used to label reports written by someone else.
   // Only populated with other people's names for owners/admins; RLS returns
   // just the current user's profile to everyone else.
@@ -90,8 +84,6 @@ const Index = () => {
 
   function openNewDialog() {
     setSelectedType(null);
-    setScopeMatos(true);
-    setScopeService(true);
     setTypeDialogOpen(true);
   }
 
@@ -166,10 +158,9 @@ const Index = () => {
       // opens on the built-in checklist and the report still starts: a new
       // account used to be turned away here and told to go and build one.
       const savedItems = await loadStartingItems(selectedType);
-      const draft = newReport(selectedType, savedItems ?? undefined);
-      // Only the accessibility survey carries a certification scope.
-      const scope = selectedType === "accessibility" ? scopeFromChecks(scopeMatos, scopeService) : null;
-      const r = await saveReport(scope ? { ...draft, accessibilityScope: scope } : draft);
+      // The certification scope is not asked here: it is chosen inside the
+      // report, and a report with none recorded covers both.
+      const r = await saveReport(newReport(selectedType, savedItems ?? undefined));
       setTypeDialogOpen(false);
       navigate(`/report/${r.id}`);
     } catch {
@@ -293,9 +284,9 @@ const Index = () => {
                 disabled={creating}
                 onClick={() => {
                   setSelectedType(t.id);
-                  // New design: every type but the accessibility survey
-                  // (which first asks for its certification) opens at once.
-                  if (t.id !== "accessibility") createNew(t.id);
+                  // Every type opens at once. The accessibility survey's
+                  // certification is chosen inside the report.
+                  createNew(t.id);
                 }}
                 className={cn(
                   "w-full rounded-[22px] border px-4 py-3.5 text-right transition-colors",
@@ -321,16 +312,11 @@ const Index = () => {
                   >
                     {t.label}
                   </span>
-                  {/* A chevron only where tapping actually opens a report.
-                      The accessibility survey asks which certification first,
-                      and without the preview behaviour every row merely picks
-                      — pointing the way out of a row that stays put is a lie
-                      the old list did not tell. */}
                   {creating && selectedType === t.id ? (
                     <Loader2 className="ms-auto h-5 w-5 shrink-0 animate-spin" style={{ color: "var(--home-muted)" }} />
-                  ) : t.id !== "accessibility" ? (
+                  ) : (
                     <ChevronLeft className="ms-auto h-5 w-5 shrink-0" style={{ color: "var(--home-muted)" }} />
-                  ) : null}
+                  )}
                 </div>
               </button>
             ))}
@@ -366,57 +352,6 @@ const Index = () => {
             </a>
             )}
           </div>
-          {selectedType === "accessibility" && (
-            <div
-              className="rounded-[22px] border p-4"
-              style={{ background: "var(--home-surface)", borderColor: "var(--home-surface-border)" }}
-            >
-              <div className="text-[15px] font-bold text-primary">במה אתה מוסמך?</div>
-              <p className="mt-1 text-xs text-muted-foreground">
-                שתי ההסמכות מסומנות כברירת מחדל. הורד את הסימון מזו שאינך מוסמך לה — כותרת הדוח תשתנה בהתאם.
-              </p>
-              <div className="mt-3 space-y-2">
-                {([
-                  ["matos", 'מורשה נגישות מתו״ס', scopeMatos, setScopeMatos] as const,
-                  ["service", "מורשה נגישות שירות", scopeService, setScopeService] as const,
-                ]).map(([key, label, checked, setChecked]) => (
-                  <label
-                    key={key}
-                    className={cn(
-                      "flex cursor-pointer select-none items-center gap-3 rounded-[16px] border px-3 py-3 transition-colors",
-                      checked ? "border-primary bg-primary/10" : "border-[var(--home-surface-border)] bg-[var(--home-surface)]",
-                    )}
-                  >
-                    <input
-                      type="checkbox"
-                      checked={checked}
-                      onChange={(e) => setChecked(e.target.checked)}
-                      className="h-5 w-5 flex-shrink-0 accent-primary"
-                    />
-                    <span className={cn("text-sm font-semibold", checked && "text-primary")}>{label}</span>
-                  </label>
-                ))}
-              </div>
-              {!scopeMatos && !scopeService ? (
-                <p className="mt-2 text-xs font-semibold text-destructive">יש לסמן לפחות הסמכה אחת.</p>
-              ) : (
-                <p className="mt-2 text-xs text-muted-foreground">
-                  כותרת הדוח: <strong>{`סקר ${accessibilityScopeLabel(scopeFromChecks(scopeMatos, scopeService)!)}`}</strong>
-                </p>
-              )}
-            </div>
-          )}
-          {/* The same button as the two on the screen behind this one. */}
-          {selectedType === "accessibility" && (
-          <Button
-            onClick={() => createNew()}
-            disabled={!selectedType || creating || (selectedType === "accessibility" && !scopeMatos && !scopeService)}
-            className="home-cta mt-1 h-14 w-full gap-2 rounded-[22px] text-[18px] font-extrabold text-white hover:brightness-105 disabled:opacity-50"
-          >
-            {creating ? <Loader2 className="h-5 w-5 animate-spin" /> : <Plus className="h-5 w-5" />}
-            צור דוח
-          </Button>
-          )}
         </DialogContent>
       </Dialog>
     </AppShell>
