@@ -371,3 +371,48 @@
   .ap-wrapper { max-width: 25rem; }
   .ap-card    { padding: 1.85rem 1.75rem 2rem; }
 }
+
+/* ── Password recovery ──────────────────────────────────────────────────
+   A quiet text action under the main button, and the sentence that explains
+   the recovery form. Both are deliberately understated: signing in is what
+   this card is for, and forgetting a password is the rare path. */
+.ap-link {
+  display: block;
+  width: fit-content;
+  margin: 0.15rem auto 0;
+  padding: 0.5rem 0.65rem;
+  background: none;
+  border: none;
+  border-radius: 10px;
+  font-family: inherit;
+  font-size: 0.88rem;
+  color: rgba(160, 196, 255, 0.78);
+  cursor: pointer;
+  transition: color 0.15s ease, background 0.15s ease;
+}
+
+.ap-link:hover {
+  color: #cfe2ff;
+  background: rgba(122, 179, 255, 0.09);
+}
+
+.ap-link:focus-visible {
+  outline: 2px solid #4f95ff;
+  outline-offset: 2px;
+  color: #cfe2ff;
+}
+
+.ap-note {
+  margin: 0 0 0.25rem;
+  font-size: 0.88rem;
+  line-height: 1.55;
+  color: rgba(198, 216, 255, 0.72);
+}
+
+/* The hint under the new-password field: present from the start, so the rule
+   is known before it is broken rather than after. */
+.ap-hint {
+  margin-top: 0.4rem;
+  font-size: 0.8rem;
+  color: rgba(160, 196, 255, 0.6);
+}

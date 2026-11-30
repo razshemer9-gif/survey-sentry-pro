@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
-import { Plus, Calculator, ChevronLeft, ExternalLink, Settings as SettingsIcon } from "lucide-react";
+import { Plus, Calculator, ChevronLeft, Clock, ExternalLink, Settings as SettingsIcon } from "lucide-react";
 import { AppShell } from "@/components/AppShell";
 import { Button } from "@/components/ui/button";
 import {
@@ -214,24 +214,54 @@ const Index = () => {
         <button
           type="button"
           onClick={openNewDialog}
-          className="home-cta mt-6 flex h-16 w-full items-center justify-center gap-3 rounded-[28px] text-[21px] font-extrabold text-white transition-[transform,filter] active:scale-[0.99] active:brightness-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:ring-[var(--home-cta-top)] focus-visible:ring-offset-[hsl(var(--home-bg-top))]"
+          className="home-cta mt-6 flex h-16 w-full items-center justify-center rounded-[28px] text-[21px] font-extrabold text-white transition-[transform,filter] active:scale-[0.99] active:brightness-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:ring-[var(--home-cta-top)] focus-visible:ring-offset-[hsl(var(--home-bg-top))]"
         >
-          <span aria-hidden className="grid h-9 w-9 place-items-center rounded-xl bg-white/15">
-            <Plus className="h-5 w-5" />
+          <span className="home-cta-row">
+            <span aria-hidden className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-white/15">
+              <Plus className="h-5 w-5" />
+            </span>
+            <span className="whitespace-nowrap">יצירת דוח חדש</span>
           </span>
-          יצירת דוח חדש
         </button>
+
+        {/* Hours, where the bottom bar used to carry it.
+            The same button as the one above it, down to the gradient, the
+            height and the icon chip — this screen has exactly two things you
+            start from, and making the second one quieter only made it look
+            like it belonged to a different app. */}
+        <Link
+          to="/hours"
+          className="home-cta mt-3 flex h-16 w-full items-center justify-center rounded-[28px] text-[21px] font-extrabold text-white transition-[transform,filter] active:scale-[0.99] active:brightness-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:ring-[var(--home-cta-top)] focus-visible:ring-offset-[hsl(var(--home-bg-top))]"
+        >
+          <span className="home-cta-row">
+            <span aria-hidden className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-white/15">
+              <Clock className="h-5 w-5" />
+            </span>
+            <span className="whitespace-nowrap">שעות נוספות</span>
+          </span>
+        </Link>
 
       </div>
 
       {/* Survey type selection dialog */}
       <Dialog open={typeDialogOpen} onOpenChange={(o) => { if (!creating) setTypeDialogOpen(o); }}>
-        <DialogContent className="max-h-[85vh] w-[92vw] max-w-sm overflow-y-auto" dir="rtl">
+        {/* No frame and no instructions. The border drew a box around a list
+            that is already a list, and a line explaining that tapping a thing
+            opens it is a line nobody needs twice. The radius matches the
+            buttons on the screen behind it. */}
+        <DialogContent
+          className="max-h-[85vh] w-[92vw] max-w-sm overflow-y-auto rounded-[28px] border-0 p-5 sm:rounded-[28px]"
+          dir="rtl"
+          // The recessed surface, with the rows as cards standing on it. The
+          // other way round — rows the same colour as the sheet they sit on —
+          // left eight white rectangles on a white sheet, held apart by a
+          // hairline, and in the dark they all but vanished.
+          style={{ background: "var(--home-field)" }}
+        >
           <DialogHeader>
-            <DialogTitle>בחר סוג סקר</DialogTitle>
+            <DialogTitle className="text-center text-[19px] font-extrabold">בחר סוג סקר</DialogTitle>
           </DialogHeader>
-          {eng && <p className="-mt-2 text-xs text-muted-foreground">הקשה על סוג הסקר פותחת דוח חדש מיד.</p>}
-          <div className="space-y-2 py-1">
+          <div className="space-y-2">
             {SURVEY_TYPES.map((t) => (
               <button
                 key={t.id}
@@ -243,37 +273,39 @@ const Index = () => {
                   if (eng && t.id !== "accessibility") createNew(t.id);
                 }}
                 className={cn(
-                  "w-full rounded-2xl border-2 px-4 py-4 text-right transition-all",
-                  eng && "border px-3 py-3 disabled:opacity-60",
-                  selectedType === t.id
-                    ? "ring-2 ring-offset-1"
-                    : "border-border bg-background hover:bg-muted",
+                  "w-full rounded-[22px] border px-4 py-3.5 text-right transition-colors",
+                  "disabled:opacity-60",
+                  // The dot carries the survey's colour; the row stays the
+                  // same card as every other row, so eight of them read as a
+                  // list rather than as eight competing labels.
+                  selectedType !== t.id && "hover:brightness-110",
                 )}
-                style={
-                  selectedType === t.id
-                    ? { borderColor: t.color, background: t.color + "12", ringColor: t.color }
-                    : {}
-                }
+                style={{
+                  background: selectedType === t.id ? t.color + "14" : "var(--home-surface)",
+                  borderColor: selectedType === t.id ? t.color : "var(--home-surface-border)",
+                }}
               >
                 <div className="flex items-center gap-3">
                   <span
-                    className="h-4 w-4 rounded-full border-2 flex-shrink-0 transition-colors"
-                    style={{
-                      borderColor: t.color,
-                      background: selectedType === t.id ? t.color : "transparent",
-                    }}
+                    className="h-3 w-3 shrink-0 rounded-full"
+                    style={{ background: t.color }}
                   />
                   <span
-                    className="text-sm font-semibold"
+                    className="text-[17px] font-bold"
                     style={{ color: selectedType === t.id ? t.color : undefined }}
                   >
                     {t.label}
                   </span>
-                  {eng && (creating && selectedType === t.id ? (
-                    <Loader2 className="ms-auto h-4 w-4 flex-shrink-0 animate-spin text-muted-foreground" />
-                  ) : t.id !== "accessibility" ? (
-                    <ChevronLeft className="ms-auto h-4 w-4 flex-shrink-0 text-muted-foreground" />
-                  ) : null)}
+                  {/* A chevron only where tapping actually opens a report.
+                      The accessibility survey asks which certification first,
+                      and without the preview behaviour every row merely picks
+                      — pointing the way out of a row that stays put is a lie
+                      the old list did not tell. */}
+                  {creating && selectedType === t.id ? (
+                    <Loader2 className="ms-auto h-5 w-5 shrink-0 animate-spin" style={{ color: "var(--home-muted)" }} />
+                  ) : eng && t.id !== "accessibility" ? (
+                    <ChevronLeft className="ms-auto h-5 w-5 shrink-0" style={{ color: "var(--home-muted)" }} />
+                  ) : null}
                 </div>
               </button>
             ))}
@@ -287,23 +319,34 @@ const Index = () => {
                 and PDF sending need.
 
                 Only the people who work with that app are offered it; for
-                everyone else the list ends at the survey types. */}
+                everyone else the list ends at the survey types.
+
+                It is the same row as the survey types now: a dashed outline
+                made the one link on the list look like a draft. That it
+                leaves the app is said by the icons, not by the border. */}
             {canUseStaticCalc(user?.email) && (
             <a
               href={STATIC_CALC_URL}
               target="_blank"
               rel="noopener noreferrer"
-              className="mt-1 flex w-full items-center gap-3 rounded-2xl border-2 border-dashed border-border bg-background px-4 py-4 text-right transition-colors hover:bg-muted"
+              className="mt-3 flex w-full items-center gap-3 rounded-[22px] border px-4 py-3.5 text-right transition-colors hover:brightness-110"
+              style={{
+                background: "var(--home-surface)",
+                borderColor: "var(--home-surface-border)",
+              }}
             >
-              <Calculator className="h-4 w-4 flex-shrink-0 text-muted-foreground" />
-              <span className="text-sm font-semibold">חישובים סטטיים</span>
-              <ExternalLink className="ms-auto h-3.5 w-3.5 flex-shrink-0 text-muted-foreground" />
+              <Calculator className="h-[18px] w-[18px] shrink-0" style={{ color: "var(--home-muted)" }} />
+              <span className="text-[17px] font-bold">חישובים סטטיים</span>
+              <ExternalLink className="ms-auto h-[18px] w-[18px] shrink-0" style={{ color: "var(--home-muted)" }} />
             </a>
             )}
           </div>
           {selectedType === "accessibility" && (
-            <div className="rounded-2xl border-2 border-primary/25 bg-primary-soft/30 p-3">
-              <div className="text-sm font-bold text-primary">במה אתה מוסמך?</div>
+            <div
+              className="rounded-[22px] border p-4"
+              style={{ background: "var(--home-surface)", borderColor: "var(--home-surface-border)" }}
+            >
+              <div className="text-[15px] font-bold text-primary">במה אתה מוסמך?</div>
               <p className="mt-1 text-xs text-muted-foreground">
                 שתי ההסמכות מסומנות כברירת מחדל. הורד את הסימון מזו שאינך מוסמך לה — כותרת הדוח תשתנה בהתאם.
               </p>
@@ -315,8 +358,8 @@ const Index = () => {
                   <label
                     key={key}
                     className={cn(
-                      "flex cursor-pointer select-none items-center gap-3 rounded-xl border-2 px-3 py-3 transition-colors",
-                      checked ? "border-primary bg-primary/10" : "border-border bg-background",
+                      "flex cursor-pointer select-none items-center gap-3 rounded-[16px] border px-3 py-3 transition-colors",
+                      checked ? "border-primary bg-primary/10" : "border-[var(--home-surface-border)] bg-[var(--home-surface)]",
                     )}
                   >
                     <input
@@ -338,13 +381,14 @@ const Index = () => {
               )}
             </div>
           )}
+          {/* The same button as the two on the screen behind this one. */}
           {(!eng || selectedType === "accessibility") && (
           <Button
             onClick={() => createNew()}
             disabled={!selectedType || creating || (selectedType === "accessibility" && !scopeMatos && !scopeService)}
-            className="mt-1 w-full gap-2"
+            className="home-cta mt-1 h-14 w-full gap-2 rounded-[22px] text-[18px] font-extrabold text-white hover:brightness-105 disabled:opacity-50"
           >
-            {creating ? <Loader2 className="h-4 w-4 animate-spin" /> : <Plus className="h-4 w-4" />}
+            {creating ? <Loader2 className="h-5 w-5 animate-spin" /> : <Plus className="h-5 w-5" />}
             צור דוח
           </Button>
           )}

@@ -830,3 +830,17 @@ html.eng-ui:not(.dark) {
   from { opacity: 0; transform: translateY(6px); }
   to   { opacity: 1; transform: none; }
 }
+
+/* The two buttons on the home screen share one internal row, so their icon
+   chips stand on the same vertical line.
+   Centring each button's contents independently put the chips at different
+   places, because "יצירת דוח חדש" and "שעות נוספות" are not the same width
+   — the fixed row is what makes the pair line up. Wide enough for the longer
+   of the two labels, narrow enough to still fit a 320px phone. */
+.home-cta-row {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  width: 13.5rem;
+  max-width: 100%;
+}
