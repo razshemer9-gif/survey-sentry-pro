@@ -16,16 +16,49 @@ export function labelForType(type: SurveyType): string {
 }
 
 /**
+ * The types whose printed report carries a licence number.
+ *
+ * The number used to sit among the person's own details, where it said
+ * nothing about where it would appear. Only these three layouts print it —
+ * the others have registrations of their own, or none — so it is asked for
+ * on their screens and nowhere else.
+ */
+export const LICENSE_TYPES: readonly SurveyType[] = ["accessibility", "education_safety", "general_safety"];
+
+export const WELFARE_QUALIFICATIONS: Record<NonNullable<SurveyReportFormat["welfareQualification"]>, string> = {
+  safety_engineer: "מהנדס בטיחות רשום",
+  safety_officer: "ממונה על הבטיחות",
+  school_safety_inspector: "עורך מבדקי בטיחות של מוסדות חינוך",
+};
+
+const filled = (v: string | undefined): v is string => !!v && v.trim() !== "";
+
+/**
+ * The two registrations טופס 8 prints. They are the person's — one value on
+ * the account, not one per type — but טופס 8 is the only report that asks
+ * for them, so its screen is where they are kept.
+ */
+function form8Registrations(settings: ConsultantSettings | null) {
+  return [
+    { label: 'מתו"ס',             value: settings?.accessibilityMatosRegistration },
+    { label: 'פנקס מתו"ס',        value: settings?.accessibilityMatosRegistry },
+    { label: "שירות",             value: settings?.accessibilityServiceRegistration },
+    { label: "פנקס שירות",        value: settings?.accessibilityServiceRegistry },
+  ];
+}
+
+/**
  * Whether anything has been set for this survey type.
  *
  * The list shows "לא הוגדר" only where this is false, so a type that is
  * ready says nothing at all — absence is the signal that everything is in
- * order, and the eye goes straight to the three that are not.
+ * order, and the eye goes straight to the ones that are not.
  *
  * surveyType is the block's own name and is written whenever a block is
  * created, so it never counts as something the person set.
  */
 export function isTypeConfigured(settings: ConsultantSettings | null, type: SurveyType): boolean {
+  if (type === "accessibility_form_8" && form8Registrations(settings).some((r) => filled(r.value))) return true;
   const fmt = settings?.reportFormats?.[type] as unknown as Record<string, unknown> | undefined;
   if (!fmt) return false;
   return Object.entries(fmt).some(([key, value]) => {
@@ -36,12 +69,39 @@ export function isTypeConfigured(settings: ConsultantSettings | null, type: Surv
   });
 }
 
-/** The settings a type carries, for the one-line summary under its name. */
-export function configuredSummary(fmt: SurveyReportFormat | undefined): string[] {
-  if (!fmt) return [];
-  const bits: string[] = [];
-  if (fmt.signatureImage) bits.push("חותמת");
-  if (fmt.professionalRole?.trim()) bits.push("תפקיד");
-  if (fmt.companyLogo) bits.push("לוגו");
-  return bits;
+export interface TypeFact { label: string; value: string }
+
+/**
+ * The fixed values a type's reports are printed with, as label and value,
+ * for the card that stands for the type on the settings screen. Only what
+ * has been filled in is listed; the stamp is shown as a picture beside them,
+ * not as a line.
+ */
+export function typeFacts(settings: ConsultantSettings | null, type: SurveyType): TypeFact[] {
+  const fmt = settings?.reportFormats?.[type];
+  const facts: { label: string; value: string | undefined }[] = [];
+
+  if (type === "accessibility_form_8") {
+    facts.push(...form8Registrations(settings));
+  } else {
+    facts.push({ label: "תפקיד", value: fmt?.professionalRole });
+  }
+  if (LICENSE_TYPES.includes(type)) {
+    facts.push({ label: "רישיון", value: fmt?.licenseNumber || settings?.license });
+  }
+  if (type === "welfare_inspection") {
+    facts.push(
+      { label: "תעודת רישום", value: fmt?.welfareRegistrationNum },
+      { label: "ותק", value: filled(settings?.yearsExperience) ? `${settings!.yearsExperience} שנים` : undefined },
+      { label: "כשירות", value: fmt?.welfareQualification && WELFARE_QUALIFICATIONS[fmt.welfareQualification] },
+    );
+  }
+  if (type === "element_stability") {
+    facts.push(
+      { label: "יציבים", value: fmt?.resultStableText },
+      { label: "לא יציבים", value: fmt?.resultUnstableText },
+      { label: "תנאים", value: fmt?.stabilityTermsDefault ? `${fmt.stabilityTermsDefault.length} סעיפים` : undefined },
+    );
+  }
+  return facts.filter((f): f is TypeFact => filled(f.value));
 }
