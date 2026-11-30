@@ -14,9 +14,6 @@
  */
 
 import {
-  type MatchKind, type ScheduleRow, matchJob,
-} from "./schedule";
-import {
   type WorkHoursEntry, type WorkJob,
   JOB_KIND_SHORT, formatDate, formatMinutes, formatMonth, jobMinutes, monthOf,
 } from "./work-hours";
@@ -29,9 +26,6 @@ export type JobLine = {
   date: string;
   job: WorkJob;
   minutes: number;
-  match: MatchKind;
-  /** What the schedule calls it, when that differs from what was logged. */
-  scheduledAs?: string;
 };
 
 export type EmployeeSummary = {
@@ -41,32 +35,20 @@ export type EmployeeSummary = {
   minutes: number;
   events: number;
   fixed: number;
-  /** Hourly jobs that are not on the schedule for their day. */
-  unmatched: number;
   days: number;
 };
 
-const MATCH_LABEL: Record<MatchKind, string> = {
-  exact: "תואם ללו״ז",
-  close: "דומה ללו״ז — לבדוק",
-  none: "לא נמצא בלו״ז",
-};
-
-export function matchLabel(kind: MatchKind): string {
-  return MATCH_LABEL[kind];
-}
-
 /**
- * Every job logged in a month, flattened, each with its schedule verdict.
+ * Every job logged in a month, flattened.
  *
- * A job picked from the schedule carries its row's id and is counted as an
- * exact match without re-comparing text: it was not typed, so there is
- * nothing that could have been typed differently.
+ * Each line used to carry a verdict on whether the job appeared on that
+ * day's schedule. The schedule is kept in the operations manager's own app
+ * now and this one never sees it, so there is nothing here to check against
+ * and the job is simply what the consultant wrote.
  */
 export function jobLines(
   entries: WorkHoursEntry[],
   monthISO: string,
-  schedule: ScheduleRow[],
   nameOf: (ownerId: string) => string,
 ): JobLine[] {
   const lines: JobLine[] = [];
@@ -74,17 +56,6 @@ export function jobLines(
     if (monthOf(entry.date) !== monthISO) continue;
     const ownerId = entry.ownerId ?? "";
     for (const job of entry.jobs ?? []) {
-      let match: MatchKind = "none";
-      let scheduledAs: string | undefined;
-      if (job.scheduleId) {
-        const row = schedule.find((s) => s.id === job.scheduleId);
-        match = "exact";
-        scheduledAs = row?.name;
-      } else {
-        const found = matchJob(job.name, entry.date, schedule);
-        match = found.kind;
-        scheduledAs = found.row?.name;
-      }
       lines.push({
         entryId: entry.id,
         jobId: job.id,
@@ -93,8 +64,6 @@ export function jobLines(
         date: entry.date,
         job,
         minutes: jobMinutes(job),
-        match,
-        scheduledAs: scheduledAs !== job.name ? scheduledAs : undefined,
       });
     }
   }
@@ -110,7 +79,7 @@ export function summarise(lines: JobLine[]): EmployeeSummary[] {
     if (!row) {
       row = {
         ownerId: line.ownerId, employee: line.employee, minutes: 0,
-        events: 0, fixed: 0, unmatched: 0, days: 0, dates: new Set(),
+        events: 0, fixed: 0, days: 0, dates: new Set(),
       };
       byOwner.set(line.ownerId, row);
     }
@@ -118,7 +87,6 @@ export function summarise(lines: JobLine[]): EmployeeSummary[] {
     if (line.job.kind === "hourly") {
       row.minutes += line.minutes;
       row.events += 1;
-      if (line.match !== "exact") row.unmatched += 1;
     } else {
       row.fixed += 1;
     }
@@ -149,7 +117,7 @@ export function exportRows(
   const rows: string[][] = [];
   rows.push([`שעות נוספות — ${formatMonth(monthISO)}`]);
   rows.push([]);
-  rows.push(["עובד", "שעות לתשלום", "אירועים", "עבודות במחיר קבוע", "ימי עבודה", "לא תואם ללו״ז"]);
+  rows.push(["עובד", "שעות לתשלום", "אירועים", "עבודות במחיר קבוע", "ימי עבודה"]);
   for (const s of summaries) {
     rows.push([
       s.employee,
@@ -157,7 +125,6 @@ export function exportRows(
       String(s.events),
       String(s.fixed),
       String(s.days),
-      s.unmatched ? String(s.unmatched) : "",
     ]);
   }
   rows.push([]);
@@ -166,7 +133,7 @@ export function exportRows(
   rows.push([]);
   rows.push([]);
   rows.push(["פירוט"]);
-  rows.push(["עובד", "תאריך", "עבודה", "סוג", "התחלה", "סיום", "שעות", "מקום", "התאמה ללו״ז", "בלו״ז רשום"]);
+  rows.push(["עובד", "תאריך", "עבודה", "סוג", "התחלה", "סיום", "שעות", "מקום"]);
   for (const line of lines) {
     rows.push([
       line.employee,
@@ -177,8 +144,6 @@ export function exportRows(
       line.job.kind === "hourly" ? (line.job.to ?? "") : "",
       line.job.kind === "hourly" ? formatMinutes(line.minutes) : "",
       line.job.place ?? "",
-      line.job.kind === "hourly" ? matchLabel(line.match) : "",
-      line.scheduledAs ?? "",
     ]);
   }
   return rows;

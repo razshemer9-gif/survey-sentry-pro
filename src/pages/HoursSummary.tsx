@@ -8,11 +8,9 @@ import { Input } from "@/components/ui/input";
 import { Field } from "@/components/Field";
 import { useAuth } from "@/contexts/AuthContext";
 import { listReportAuthors } from "@/lib/storage";
-import { remoteListSchedule } from "@/lib/schedule-remote";
-import type { ScheduleRow } from "@/lib/schedule";
 import { remoteListWorkHours, workHoursTableReady } from "@/lib/work-hours-remote";
 import {
-  exportFilename, exportRows, jobLines, matchLabel, summarise, totalMinutes,
+  exportFilename, exportRows, jobLines, summarise, totalMinutes,
   type EmployeeSummary, type JobLine,
 } from "@/lib/hours-summary";
 import {
@@ -27,13 +25,12 @@ import { cn } from "@/lib/utils";
  * One number per employee, and under it the jobs that number is made of,
  * each marked according to whether it appears on that day's schedule. The
  * marks are the point: a total is only worth trusting if you can see what
- * it is made of and which parts nobody scheduled.
+ * it is made of.
  */
 export default function HoursSummary() {
   const { isAdmin } = useAuth();
   const [month, setMonth] = useState(todayISO().slice(0, 7));
   const [entries, setEntries] = useState<WorkHoursEntry[]>([]);
-  const [schedule, setSchedule] = useState<ScheduleRow[]>([]);
   const [authors, setAuthors] = useState<Record<string, string>>({});
   const [loading, setLoading] = useState(true);
   const [ready, setReady] = useState(true);
@@ -46,14 +43,10 @@ export default function HoursSummary() {
       if (!ok) { setLoading(false); return; }
       Promise.all([
         remoteListWorkHours(2000),
-        // From the start of time as far as this screen is concerned: a month
-        // being reviewed is in the past, so today's schedule is no use here.
-        remoteListSchedule("2000-01-01").catch(() => [] as ScheduleRow[]),
         listReportAuthors().catch(() => ({} as Record<string, string>)),
       ])
-        .then(([rows, sched, names]) => {
+        .then(([rows, names]) => {
           setEntries(rows);
-          setSchedule(sched);
           setAuthors(names);
         })
         .catch((err) => {
@@ -70,8 +63,8 @@ export default function HoursSummary() {
   );
 
   const lines = useMemo(
-    () => jobLines(entries, month, schedule, nameOf),
-    [entries, month, schedule, nameOf],
+    () => jobLines(entries, month, nameOf),
+    [entries, month, nameOf],
   );
   const summaries = useMemo(() => summarise(lines), [lines]);
 
@@ -195,11 +188,6 @@ function EmployeeCard({
         <span className="text-[16px] font-extrabold tabular-nums text-[var(--home-cta-top)]">
           {formatMinutes(summary.minutes)}
         </span>
-        {summary.unmatched > 0 && (
-          <span className="rounded-lg bg-amber-500/15 px-2 py-0.5 text-[11px] font-bold text-amber-600 dark:text-amber-400">
-            {summary.unmatched} לא בלו״ז
-          </span>
-        )}
         <span className="ms-auto text-[12px] text-[var(--home-muted)]">
           {summary.days} ימים · {summary.events} אירועים
           {summary.fixed > 0 ? ` · ${summary.fixed} במחיר קבוע` : ""}
@@ -223,17 +211,6 @@ function EmployeeCard({
                   <span className="shrink-0 text-[var(--home-muted)]">מחיר קבוע</span>
                 )}
               </div>
-              {line.job.kind === "hourly" && line.match !== "exact" && (
-                <p className={cn(
-                  "mt-0.5 text-[12px]",
-                  line.match === "none"
-                    ? "text-amber-600 dark:text-amber-400"
-                    : "text-[var(--home-muted)]",
-                )}>
-                  {matchLabel(line.match)}
-                  {line.scheduledAs ? ` — בלו״ז: ${line.scheduledAs}` : ""}
-                </p>
-              )}
             </li>
           ))}
         </ul>

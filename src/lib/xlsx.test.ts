@@ -44,14 +44,14 @@ describe("Excel date serials", () => {
 
 describe("reading a workbook a spreadsheet program wrote", () => {
   it("reads text held in the shared-string table", async () => {
-    const [sheet] = await readWorkbook(fixture("schedule-strings.xlsx"));
+    const [sheet] = await readWorkbook(fixture("sheet-strings.xlsx"));
     expect(sheet.rows[1]).toEqual(["תאריך", "שעה", "שם האירוע", "מקום", "עובד"]);
     expect(sheet.rows[2][2]).toBe("פסטיבל אור ראשון");
     expect(sheet.rows[3][3]).toBe("הוד השרון");
   });
 
   it("keeps a row's blank cell in place instead of shifting the rest left", async () => {
-    const [sheet] = await readWorkbook(fixture("schedule-strings.xlsx"));
+    const [sheet] = await readWorkbook(fixture("sheet-strings.xlsx"));
     // This row has no time, so the event name must still be in column C.
     const row = sheet.rows[4];
     expect(row[1]).toBe("");
@@ -60,14 +60,14 @@ describe("reading a workbook a spreadsheet program wrote", () => {
   });
 
   it("turns a real date cell into a date, not the number 46349", async () => {
-    const [sheet] = await readWorkbook(fixture("schedule-dates.xlsx"));
+    const [sheet] = await readWorkbook(fixture("sheet-dates.xlsx"));
     expect(sheet.rows[1][0]).toBe("2026-11-23");
     expect(sheet.rows[3][0]).toBe("2026-11-24");
     expect(sheet.rows[1][1]).toBe("פסטיבל אור ראשון");
   });
 
   it("gives every row the same width", async () => {
-    const [sheet] = await readWorkbook(fixture("schedule-strings.xlsx"));
+    const [sheet] = await readWorkbook(fixture("sheet-strings.xlsx"));
     const widths = new Set(sheet.rows.map((r) => r.length));
     expect(widths.size).toBe(1);
   });

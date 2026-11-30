@@ -13,8 +13,6 @@ import { listReportAuthors, loadUserSettings } from "@/lib/storage";
 import {
   remoteDeleteWorkHours, remoteListWorkHours, remoteSaveWorkHours, workHoursTableReady,
 } from "@/lib/work-hours-remote";
-import { remoteScheduleForDate } from "@/lib/schedule-remote";
-import { matchJob, type ScheduleRow } from "@/lib/schedule";
 import {
   canSend, emailBody, emailSubject, entryMinutes, formatDate, formatMinutes,
   jobMinutes, JOB_KIND_SHORT, mailtoUrl, minutesInMonth, newEntry, newJob,
@@ -28,8 +26,6 @@ const RECIPIENT_KEY = "shemer.hours.recipient";
 /** What is being typed right now, so a closed app loses nothing. */
 const DRAFT_KEY = "shemer.hours.draft";
 
-/** The value the job picker uses for "not on the schedule — I'll type it". */
-const TYPE_IT = "__type__";
 
 function keptDraft(): WorkHoursEntry | null {
   try {
@@ -52,7 +48,6 @@ export default function WorkHours() {
   const [recipient, setRecipient] = useState("");
   const [consultantName, setConsultantName] = useState("");
   const [authors, setAuthors] = useState<Record<string, string>>({});
-  const [daySchedule, setDaySchedule] = useState<ScheduleRow[]>([]);
 
   useEffect(() => {
     workHoursTableReady().then((ok) => {
@@ -81,19 +76,6 @@ export default function WorkHours() {
       .catch(() => { /* the name and the address can be typed by hand */ });
     if (isAdmin) listReportAuthors().then(setAuthors).catch(() => setAuthors({}));
   }, [user?.id, isAdmin]);
-
-  // The day's scheduled jobs, so the employee can pick instead of typing.
-  // A day with no schedule is ordinary — the file may not have arrived yet —
-  // so this never raises anything; it just leaves the picker as a text box.
-  const draftDate = draft?.date;
-  useEffect(() => {
-    if (!draftDate) { setDaySchedule([]); return; }
-    let current = true;
-    remoteScheduleForDate(draftDate)
-      .then((rows) => { if (current) setDaySchedule(rows); })
-      .catch(() => { if (current) setDaySchedule([]); });
-    return () => { current = false; };
-  }, [draftDate]);
 
   // What is half-typed survives a closed app, a dropped connection and a
   // failed save. A day is logged at the end of a long one; losing it to a
@@ -143,13 +125,7 @@ export default function WorkHours() {
       patchJob(job.id, { kind, from: undefined, to: undefined });
       return;
     }
-    // Most people pick the job first and mark it an event second, so the
-    // schedule's start time has to be offered here too, not only at the
-    // moment of picking.
-    const row = job.scheduleId
-      ? daySchedule.find((s) => s.id === job.scheduleId)
-      : undefined;
-    patchJob(job.id, { kind, from: job.from || (row?.time ?? ""), to: job.to ?? "" });
+    patchJob(job.id, { kind, from: job.from ?? "", to: job.to ?? "" });
   }
 
   async function save(entry: WorkHoursEntry): Promise<WorkHoursEntry | null> {
@@ -222,16 +198,10 @@ export default function WorkHours() {
 
         {isAdmin && (
           <div className="mt-3 flex gap-2">
-            <Button asChild variant="outline" size="sm" className="flex-1 gap-2 rounded-2xl">
+            <Button asChild variant="outline" size="sm" className="w-full gap-2 rounded-2xl">
               <Link to="/hours/summary">
                 <CalendarClock className="h-4 w-4" />
                 סיכום חודשי
-              </Link>
-            </Button>
-            <Button asChild variant="outline" size="sm" className="flex-1 gap-2 rounded-2xl">
-              <Link to="/hours/schedule">
-                <Upload className="h-4 w-4" />
-                העלאת לו״ז
               </Link>
             </Button>
           </div>
@@ -280,8 +250,6 @@ export default function WorkHours() {
                     key={job.id}
                     job={job}
                     index={i}
-                    date={draft.date}
-                    schedule={daySchedule}
                     onPatch={(patch) => patchJob(job.id, patch)}
                     onKind={(kind) => setKind(job, kind)}
                     onRemove={() => patchDraft({ jobs: draft.jobs.filter((x) => x.id !== job.id) })}
@@ -386,48 +354,19 @@ export default function WorkHours() {
  * One job on the form.
  *
  * The kind comes first, because it decides whether the rest of the row even
- * exists. Where the day has a schedule the name is chosen from it rather
- * than typed, which is what makes the month's check against the schedule
- * meaningful: a name that was picked cannot have been mistyped.
+ * exists. The name is typed: the schedule lives in the operations manager's
+ * own app, which this one has no sight of, so there is no list to choose
+ * from and nothing here to check a name against.
  */
 function JobRow({
-  job, index, date, schedule, onPatch, onKind, onRemove,
+  job, index, onPatch, onKind, onRemove,
 }: {
   job: WorkJob;
   index: number;
-  date: string;
-  schedule: ScheduleRow[];
   onPatch: (patch: Partial<WorkJob>) => void;
   onKind: (kind: JobKind) => void;
   onRemove: () => void;
 }) {
-  const picked = schedule.find((s) => s.id === job.scheduleId);
-  const [typing, setTyping] = useState(!picked && !!job.name);
-  const useList = schedule.length > 0 && !typing;
-
-  function choose(value: string) {
-    if (value === TYPE_IT) {
-      setTyping(true);
-      onPatch({ scheduleId: undefined, name: "" });
-      return;
-    }
-    const row = schedule.find((s) => s.id === value);
-    if (!row) return;
-    onPatch({
-      scheduleId: row.id,
-      name: row.name,
-      place: row.place ?? job.place,
-      // The schedule's own start time is a sensible opening guess for an
-      // event, but never the end — only the person who was there knows that.
-      from: job.kind === "hourly" && !job.from ? (row.time ?? "") : job.from,
-    });
-  }
-
-  // Only meaningful for a typed name on a day the schedule covers.
-  const match = !job.scheduleId && job.name.trim() && schedule.length > 0
-    ? matchJob(job.name, date, schedule).kind
-    : null;
-
   return (
     <li className="rounded-2xl border border-[var(--home-surface-border)] bg-[var(--home-field)] p-2.5">
       <div className="flex items-center gap-2">
@@ -460,49 +399,12 @@ function JobRow({
       </div>
 
       <div className="mt-2">
-        {useList ? (
-          <select
-            aria-label={`שם העבודה ${index + 1}`}
-            value={job.scheduleId ?? ""}
-            onChange={(e) => choose(e.target.value)}
-            className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm ring-offset-background focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-          >
-            <option value="" disabled>בחירת עבודה מהלו״ז…</option>
-            {schedule.map((row) => (
-              <option key={row.id} value={row.id}>
-                {row.name}{row.time ? ` · ${row.time}` : ""}
-              </option>
-            ))}
-            <option value={TYPE_IT}>אחר — לא מופיע בלו״ז</option>
-          </select>
-        ) : (
-          <Input
-            placeholder={`שם העבודה ${index + 1}`}
-            value={job.name}
-            onChange={(e) => onPatch({ name: e.target.value, scheduleId: undefined })}
-          />
-        )}
-
-        {schedule.length > 0 && typing && (
-          <button
-            type="button"
-            onClick={() => { setTyping(false); onPatch({ name: "", scheduleId: undefined }); }}
-            className="mt-1 text-[12px] text-[var(--home-cta-top)] underline"
-          >
-            בחירה מהלו״ז במקום
-          </button>
-        )}
-
-        {match === "none" && (
-          <p className="mt-1 text-[12px] text-amber-600 dark:text-amber-400">
-            העבודה הזו לא מופיעה בלו״ז של התאריך הזה.
-          </p>
-        )}
-        {match === "close" && (
-          <p className="mt-1 text-[12px] text-amber-600 dark:text-amber-400">
-            השם דומה אבל לא זהה לשם שבלו״ז.
-          </p>
-        )}
+        <Input
+          aria-label={`שם העבודה ${index + 1}`}
+          placeholder={`שם העבודה ${index + 1}`}
+          value={job.name}
+          onChange={(e) => onPatch({ name: e.target.value })}
+        />
       </div>
 
       {/*
