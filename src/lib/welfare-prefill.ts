@@ -30,12 +30,16 @@ export function welfareInspectorPrefill(settings: ConsultantSettings): Partial<S
   if (last) prefill.welfareInspectorLastName = last;
   if (settings.phone?.trim()) prefill.welfareInspectorPhone = settings.phone.trim();
   if (settings.email?.trim()) prefill.welfareInspectorEmail = settings.email.trim();
-  if (fmt?.welfareInspectorId?.trim()) prefill.welfareInspectorId = fmt.welfareInspectorId.trim();
+  // The identity number and the years of experience are the person's own,
+  // and טופס 8 asks for the same two. They moved up beside the name and the
+  // telephone that were already here; only the qualification and the
+  // registration number are particular to this ministry's form.
+  if (settings.idNumber?.trim()) prefill.welfareInspectorId = settings.idNumber.trim();
+  if (settings.yearsExperience?.trim()) {
+    prefill.welfareInspectorYearsExperience = settings.yearsExperience.trim();
+  }
   if (fmt?.welfareQualification) prefill.welfareQualification = fmt.welfareQualification;
   if (fmt?.welfareRegistrationNum?.trim()) prefill.welfareRegistrationNum = fmt.welfareRegistrationNum.trim();
-  if (fmt?.welfareInspectorYearsExperience?.trim()) {
-    prefill.welfareInspectorYearsExperience = fmt.welfareInspectorYearsExperience.trim();
-  }
   return prefill;
 }
 

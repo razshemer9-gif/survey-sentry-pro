@@ -325,33 +325,37 @@ export interface SurveyReportFormat {
   resultUnstableText?: string;       // override "המתקנים נמצאו לא יציבים"
   showFooter?: boolean;              // default true
   showSignature?: boolean;           // default true
-  // ── Form 8 (טופס 8) — מורשה נגישות account details, entered once and
-  // snapshotted into each new report (see SurveyReport.form8Expert*) ──────
-  accessibilityMatosName?: string;
-  accessibilityMatosId?: string;
-  accessibilityMatosRegistrationNumber?: string;
-  accessibilityMatosRegistryName?: string;
-  accessibilityExpertAddress?: string;
-  accessibilityExpertPhone?: string;
-  accessibilityExpertEmail?: string;
-  accessibilityServiceName?: string;
-  accessibilityServiceId?: string;
-  accessibilityServiceRegistrationNumber?: string;
-  accessibilityServiceRegistryName?: string;
-  accessibilityExpertSignature?: string; // dataURL, PNG עם רקע שקוף עדיף
-  // ── Welfare inspection (מבדק משרד הרווחה) — the inspector's own details,
-  // entered once and filled into each new report (see lib/welfare-prefill).
-  // Name, telephone and e-mail are not here: they are the account's own, up
-  // in ConsultantSettings, where every other report already reads them. ──
-  welfareInspectorId?: string;
+  // ── Welfare inspection (מבדק משרד הרווחה) — what is particular to this
+  // ministry's form and to nothing else. The inspector's name, identity
+  // number, telephone, e-mail and years of experience are not here: they
+  // are the person's own, up in ConsultantSettings, where טופס 8 reads them
+  // too. See lib/welfare-prefill. ────────────────────────────────────────
   welfareQualification?: "safety_engineer" | "safety_officer" | "school_safety_inspector";
   welfareRegistrationNum?: string;
-  welfareInspectorYearsExperience?: string;
 }
 
 export interface ConsultantSettings {
   companyName: string;
   consultantName: string;
+  /**
+   * The identity details that belong to the person, not to a report type.
+   *
+   * They used to live inside reportFormats.accessibility_form_8, one copy
+   * per survey type, and in practice nobody ever filled them: across 24
+   * filed טופס 8 reports the same details had been retyped every time, and
+   * the retyping had produced three spellings of one address and three of
+   * one registry name — on a statutory form. They are the person's, so they
+   * are asked for once, here, and every report type that needs them reads
+   * them from here.
+   */
+  idNumber?: string;                          // מספר ת"ז
+  yearsExperience?: string;                   // שנות ותק
+  /** מורשה נגישות מתו"ס — the registrar's register. */
+  accessibilityMatosRegistration?: string;    // מס' רישום בפנקס הרשם
+  accessibilityMatosRegistry?: string;        // שם הפנקס
+  /** מורשה נגישות שירות — the same, for the other registration. */
+  accessibilityServiceRegistration?: string;
+  accessibilityServiceRegistry?: string;
   /** What the app calls this person on screen. Falls back to consultantName;
    *  never an e-mail address — see lib/display-name. */
   license: string; // מספר רישוי שירות (מורשה נגישות)

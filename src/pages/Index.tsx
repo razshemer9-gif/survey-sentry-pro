@@ -10,6 +10,7 @@ import { accessibilityScopeLabel, scopeFromChecks } from "@/lib/accessibility-sc
 import { loadPublishedDisplayName, loadStartingItems, loadUserSettings, newReport, refreshReports, saveReport } from "@/lib/storage";
 import { startSyncEngine } from "@/lib/sync-engine";
 import { welfareInspectorPrefill } from "@/lib/welfare-prefill";
+import { form8ExpertPrefill, form8IdentityMissing } from "@/lib/form8-prefill";
 import { getSurveyType, SURVEY_TYPES, SurveyReport, SurveyType } from "@/lib/types";
 import { toast } from "sonner";
 import { Loader2 } from "lucide-react";
@@ -103,31 +104,24 @@ const Index = () => {
     if (!selectedType || creating) return;
     setCreating(true);
     try {
-      // Form 8 snapshots the consultant's מורשה נגישות details from their
-      // account settings into the report at creation time. Missing details
-      // don't block creation — just a heads-up; the consultant can fill them
-      // in (in Settings) and re-enter the report's own חלק ב' fields later.
+      // Form 8 copies the consultant's own details into the report as it is
+      // created — see lib/form8-prefill for why they are copied and not read
+      // live. Missing details never block creation: the form can still be
+      // completed inside the report, as it always could.
       if (selectedType === "accessibility_form_8" || selectedType === "accessibility_form_8_event") {
         if (!user) return;
         const settings = await loadUserSettings(user.id);
-        const fmt = settings.reportFormats?.accessibility_form_8;
-        if (!fmt?.accessibilityMatosName) {
-          toast.info('חסרים פרטי מורשה נגישות עבור טופס 8. אפשר להמשיך וליצור את הדוח, ולהשלים את הפרטים בהגדרות החשבון בכל שלב.');
+        const missing = form8IdentityMissing(settings);
+        if (missing.length > 0) {
+          toast.info(
+            `חסרים פרטים בהגדרות שלך: ${missing.join(", ")}. ` +
+            "אפשר להמשיך וליצור את הדוח ולהשלים אותם בהגדרות, ואז הם ייכנסו לדוחות הבאים.",
+            { duration: 9000 },
+          );
         }
         const draft: SurveyReport = {
           ...newReport(selectedType),
-          form8ExpertName: fmt?.accessibilityMatosName,
-          form8ExpertId: fmt?.accessibilityMatosId,
-          form8ExpertRegistrationNumber: fmt?.accessibilityMatosRegistrationNumber,
-          form8ExpertRegistryName: fmt?.accessibilityMatosRegistryName,
-          form8ExpertAddress: fmt?.accessibilityExpertAddress,
-          form8ExpertPhone: fmt?.accessibilityExpertPhone,
-          form8ExpertEmail: fmt?.accessibilityExpertEmail,
-          form8ServiceExpertName: fmt?.accessibilityServiceName,
-          form8ServiceExpertId: fmt?.accessibilityServiceId,
-          form8ServiceRegistrationNumber: fmt?.accessibilityServiceRegistrationNumber,
-          form8ServiceRegistryName: fmt?.accessibilityServiceRegistryName,
-          form8ExpertSignature: fmt?.accessibilityExpertSignature,
+          ...form8ExpertPrefill(settings),
           // The event form is an approval: it is filed once both sets of
           // provisions hold, so both boxes start ticked and the consultant
           // unticks one only where it does not apply.

@@ -66,6 +66,16 @@ export const PrintableReport = forwardRef<HTMLDivElement, Props>(({ report, sett
   // settings keep one per report type, and nobody expects to upload the same
   // stamp seven times. See ./lib/report-signature.
   const settingsSignature = fmt.signatureImage || anySignature(settings);
+  /**
+   * The stamp on a טופס 8.
+   *
+   * It used to come from a field of its own in settings, separate from the
+   * stamp every other report type uses — so a consultant who had set their
+   * stamp once still printed a blank טופס 8. There is one stamp now. A form
+   * filed before this change keeps the copy stored on it, which is why that
+   * comes first.
+   */
+  const form8Stamp = report.form8ExpertSignature || settingsSignature;
 
   // The closing clauses, as this report prints them — see lib/general-safety.
   const safetyClauseList = safetyClauses(report);
@@ -409,8 +419,8 @@ export const PrintableReport = forwardRef<HTMLDivElement, Props>(({ report, sett
           }}>
             <span />
             <span style={{ justifySelf: "center", lineHeight: 0 }}>
-              {report.form8ExpertSignature && (
-                <img src={report.form8ExpertSignature} alt="חותמת המורשה" crossOrigin="anonymous"
+              {form8Stamp && (
+                <img src={form8Stamp} alt="חותמת המורשה" crossOrigin="anonymous"
                   style={{ maxHeight: 92, maxWidth: 240, height: "auto", display: "block" }} />
               )}
             </span>
@@ -508,8 +518,8 @@ export const PrintableReport = forwardRef<HTMLDivElement, Props>(({ report, sett
         </div>
         {/* Beside the text rather than under it: stacked, the stamp only had the
             leftover strip at the foot of the page and came out unreadably small. */}
-        {report.form8ExpertSignature && (
-          <img src={report.form8ExpertSignature} alt="חותמת המורשה" crossOrigin="anonymous"
+        {form8Stamp && (
+          <img src={form8Stamp} alt="חותמת המורשה" crossOrigin="anonymous"
             style={{ maxHeight: 86, maxWidth: 260, height: "auto", display: "block", flexShrink: 0 }} />
         )}
       </div>

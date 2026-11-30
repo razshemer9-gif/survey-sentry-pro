@@ -3,6 +3,7 @@
 // (see storage.ts); this module is what eventually reconciles them with
 // the server.
 import { toast } from "sonner";
+import { reportDisplayNameOr } from "./report-name";
 import { getDirtyRows, markSynced, putCachedReport, removeCachedReport } from "./offline-db";
 import { currentUserId } from "./current-user";
 import { supabase } from "./supabase";
@@ -71,7 +72,7 @@ export async function syncPendingReports(): Promise<void> {
                 here: row.report.updatedAt, server: outcome.report.updatedAt,
               });
               toast.warning(
-                `הדוח "${outcome.report.placeName?.trim() || "ללא שם"}" נערך במקום אחר אחרי העותק שבמכשיר הזה. ` +
+                `הדוח "${reportDisplayNameOr(outcome.report, "ללא שם")}" נערך במקום אחר אחרי העותק שבמכשיר הזה. ` +
                 `נטענה הגרסה העדכנית, והשינויים שנעשו כאן מאז לא נשמרו.`,
                 { duration: 12_000 },
               );

@@ -233,6 +233,114 @@ export default function Settings() {
           </div>
         )}
 
+        {/* ── Your own details, asked for once ──────────────────────────
+            These belong to the person, not to a report type, and every type
+            that needs them reads them from here. They used to be scattered:
+            the name, telephone and e-mail inside each of the seven tabs, and
+            the identity number, registrations and registers inside the טופס 8
+            tab, where in practice nobody ever found them — across 24 filed
+            forms the same details had been retyped every time, leaving three
+            spellings of one address and three of one register on a statutory
+            document. */}
+        <section className="mb-5 space-y-3 rounded-2xl border border-border bg-card p-4">
+          <div>
+            <h2 className="text-sm font-bold">הפרטים שלך</h2>
+            <p className="mt-0.5 text-xs text-muted-foreground">
+              נכנסים אוטומטית לכל דוח חדש שמבקש אותם. שינוי כאן לא משנה דוחות שכבר נוצרו.
+            </p>
+          </div>
+
+          <Field label="שם מלא">
+            <Input
+              placeholder="השם שייחתם על הדוחות"
+              value={s.consultantName ?? ""}
+              onChange={(e) => setS((prev) => (prev ? { ...prev, consultantName: e.target.value } : prev))}
+            />
+          </Field>
+
+          <div className="grid grid-cols-2 gap-3">
+            <Field label='מספר ת"ז'>
+              <Input
+                dir="ltr" inputMode="numeric" placeholder="000000000"
+                value={s.idNumber ?? ""}
+                onChange={(e) => setS((prev) => (prev ? { ...prev, idNumber: e.target.value || undefined } : prev))}
+              />
+            </Field>
+            <Field label="שנות ותק">
+              <Input
+                dir="ltr" inputMode="numeric" placeholder="למשל: 10"
+                value={s.yearsExperience ?? ""}
+                onChange={(e) => setS((prev) => (prev ? { ...prev, yearsExperience: e.target.value || undefined } : prev))}
+              />
+            </Field>
+          </div>
+
+          <div className="grid grid-cols-2 gap-3">
+            <Field label="טלפון">
+              <Input
+                dir="ltr" placeholder="050-0000000"
+                value={s.phone ?? ""}
+                onChange={(e) => setS((prev) => (prev ? { ...prev, phone: e.target.value } : prev))}
+              />
+            </Field>
+            <Field label='דוא"ל'>
+              <Input
+                dir="ltr" placeholder="email@example.com"
+                value={s.email ?? ""}
+                onChange={(e) => setS((prev) => (prev ? { ...prev, email: e.target.value } : prev))}
+              />
+            </Field>
+          </div>
+
+          <Field label="מספר רישיון">
+            <Input
+              value={s.license ?? ""}
+              onChange={(e) => setS((prev) => (prev ? { ...prev, license: e.target.value } : prev))}
+            />
+          </Field>
+
+          {/* The registrar's register, which טופס 8 prints three times over:
+              in the expert's table, beside the signature, and in the details
+              table. The same person holds both registrations, so only the
+              register itself differs between the two halves. */}
+          <div className="space-y-3 rounded-xl border border-border bg-muted/30 p-3">
+            <h3 className="text-xs font-bold text-primary">רישום בפנקס הרשם — למורשה נגישות</h3>
+            <p className="text-[11px] leading-relaxed text-muted-foreground">
+              נדרש בטופס 8. מופיע שם בטבלת פרטי המורשה, ליד החתימה, ובטבלת הפרטים.
+            </p>
+            <div className="grid grid-cols-2 gap-3">
+              <Field label='מס׳ רישום — מתו"ס'>
+                <Input
+                  dir="ltr"
+                  value={s.accessibilityMatosRegistration ?? ""}
+                  onChange={(e) => setS((prev) => (prev ? { ...prev, accessibilityMatosRegistration: e.target.value || undefined } : prev))}
+                />
+              </Field>
+              <Field label='שם הפנקס — מתו"ס'>
+                <Input
+                  placeholder='מורשה נגישות מתו"ס'
+                  value={s.accessibilityMatosRegistry ?? ""}
+                  onChange={(e) => setS((prev) => (prev ? { ...prev, accessibilityMatosRegistry: e.target.value || undefined } : prev))}
+                />
+              </Field>
+              <Field label="מס׳ רישום — שירות">
+                <Input
+                  dir="ltr"
+                  value={s.accessibilityServiceRegistration ?? ""}
+                  onChange={(e) => setS((prev) => (prev ? { ...prev, accessibilityServiceRegistration: e.target.value || undefined } : prev))}
+                />
+              </Field>
+              <Field label="שם הפנקס — שירות">
+                <Input
+                  placeholder="מורשה נגישות השירות"
+                  value={s.accessibilityServiceRegistry ?? ""}
+                  onChange={(e) => setS((prev) => (prev ? { ...prev, accessibilityServiceRegistry: e.target.value || undefined } : prev))}
+                />
+              </Field>
+            </div>
+          </div>
+        </section>
+
         <Tabs {...(eng ? { value: tab, onValueChange: changeTab } : { defaultValue: "accessibility" })} dir="rtl">
           <TabsList className="w-full mb-5 h-11 justify-start gap-1 overflow-x-auto no-scrollbar rounded-2xl [scroll-snap-type:x_proximity]">
             {TAB_ORDER.map((t) => (
@@ -298,62 +406,16 @@ export default function Settings() {
                     below instead of the generic professional fields. ── */}
                 {id !== "accessibility_form_8" && (
                 <>
-                <Field label="שם בעל המקצוע">
-                  <Input
-                    placeholder="שם מלא"
-                    value={s.consultantName ?? ""}
-                    onChange={(e) =>
-                      setS((prev) =>
-                        prev ? { ...prev, consultantName: e.target.value } : prev,
-                      )
-                    }
-                  />
-                </Field>
-
+                {/* The name, telephone, e-mail and licence number stood here,
+                    drawn again inside each of the seven tabs although one
+                    value served them all. They are at the top of the screen
+                    now, asked for once. Only the role stays: it is the
+                    capacity this particular kind of report is signed in. */}
                 <Field label="תפקיד / הסמכה">
                   <Input
                     placeholder='למשל: מורשה נגישות מתו"ס'
                     value={fmt.professionalRole ?? ""}
                     onChange={(e) => upd({ professionalRole: e.target.value || undefined })}
-                  />
-                </Field>
-
-                <Field label="טלפון">
-                  <Input
-                    placeholder="050-0000000"
-                    value={s.phone ?? ""}
-                    onChange={(e) =>
-                      setS((prev) =>
-                        prev ? { ...prev, phone: e.target.value } : prev,
-                      )
-                    }
-                    dir="ltr"
-                  />
-                </Field>
-
-                <Field label="מספר רישיון">
-                  <Input
-                    placeholder="מספר רישוי שירות"
-                    value={s.license ?? ""}
-                    onChange={(e) =>
-                      setS((prev) =>
-                        prev ? { ...prev, license: e.target.value } : prev,
-                      )
-                    }
-                    dir="ltr"
-                  />
-                </Field>
-
-                <Field label='דוא"ל'>
-                  <Input
-                    placeholder="email@example.com"
-                    value={s.email ?? ""}
-                    onChange={(e) =>
-                      setS((prev) =>
-                        prev ? { ...prev, email: e.target.value } : prev,
-                      )
-                    }
-                    dir="ltr"
                   />
                 </Field>
 
@@ -425,6 +487,10 @@ export default function Settings() {
                   </div>
                 </Field>
 
+                </>
+                )}
+                {/* Outside the guard above: טופס 8 signs with this stamp
+                    too, so every tab can set one. */}
                 <Field label="חתימה וחותמת">
                   <div className="space-y-2">
                     <PhotoPicker
@@ -445,8 +511,6 @@ export default function Settings() {
                     )}
                   </div>
                 </Field>
-                </>
-                )}
 
                 {/* ── Element stability: dedicated settings ── */}
                 {id === "element_stability" && (
@@ -518,82 +582,20 @@ export default function Settings() {
 
                 {/* ── Form 8 (טופס 8): מורשה נגישות identity, entered once and
                     snapshotted into every new report of this type. ── */}
-                {id === "accessibility_form_8" && (
-                  <div className="space-y-5 rounded-2xl border-2 border-primary/20 bg-card p-4">
-                    <div>
-                      <h3 className="font-bold text-sm text-primary">מספרי רישיון</h3>
-                      <div className="mt-3 space-y-4">
-                        <Field label='מס׳ רישיון — מורשה נגישות מתו״ס'>
-                          <Input value={fmt.accessibilityMatosRegistrationNumber ?? ""} onChange={(e) => upd({ accessibilityMatosRegistrationNumber: e.target.value || undefined })} dir="ltr" />
-                        </Field>
-                        <Field label="מס׳ רישיון — מורשה נגישות שירות">
-                          <Input value={fmt.accessibilityServiceRegistrationNumber ?? ""} onChange={(e) => upd({ accessibilityServiceRegistrationNumber: e.target.value || undefined })} dir="ltr" />
-                        </Field>
-                      </div>
-                    </div>
+                {/* טופס 8 signs with the same stamp as everything else now,
+                    so the field above serves it too; a stamp set for any
+                    type is used when this one has none of its own.
 
-                    <div className="border-t border-border pt-4">
-                      <h3 className="font-bold text-sm text-primary">מורשה נגישות מתו״ס</h3>
-                      <div className="mt-3 space-y-4">
-                        <Field label="שם המורשה">
-                          <Input value={fmt.accessibilityMatosName ?? ""} onChange={(e) => upd({ accessibilityMatosName: e.target.value || undefined })} placeholder="שם מלא" />
-                        </Field>
-                        <Field label='מספר ת"ז'>
-                          <Input value={fmt.accessibilityMatosId ?? ""} onChange={(e) => upd({ accessibilityMatosId: e.target.value || undefined })} dir="ltr" inputMode="numeric" />
-                        </Field>
-                        <Field label="שם הפנקס">
-                          <Input value={fmt.accessibilityMatosRegistryName ?? ""} onChange={(e) => upd({ accessibilityMatosRegistryName: e.target.value || undefined })} placeholder='מורשה נגישות מתו"ס' />
-                        </Field>
-                      </div>
-                    </div>
+                    The טופס 8 block stood here: twelve fields holding the
+                    מורשה נגישות name, identity number, registrations,
+                    registers and contact details. Every one of them is
+                    the person's own, so they are asked for once at the
+                    top of this screen now. See lib/form8-prefill. */}
 
-                    <div className="border-t border-border pt-4">
-                      <h3 className="font-bold text-sm text-primary">מורשה נגישות שירות</h3>
-                      <div className="mt-3 space-y-4">
-                        <Field label="שם המורשה">
-                          <Input value={fmt.accessibilityServiceName ?? ""} onChange={(e) => upd({ accessibilityServiceName: e.target.value || undefined })} placeholder="שם מלא" />
-                        </Field>
-                        <Field label='מספר ת"ז'>
-                          <Input value={fmt.accessibilityServiceId ?? ""} onChange={(e) => upd({ accessibilityServiceId: e.target.value || undefined })} dir="ltr" inputMode="numeric" />
-                        </Field>
-                        <Field label="שם הפנקס">
-                          <Input value={fmt.accessibilityServiceRegistryName ?? ""} onChange={(e) => upd({ accessibilityServiceRegistryName: e.target.value || undefined })} placeholder="מורשה נגישות השירות" />
-                        </Field>
-                      </div>
-                    </div>
-
-                    <div className="border-t border-border pt-4 space-y-4">
-                      <h3 className="font-bold text-sm text-primary">פרטי קשר</h3>
-                      <Field label="כתובת">
-                        <Input value={fmt.accessibilityExpertAddress ?? ""} onChange={(e) => upd({ accessibilityExpertAddress: e.target.value || undefined })} />
-                      </Field>
-                      <Field label="מספר טלפון">
-                        <Input value={fmt.accessibilityExpertPhone ?? ""} onChange={(e) => upd({ accessibilityExpertPhone: e.target.value || undefined })} dir="ltr" placeholder="050-0000000" />
-                      </Field>
-                      <Field label='כתובת דוא"ל'>
-                        <Input value={fmt.accessibilityExpertEmail ?? ""} onChange={(e) => upd({ accessibilityExpertEmail: e.target.value || undefined })} dir="ltr" placeholder="email@example.com" />
-                      </Field>
-                    </div>
-
-                    <div className="border-t border-border pt-4">
-                      <Field label="חתימת המורשה">
-                        <div className="space-y-2">
-                          <PhotoPicker value={fmt.accessibilityExpertSignature} onChange={(u) => upd({ accessibilityExpertSignature: u || undefined })} aspect="video" label="העלה חתימה" />
-                          {fmt.accessibilityExpertSignature && (
-                            <Button onClick={() => upd({ accessibilityExpertSignature: undefined })} variant="outline" size="sm" className="w-full text-destructive hover:bg-destructive/10">נקה חתימה</Button>
-                          )}
-                        </div>
-                      </Field>
-                    </div>
-
-                    <p className="text-xs text-muted-foreground">
-                      הפרטים האלה יועתקו אוטומטית לכל טופס 8 חדש שתיצור. שינוי כאן לא ישפיע על טפסים שכבר נוצרו.
-                    </p>
-                  </div>
-                )}
-
-                {/* ── Welfare inspection: the inspector's own details, entered
-                    once and filled into every new report of this type. ── */}
+                {/* ── Welfare inspection: what is particular to this ministry's
+                    form. The inspector's name, identity number, telephone,
+                    e-mail and years of experience are asked for once at the
+                    top of this screen, as טופס 8 asks for the same. ── */}
                 {id === "welfare_inspection" && (
                   <div className="space-y-5 rounded-2xl border-2 border-primary/20 bg-card p-4">
                     <div>
@@ -602,14 +604,8 @@ export default function Settings() {
                         השם, הטלפון והדוא״ל נלקחים מפרטי החשבון שלמעלה. כאן רק מה שמיוחד למבדק הרווחה.
                       </p>
                       <div className="mt-3 space-y-4">
-                        <Field label="מספר תעודת זהות">
-                          <Input value={fmt.welfareInspectorId ?? ""} onChange={(e) => upd({ welfareInspectorId: e.target.value || undefined })} dir="ltr" inputMode="numeric" />
-                        </Field>
                         <Field label="מספר תעודת רישום">
                           <Input value={fmt.welfareRegistrationNum ?? ""} onChange={(e) => upd({ welfareRegistrationNum: e.target.value || undefined })} dir="ltr" />
-                        </Field>
-                        <Field label="שנות ותק">
-                          <Input value={fmt.welfareInspectorYearsExperience ?? ""} onChange={(e) => upd({ welfareInspectorYearsExperience: e.target.value || undefined })} dir="ltr" inputMode="numeric" placeholder="למשל: 10" />
                         </Field>
                         <Field label="הגדרת הכשירות">
                           <div className="flex flex-col gap-2">

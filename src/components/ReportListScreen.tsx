@@ -1,3 +1,4 @@
+import { reportDisplayName } from "@/lib/report-name";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { Loader2, Search, X } from "lucide-react";
@@ -86,7 +87,9 @@ export function ReportListScreen({
   const visible = useMemo(() => {
     return arrangeReports(scoped, { query, sort, type: typeFilter, mark: markFilter }, (r) => {
       const config = getSurveyType(r.surveyType);
-      const fields = [r.placeName, r.address, config.label, config.shortLabel];
+      // The same name the row shows, so searching for what is on screen
+      // finds it — a טופס 8 is named for its business, not its placeName.
+      const fields = [reportDisplayName(r), r.address, config.label, config.shortLabel];
       if (showAuthor) fields.push(authorName(r));
       return fields;
     });

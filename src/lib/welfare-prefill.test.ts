@@ -9,13 +9,14 @@ const settings = (over: Partial<ConsultantSettings> = {}): ConsultantSettings =>
   phone: "050-0000000",
   email: "inspector@example.com",
   address: "",
+  // The person's own, asked for once — טופס 8 reads the same two.
+  idNumber: "000000000",
+  yearsExperience: "10",
   reportFormats: {
     welfare_inspection: {
       surveyType: "welfare_inspection",
-      welfareInspectorId: "000000000",
       welfareRegistrationNum: "000000000",
       welfareQualification: "school_safety_inspector",
-      welfareInspectorYearsExperience: "10",
     },
   },
   ...over,
@@ -75,12 +76,24 @@ describe("welfareInspectorPrefill", () => {
   });
 
   it("fills the account details even when the welfare settings are untouched", () => {
+    // Five of the seven come from the account now: the identity number and
+    // the years of experience moved up beside the name, telephone and
+    // e-mail, because טופס 8 asks for the same two. Only the qualification
+    // and the registration number are this ministry's own.
     expect(welfareInspectorPrefill(settings({ reportFormats: {} }))).toEqual({
       welfareInspectorFirstName: "ישראל",
       welfareInspectorLastName: "ישראלי",
       welfareInspectorPhone: "050-0000000",
       welfareInspectorEmail: "inspector@example.com",
+      welfareInspectorId: "000000000",
+      welfareInspectorYearsExperience: "10",
     });
+  });
+
+  it("leaves the identity number out when the account has not got one", () => {
+    const none = welfareInspectorPrefill(settings({ idNumber: undefined, yearsExperience: undefined }));
+    expect(none).not.toHaveProperty("welfareInspectorId");
+    expect(none).not.toHaveProperty("welfareInspectorYearsExperience");
   });
 
   it("gives each account its own details, not the owner's", () => {

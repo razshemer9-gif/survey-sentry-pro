@@ -1,3 +1,4 @@
+import { reportDisplayNameOr } from "@/lib/report-name";
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useNavigate, useParams } from "react-router-dom";
@@ -524,7 +525,7 @@ export default function ReportEditor() {
           </button>
           <div className={cn("flex items-center gap-1.5", eng ? "min-w-0 flex-1" : "text-sm font-semibold opacity-90")}>
             {eng
-              ? <h1 className="truncate text-base font-bold">{report.placeName || "סקר ללא שם"}</h1>
+              ? <h1 className="truncate text-base font-bold">{reportDisplayNameOr(report, "סקר ללא שם")}</h1>
               : "עריכת דוח"}
             {saveStatus === "pending" && <span className="h-1.5 w-1.5 rounded-full bg-white/60" aria-label="ממתין לשמירה" />}
             {saveStatus === "saving" && <Loader2 className="h-3.5 w-3.5 animate-spin" aria-label="שומר..." />}
@@ -540,7 +541,7 @@ export default function ReportEditor() {
             <Save className="h-5 w-5" />
           </button>
         </div>
-        {!eng && <h1 className="mt-3 truncate text-xl font-bold">{report.placeName || "סקר ללא שם"}</h1>}
+        {!eng && <h1 className="mt-3 truncate text-xl font-bold">{reportDisplayNameOr(report, "סקר ללא שם")}</h1>}
         {saveStatus === "pending" && <p className={cn("mt-0.5 text-xs opacity-70", eng && "mt-1 ps-11 text-[11px]")}>ממתין לשמירה...</p>}
         {saveStatus === "saving" && <p className={cn("mt-0.5 text-xs opacity-80", eng && "mt-1 ps-11 text-[11px]")}>שומר...</p>}
         {saveStatus === "saved" && !pendingSync && <p className={cn("mt-0.5 text-xs opacity-80", eng && "mt-1 ps-11 text-[11px]")}>✓ נשמר בענן — ניתן לצאת בבטחה</p>}
