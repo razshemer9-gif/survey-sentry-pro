@@ -119,6 +119,40 @@ describe("the names recorded for the accounts", () => {
   it("still never puts an address on screen", () => {
     expect(greeting(null, null, "unknown@example.com")).toBe("שלום");
   });
+
+  // The table is a stopgap for accounts opened before there was anywhere to
+  // record a name. A name the owner actually typed is not a guess, and must
+  // not lose to one.
+  it("is beaten by the name the owner recorded on the account", () => {
+    expect(greeting(null, "מרים כהן", "info@example.com")).toBe("שלום מרים");
+    expect(greeting(null, "זיו שמר", "ziv@example.com")).toBe("שלום זיו");
+  });
+
+  it("is still used where the owner recorded nothing", () => {
+    expect(greeting(null, null, "info@example.com")).toBe("שלום מריס");
+    expect(greeting(null, "", "info@example.com")).toBe("שלום מריס");
+    expect(greeting(null, "   ", "info@example.com")).toBe("שלום מריס");
+  });
+});
+
+describe("the name the owner records when opening an account", () => {
+  it("greets a brand-new employee who has filled in nothing", () => {
+    // The whole point: no settings, no table entry, nothing typed by them.
+    expect(greeting(null, "דנה לוי", "dana@shemera.co.il")).toBe("שלום דנה");
+  });
+
+  it("yields to a name the person later chose for themselves", () => {
+    expect(greeting({ displayName: "דני" }, "דנה לוי", "dana@shemera.co.il")).toBe("שלום דני");
+  });
+
+  it("beats the professional name a report is signed with", () => {
+    expect(greeting({ consultantName: "רז שמר" }, "דנה לוי", "dana@shemera.co.il"))
+      .toBe("שלום דנה");
+  });
+
+  it("is refused if it is an address", () => {
+    expect(greeting(null, "dana@shemera.co.il", "dana@shemera.co.il")).toBe("שלום");
+  });
 });
 
 describe("survey-type colour", () => {

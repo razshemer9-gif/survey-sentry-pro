@@ -31,7 +31,7 @@ import {
   markDeletedLocally,
   putCachedReport,
 } from "./offline-db";
-import { remoteGetReport, remoteListReports, remoteListReportAuthors, remoteListReportSummaries, remoteSetProfileName } from "./reports-remote";
+import { remoteGetProfileName, remoteGetReport, remoteListReports, remoteListReportAuthors, remoteListReportSummaries, remoteSetProfileName } from "./reports-remote";
 import { startSyncEngine, syncPendingReports } from "./sync-engine";
 
 const K_TEMPLATES = "ans.templates.v1";
@@ -214,6 +214,21 @@ export async function publishDisplayName(userId: string, name: string): Promise<
     await withTimeout(remoteSetProfileName(userId, trimmed), 6000, undefined);
   } catch {
     /* offline, or the row is not ours — the name is still saved locally */
+  }
+}
+
+/**
+ * The name the owner recorded for this account, for the greeting.
+ *
+ * Bounded and never thrown: a greeting is the last thing that should keep a
+ * consultant waiting, and the screen already knows how to say plain "שלום"
+ * when there is no name to use.
+ */
+export async function loadPublishedDisplayName(userId: string): Promise<string> {
+  try {
+    return await withTimeout(remoteGetProfileName(userId), 6000, "");
+  } catch {
+    return "";
   }
 }
 
