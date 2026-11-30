@@ -1,3 +1,4 @@
+import { reportDisplayNameOr } from "@/lib/report-name";
 import { Link } from "react-router-dom";
 import { Circle, Copy, FileText, Loader2, MoreHorizontal, Pencil, Trash2, User } from "lucide-react";
 import { markColor, markLabel, nextMark } from "@/lib/report-mark";
@@ -57,7 +58,7 @@ export function ReportRow({
 
         <span className="min-w-0 flex-1">
           <span className="block truncate text-[15px] font-bold leading-snug">
-            {report.placeName?.trim() || "דוח ללא שם"}
+            {reportDisplayNameOr(report, "דוח ללא שם")}
           </span>
           <span className="mt-1 block truncate text-[11px] text-[var(--home-muted)] tabular-nums">
             נוצר {dayMonth(report.createdAt)} · עודכן {shortDate(report.updatedAt)}
