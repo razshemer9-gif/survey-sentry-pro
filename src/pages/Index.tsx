@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
-import { Plus, Calculator, ChevronLeft, Clock, ExternalLink, Settings as SettingsIcon } from "lucide-react";
+import { Plus, Calculator, CalendarDays, ChevronLeft, Clock, ExternalLink, Settings as SettingsIcon } from "lucide-react";
 import { AppShell } from "@/components/AppShell";
 import { Button } from "@/components/ui/button";
 import {
@@ -16,6 +16,7 @@ import { Loader2 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useAuth } from "@/contexts/AuthContext";
 import { canUseStaticCalc, STATIC_CALC_URL } from "@/lib/static-calc-access";
+import { SCHEDULE_APP_URL } from "@/lib/sibling-apps";
 import { useEngUi } from "@/hooks/use-eng-ui";
 import { useResolvedTheme } from "@/hooks/use-theme";
 import { ThemeToggle } from "@/components/ThemeToggle";
@@ -231,6 +232,28 @@ const Index = () => {
             <span className="whitespace-nowrap">יצירת דוח חדש</span>
           </span>
         </button>
+
+        {/* The schedule, which is a separate app kept by the operations
+            manager. The same button as the two around it, because from here
+            it is the same kind of thing — somewhere you go to work — and the
+            small arrow is what says it opens in a tab of its own rather than
+            staying in this app. See lib/sibling-apps for why it is linked
+            and not framed. */}
+        <a
+          href={SCHEDULE_APP_URL}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="home-cta mt-3 flex h-16 w-full items-center justify-center rounded-[28px] text-[21px] font-extrabold text-white transition-[transform,filter] active:scale-[0.99] active:brightness-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:ring-[var(--home-cta-top)] focus-visible:ring-offset-[hsl(var(--home-bg-top))]"
+        >
+          <span className="home-cta-row">
+            <span aria-hidden className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-white/15">
+              <CalendarDays className="h-5 w-5" />
+            </span>
+            <span className="whitespace-nowrap">לוח זמנים</span>
+            <ExternalLink aria-hidden className="ms-auto h-[18px] w-[18px] shrink-0 opacity-70" />
+          </span>
+          <span className="sr-only">(נפתח בלשונית חדשה)</span>
+        </a>
 
         {/* Hours, where the bottom bar used to carry it.
             The same button as the one above it, down to the gradient, the
