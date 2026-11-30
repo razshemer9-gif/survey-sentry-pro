@@ -7,7 +7,7 @@ import {
   Dialog, DialogContent, DialogHeader, DialogTitle,
 } from "@/components/ui/dialog";
 import { accessibilityScopeLabel, scopeFromChecks } from "@/lib/accessibility-scope";
-import { loadStartingItems, loadUserSettings, newReport, refreshReports, saveReport } from "@/lib/storage";
+import { loadPublishedDisplayName, loadStartingItems, loadUserSettings, newReport, refreshReports, saveReport } from "@/lib/storage";
 import { startSyncEngine } from "@/lib/sync-engine";
 import { welfareInspectorPrefill } from "@/lib/welfare-prefill";
 import { getSurveyType, SURVEY_TYPES, SurveyReport, SurveyType } from "@/lib/types";
@@ -43,6 +43,8 @@ const Index = () => {
   const theme = useResolvedTheme();
   const isDark = theme === "dark";
   const [settings, setSettings] = useState<ConsultantSettings | null>(null);
+  /** The name the owner recorded on this account, for the greeting. */
+  const [profileName, setProfileName] = useState<string | null>(null);
   // True only while the first refresh is still in flight, so an empty cache
   // says "loading" rather than "you have no reports".
 
@@ -70,12 +72,18 @@ const Index = () => {
     refreshReports().catch((err) => console.warn("[home] background refresh failed", err));
   }, []);
 
-  // The greeting's name, and nothing else from settings.
+  // The greeting's name, from the two places it can come from: what the
+  // consultant chose for themselves, and what the owner typed when the
+  // account was opened. The second is why a new employee is greeted by name
+  // on their first launch without having been to הגדרות at all.
   useEffect(() => {
     if (!user?.id) return;
     let cancelled = false;
     loadUserSettings(user.id)
       .then((s) => { if (!cancelled) setSettings(s); })
+      .catch(() => {});
+    loadPublishedDisplayName(user.id)
+      .then((n) => { if (!cancelled) setProfileName(n); })
       .catch(() => {});
     return () => { cancelled = true; };
   }, [user?.id]);
@@ -208,7 +216,7 @@ const Index = () => {
         </header>
 
         <h1 className="mt-4 text-center text-[32px] font-extrabold leading-none tracking-[-0.02em]">
-          {greeting(settings, null, user?.email)}
+          {greeting(settings, profileName, user?.email)}
         </h1>
 
         <button

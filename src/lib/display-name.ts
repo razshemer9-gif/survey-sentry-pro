@@ -41,11 +41,22 @@ export function nameForAccount(email?: string | null): string {
 }
 
 /**
- * In order: the display name the consultant set for themselves; the name the
- * owner recorded for that account; the professional name in their settings,
- * which every report is signed with; the name on their profile. If none of
- * those exist, nothing — the greeting says hello on its own rather than
- * inventing a name or showing an address.
+ * In order:
+ *
+ *  1. the display name the consultant set for themselves, which always wins;
+ *  2. the name on their profile — what the owner typed when the account was
+ *     opened, and the reason nobody has to fill anything in to be greeted
+ *     properly;
+ *  3. the table above, for the accounts opened before there was anywhere to
+ *     record a name;
+ *  4. the professional name in their settings, which every report is signed
+ *     with — weakest of the four, because an employee signing on behalf of
+ *     the office would otherwise be greeted by their employer's name.
+ *
+ * The profile used to come last, behind a table of hard-coded addresses,
+ * which meant a name typed by the owner lost to a guess made from an e-mail
+ * prefix. If none of the four exist, nothing: the greeting says hello on its
+ * own rather than inventing a name or showing an address.
  */
 export function resolveDisplayName(
   settings: Partial<Pick<ConsultantSettings, "displayName" | "consultantName">> | null | undefined,
@@ -54,9 +65,9 @@ export function resolveDisplayName(
 ): string {
   const candidates = [
     settings?.displayName,
+    profileFullName,
     nameForAccount(accountEmail),
     settings?.consultantName,
-    profileFullName,
   ];
   for (const candidate of candidates) {
     const trimmed = (candidate ?? "").trim();

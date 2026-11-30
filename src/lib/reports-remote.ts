@@ -237,6 +237,20 @@ export async function remoteSetProfileName(userId: string, fullName: string): Pr
   if (error) throw error;
 }
 
+/**
+ * The name recorded on this account's profile, or "" when there is none.
+ *
+ * The owner types it when the account is opened, so a new consultant is
+ * greeted by name on their very first launch without having been to הגדרות
+ * at all. Everyone may read their own row, so this needs no privilege.
+ */
+export async function remoteGetProfileName(userId: string): Promise<string> {
+  const { data, error } = await supabase
+    .from("profiles").select("full_name").eq("user_id", userId).maybeSingle();
+  if (error) throw error;
+  return ((data as { full_name?: string | null } | null)?.full_name ?? "").trim();
+}
+
 export async function remoteListReportAuthors(): Promise<Record<string, string>> {
   const { data, error } = await supabase.from("profiles").select("user_id, full_name, email");
   if (error) return {};
