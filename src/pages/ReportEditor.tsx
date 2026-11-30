@@ -40,7 +40,7 @@ import { FORM8_REQUIREMENTS } from "@/lib/form8-data";
 import { derivedRowText, viewingPositionsFromText } from "@/lib/form8-derived";
 import { accessibilityScopeOf, accessibilityScopeLabel, scopeChecks, scopeFromChecks } from "@/lib/accessibility-scope";
 import { STANDARDS_DATA } from "@/lib/standards-data";
-import { form8IdentitySync } from "@/lib/form8-identity";
+import { reportIdentitySync } from "@/lib/report-identity";
 import { getReport, loadUserSettings, saveReport, saveUserSettings } from "@/lib/storage";
 import { isDirty } from "@/lib/offline-db";
 import { subscribeSyncStatus } from "@/lib/sync-engine";
@@ -53,7 +53,6 @@ import { AutoTextarea } from "@/components/AutoTextarea";
 import { RISK_APPROVALS_DEFAULT, RISK_SURVEY_DEFAULT_FENCING_NOTE, riskApprovals, riskDisclaimerDrafts } from "@/lib/risk-survey";
 import { cn } from "@/lib/utils";
 import { SignaturePad } from "@/components/SignaturePad";
-import { useEngUi } from "@/hooks/use-eng-ui";
 
 
 // A phone that can hand a file to the OS share sheet gets the send step;
@@ -67,8 +66,7 @@ export default function ReportEditor() {
   const { user } = useAuth();
   // The new design (preview users only): a pinned toolbar, and number
   // fields that select their value on focus.
-  const eng = useEngUi();
-  const selectOnFocus = eng ? (e: React.FocusEvent<HTMLInputElement>) => e.currentTarget.select() : undefined;
+  const selectOnFocus = (e: React.FocusEvent<HTMLInputElement>) => e.currentTarget.select();
   const [report, setReport] = useState<SurveyReport | null>(null);
   const [previewOpen, setPreviewOpen] = useState(false);
   const [generating, setGenerating] = useState(false);
@@ -117,7 +115,7 @@ export default function ReportEditor() {
   useEffect(() => {
     if (!report || !user) return;
     if (syncedIdentity.current === report.id) return;
-    const patch = form8IdentitySync(report, settings, user.id);
+    const patch = reportIdentitySync(report, settings, user.id);
     syncedIdentity.current = report.id;
     if (patch) setReport((prev) => (prev ? { ...prev, ...patch } : prev));
   }, [report, settings, user]);
@@ -525,13 +523,10 @@ export default function ReportEditor() {
     <>
     <AppShell>
       {/* Header */}
-      {/* In the new design this is a pinned toolbar: back, save and the
-          save state stay in reach while scrolling a long report. */}
-      <header className={cn(
-        "brand-gradient text-white px-4 pb-5 pt-4 safe-top shadow-elev",
-        eng && "editor-toolbar sticky top-0 z-20 px-3 pb-2.5 pt-2.5",
-      )}>
-        <div className={cn("flex items-center justify-between", eng && "gap-2")}>
+      {/* A pinned toolbar: back, save and the save state stay in reach
+          while scrolling a long report. */}
+      <header className="brand-gradient editor-toolbar sticky top-0 z-20 px-3 pb-2.5 pt-2.5 text-white safe-top shadow-elev">
+        <div className="flex items-center justify-between gap-2">
           <button
             onClick={handleExit}
             className="toolbar-action grid h-10 w-10 shrink-0 place-items-center rounded-full transition-colors"
@@ -539,10 +534,8 @@ export default function ReportEditor() {
           >
             <ArrowRight className="h-5 w-5" />
           </button>
-          <div className={cn("flex items-center gap-1.5", eng ? "min-w-0 flex-1" : "text-sm font-semibold opacity-90")}>
-            {eng
-              ? <h1 className="truncate text-base font-bold">{reportDisplayNameOr(report, "סקר ללא שם")}</h1>
-              : "עריכת דוח"}
+          <div className="flex min-w-0 flex-1 items-center gap-1.5">
+            <h1 className="truncate text-base font-bold">{reportDisplayNameOr(report, "סקר ללא שם")}</h1>
             {saveStatus === "pending" && <span className="h-1.5 w-1.5 rounded-full bg-white/60" aria-label="ממתין לשמירה" />}
             {saveStatus === "saving" && <Loader2 className="h-3.5 w-3.5 animate-spin" aria-label="שומר..." />}
             {saveStatus === "saved" && !pendingSync && <Check className="h-3.5 w-3.5 text-emerald-300" aria-label="נשמר בענן" />}
@@ -557,12 +550,11 @@ export default function ReportEditor() {
             <Save className="h-5 w-5" />
           </button>
         </div>
-        {!eng && <h1 className="mt-3 truncate text-xl font-bold">{reportDisplayNameOr(report, "סקר ללא שם")}</h1>}
-        {saveStatus === "pending" && <p className={cn("mt-0.5 text-xs opacity-70", eng && "mt-1 ps-11 text-[11px]")}>ממתין לשמירה...</p>}
-        {saveStatus === "saving" && <p className={cn("mt-0.5 text-xs opacity-80", eng && "mt-1 ps-11 text-[11px]")}>שומר...</p>}
-        {saveStatus === "saved" && !pendingSync && <p className={cn("mt-0.5 text-xs opacity-80", eng && "mt-1 ps-11 text-[11px]")}>✓ נשמר בענן — ניתן לצאת בבטחה</p>}
-        {saveStatus === "saved" && pendingSync && <p className={cn("mt-0.5 text-xs text-amber-200", eng && "mt-1 ps-11 text-[11px]")}>✓ נשמר במכשיר — ממתין לסנכרון לענן, ניתן לצאת בבטחה</p>}
-        {saveStatus === "error" && <p className={cn("mt-0.5 text-xs text-red-200 font-semibold", eng && "mt-1 ps-11 text-[11px]")}>⚠ שגיאה בשמירה — אל תצא עדיין</p>}
+        {saveStatus === "pending" && <p className="mt-1 ps-11 text-[11px] opacity-70">ממתין לשמירה...</p>}
+        {saveStatus === "saving" && <p className="mt-1 ps-11 text-[11px] opacity-80">שומר...</p>}
+        {saveStatus === "saved" && !pendingSync && <p className="mt-1 ps-11 text-[11px] opacity-80">✓ נשמר בענן — ניתן לצאת בבטחה</p>}
+        {saveStatus === "saved" && pendingSync && <p className="mt-1 ps-11 text-[11px] text-amber-200">✓ נשמר במכשיר — ממתין לסנכרון לענן, ניתן לצאת בבטחה</p>}
+        {saveStatus === "error" && <p className="mt-1 ps-11 text-[11px] text-red-200 font-semibold">⚠ שגיאה בשמירה — אל תצא עדיין</p>}
       </header>
 
       <div className="px-4 pt-4 space-y-4">
@@ -695,9 +687,9 @@ export default function ReportEditor() {
                     <Field label="תאריך הסיור">
                       <Input type="date" value={report.surveyDate} onChange={(e) => update({ surveyDate: e.target.value })} />
                     </Field>
-                    <Field label="שם עורך הדו״ח">
-                      <Input value={report.riskInspectorName || ""} onChange={(e) => update({ riskInspectorName: e.target.value })} />
-                    </Field>
+                    {/* Who inspected is asked for once, in הגדרות;
+                        lib/report-identity fills it in. Typed here, one
+                        name reached 142 reports in four spellings. */}
                   </>
                 ) : isElement ? (
                   <>
@@ -707,9 +699,9 @@ export default function ReportEditor() {
                     <Field label="שם המזמין">
                       <Input value={report.clientName} onChange={(e) => update({ clientName: e.target.value })} autoComplete="organization" />
                     </Field>
-                    <Field label="שם הבודק">
-                      <Input value={report.elementInspectorName || ""} onChange={(e) => update({ elementInspectorName: e.target.value })} />
-                    </Field>
+                    {/* Who inspected is asked for once, in הגדרות;
+                        lib/report-identity fills it in. Typed here, one
+                        name reached 142 reports in four spellings. */}
                     <Field label="מיקום">
                       <Input value={report.address} onChange={(e) => update({ address: e.target.value })} autoComplete="street-address" />
                     </Field>
@@ -2092,17 +2084,12 @@ export default function ReportEditor() {
                 {/* פרטי עורך המבדק */}
                 <div dir="rtl" className="rounded-2xl border-2 border-primary/20 bg-card p-4 space-y-3">
                   <h3 className="font-bold text-sm text-primary">פרטי עורך המבדק</h3>
-                  <div className="grid grid-cols-2 gap-2">
-                    <Field label="שם משפחה">
-                      <Input value={report.welfareInspectorLastName || ""} onChange={(e) => update({ welfareInspectorLastName: e.target.value })} />
-                    </Field>
-                    <Field label="שם פרטי">
-                      <Input value={report.welfareInspectorFirstName || ""} onChange={(e) => update({ welfareInspectorFirstName: e.target.value })} />
-                    </Field>
-                  </div>
-                  <Field label="מספר תעודת זהות">
-                    <Input value={report.welfareInspectorId || ""} onChange={(e) => update({ welfareInspectorId: e.target.value })} dir="ltr" />
-                  </Field>
+                  {/* Only the qualification is asked here. The name, identity
+                      number, telephone, e-mail, registration number and length
+                      of service are the inspector's own and come from הגדרות:
+                      typed into each report they had produced three identity
+                      numbers for one person across 13 filed inspections, and
+                      two different lengths of service. */}
                   <Field label="הגדרת הכשירות">
                     <div className="flex flex-col gap-2">
                       {([
@@ -2125,20 +2112,6 @@ export default function ReportEditor() {
                         </button>
                       ))}
                     </div>
-                  </Field>
-                  <Field label="מספר תעודת רישום">
-                    <Input value={report.welfareRegistrationNum || ""} onChange={(e) => update({ welfareRegistrationNum: e.target.value })} />
-                  </Field>
-                  <div className="grid grid-cols-2 gap-2">
-                    <Field label="טלפון נייד">
-                      <Input value={report.welfareInspectorPhone || ""} onChange={(e) => update({ welfareInspectorPhone: e.target.value })} dir="ltr" />
-                    </Field>
-                    <Field label="דוא״ל">
-                      <Input value={report.welfareInspectorEmail || ""} onChange={(e) => update({ welfareInspectorEmail: e.target.value })} dir="ltr" />
-                    </Field>
-                  </div>
-                  <Field label="שנות ותק">
-                    <Input value={report.welfareInspectorYearsExperience || ""} onChange={(e) => update({ welfareInspectorYearsExperience: e.target.value })} placeholder='למשל: 6' />
                   </Field>
                 </div>
               </>

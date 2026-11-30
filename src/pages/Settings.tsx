@@ -25,9 +25,7 @@ import { clearCacheFor } from "@/lib/offline-db";
 import { ThemeToggle } from "@/components/ThemeToggle";
 import { useAuth } from "@/contexts/AuthContext";
 import { Switch } from "@/components/ui/switch";
-import { useEngUi } from "@/hooks/use-eng-ui";
 import { buildLabel } from "@/lib/build-version";
-import { setEngUiPreferred } from "@/lib/eng-ui";
 
 const SETTINGS_TAB_KEY = "settings:lastTab";
 
@@ -54,7 +52,6 @@ export default function Settings() {
   const [pwShow,    setPwShow]    = useState(false);
   const [pwSaving,  setPwSaving]  = useState(false);
   const [pwError,   setPwError]   = useState("");
-  const eng = useEngUi();
   // New design: reopen on the tab used last time — most consultants work in
   // one survey type, so this saves a tap and a sideways scroll per visit.
   const [tab, setTab] = useState<string>(() => {
@@ -190,48 +187,39 @@ export default function Settings() {
             <ArrowRight className="h-5 w-5" />
           </button>
           <div className="text-sm font-semibold opacity-90">הגדרות</div>
-          <div className="w-10" />
+          {/* The two management screens sit in the toolbar rather than as a
+              row of cards below it: they leave this screen rather than change
+              anything on it, which is what the back arrow opposite them does
+              too. The row they replaced pushed the settings themselves below
+              the fold on a phone. */}
+          {isAdmin ? (
+            <div className="flex items-center gap-1">
+              <button
+                onClick={() => navigate("/standards")}
+                aria-label="מאגר ממצאים"
+                title="מאגר ממצאים"
+                className="toolbar-action grid h-10 w-10 place-items-center rounded-full transition-colors"
+              >
+                <BookOpen className="h-5 w-5" />
+              </button>
+              <button
+                onClick={() => navigate("/admin/users")}
+                aria-label="ניהול משתמשים"
+                title="ניהול משתמשים"
+                className="toolbar-action grid h-10 w-10 place-items-center rounded-full transition-colors"
+              >
+                <Users className="h-5 w-5" />
+              </button>
+            </div>
+          ) : (
+            <div className="w-10" />
+          )}
         </div>
         <h1 className="mt-3 text-2xl font-extrabold">{headerTitle}</h1>
         <p className="mt-1 text-sm opacity-85">{headerSubtitle}</p>
       </header>
 
       <div className="px-4 pt-4 pb-6" dir="rtl">
-
-        {/* ── New-design trial switch (preview users only) ── */}
-        {/* Everybody's now, not two people's trial. The dashed outline and
-            the word "ניסיוני" went with the list: both said this was not
-            quite the real app yet, which is no longer true. The switch stays,
-            per device, so nobody is stuck with a design that does not work on
-            the phone in their hand. */}
-        <label className="mb-4 flex cursor-pointer select-none items-center justify-between gap-3 rounded-2xl border border-border bg-card px-3 py-2.5">
-          <span className="min-w-0">
-            <span className="block text-sm font-semibold">העיצוב החדש</span>
-            <span className="block text-xs text-muted-foreground">כיבוי מחזיר לעיצוב הקודם, במכשיר הזה בלבד.</span>
-          </span>
-          {/* The switch component is drawn for LTR; in RTL its thumb runs off the track. */}
-          <span dir="ltr" className="shrink-0"><Switch checked={eng} onCheckedChange={setEngUiPreferred} /></span>
-        </label>
-
-        {/* ── Admin quick-links ── */}
-        {isAdmin && (
-          <div className="flex gap-3 mb-5">
-            <button
-              onClick={() => navigate("/standards")}
-              className="flex-1 flex items-center gap-2 rounded-2xl border border-border bg-card p-3 text-sm font-semibold hover:bg-muted transition-colors"
-            >
-              <BookOpen className="h-4 w-4 text-primary shrink-0" />
-              <span>מאגר ממצאים</span>
-            </button>
-            <button
-              onClick={() => navigate("/admin/users")}
-              className="flex-1 flex items-center gap-2 rounded-2xl border border-border bg-card p-3 text-sm font-semibold hover:bg-muted transition-colors"
-            >
-              <Users className="h-4 w-4 text-primary shrink-0" />
-              <span>ניהול משתמשים</span>
-            </button>
-          </div>
-        )}
 
         {/* ── Your own details, asked for once ──────────────────────────
             These belong to the person, not to a report type, and every type
@@ -291,22 +279,13 @@ export default function Settings() {
             />
           </Field>
 
-          <div className="grid grid-cols-2 gap-3">
-            <Field label='מספר ת"ז'>
-              <Input
-                dir="ltr" inputMode="numeric" placeholder="000000000"
-                value={s.idNumber ?? ""}
-                onChange={(e) => setS((prev) => (prev ? { ...prev, idNumber: e.target.value || undefined } : prev))}
-              />
-            </Field>
-            <Field label="שנות ותק">
-              <Input
-                dir="ltr" inputMode="numeric" placeholder="למשל: 10"
-                value={s.yearsExperience ?? ""}
-                onChange={(e) => setS((prev) => (prev ? { ...prev, yearsExperience: e.target.value || undefined } : prev))}
-              />
-            </Field>
-          </div>
+          <Field label='מספר ת"ז'>
+            <Input
+              dir="ltr" inputMode="numeric" placeholder="000000000"
+              value={s.idNumber ?? ""}
+              onChange={(e) => setS((prev) => (prev ? { ...prev, idNumber: e.target.value || undefined } : prev))}
+            />
+          </Field>
 
           <div className="grid grid-cols-2 gap-3">
             <Field label="טלפון">
@@ -374,7 +353,7 @@ export default function Settings() {
           </div>
         </section>
 
-        <Tabs {...(eng ? { value: tab, onValueChange: changeTab } : { defaultValue: "accessibility" })} dir="rtl">
+        <Tabs value={tab} onValueChange={changeTab} dir="rtl">
           <TabsList className="w-full mb-5 h-11 justify-start gap-1 overflow-x-auto no-scrollbar rounded-2xl [scroll-snap-type:x_proximity]">
             {TAB_ORDER.map((t) => (
               <TabsTrigger
@@ -608,6 +587,19 @@ export default function Settings() {
                         השם, הטלפון והדוא״ל נלקחים מפרטי החשבון שלמעלה. כאן רק מה שמיוחד למבדק הרווחה.
                       </p>
                       <div className="mt-3 space-y-4">
+                        {/* One value, kept on the account rather than on
+                            this report type, because it is a fact about the
+                            person. It is drawn here because מבדק הרווחה is
+                            the only form that asks for it — "מצהיר בזאת כי
+                            הנני בעל/ת וותק של" — and a box nobody can place
+                            is a box nobody fills. */}
+                        <Field label="שנות ותק">
+                          <Input
+                            dir="ltr" inputMode="numeric" placeholder="למשל: 10"
+                            value={s.yearsExperience ?? ""}
+                            onChange={(e) => setS((prev) => (prev ? { ...prev, yearsExperience: e.target.value || undefined } : prev))}
+                          />
+                        </Field>
                         <Field label="מספר תעודת רישום">
                           <Input value={fmt.welfareRegistrationNum ?? ""} onChange={(e) => upd({ welfareRegistrationNum: e.target.value || undefined })} dir="ltr" />
                         </Field>

@@ -1,4 +1,5 @@
 import { anySignature } from "./report-signature";
+import { splitName, welfareInspectorPrefill } from "./welfare-prefill";
 import { resolveOwnerId } from "./reports-remote";
 import { ConsultantSettings, SurveyReport, SurveyType } from "./types";
 
@@ -18,8 +19,38 @@ import { ConsultantSettings, SurveyReport, SurveyType } from "./types";
  */
 export const FORM8_TYPES: SurveyType[] = ["accessibility_form_8", "accessibility_form_8_event"];
 
-/** The report's own details, as הגדרות would fill them in today. */
-function identityFrom(settings: ConsultantSettings): Partial<SurveyReport> {
+/**
+ * The consultant's own details each survey type carries, by type.
+ *
+ * Every one of these was a box in the report editor, and the editor was
+ * filled in by hand. Across this deployment that produced four spellings of
+ * two inspectors' names on 142 stability reports, three identity numbers for
+ * one person on 13 welfare reports, and two different lengths of service for
+ * the same career. A person's own details are asked for once, in הגדרות.
+ *
+ * Deliberately absent: supervisorName on a safety report. It reads like one
+ * of these and is not — the two filed reports name יצחק בשירי and רעות, who
+ * are the institution's people, not the consultant's. It stays in the editor.
+ */
+function identityForType(type: SurveyType, settings: ConsultantSettings): Partial<SurveyReport> {
+  const name = settings.consultantName?.trim();
+  switch (type) {
+    case "element_stability":
+      return name ? { elementInspectorName: name } : {};
+    case "risk_survey":
+      return name ? { riskInspectorName: name } : {};
+    case "welfare_inspection":
+      return welfareInspectorPrefill(settings);
+    case "accessibility_form_8":
+    case "accessibility_form_8_event":
+      return form8Identity(settings);
+    default:
+      return {};
+  }
+}
+
+/** The טופס 8 half of it: one person fills both halves of the form. */
+function form8Identity(settings: ConsultantSettings): Partial<SurveyReport> {
   const name = settings.consultantName?.trim();
   const id = settings.idNumber?.trim();
   const stamp = anySignature(settings);
@@ -53,16 +84,15 @@ function identityFrom(settings: ConsultantSettings): Partial<SurveyReport> {
  * detail that הגדרות has not been given is never copied, so an empty box in
  * הגדרות cannot wipe a value the report already carries.
  */
-export function form8IdentitySync(
+export function reportIdentitySync(
   report: SurveyReport,
   settings: ConsultantSettings,
   viewerId: string,
 ): Partial<SurveyReport> | null {
-  if (!FORM8_TYPES.includes(report.surveyType)) return null;
   if (!viewerId) return null;
   if (resolveOwnerId(report, viewerId) !== viewerId) return null;
 
-  const wanted = identityFrom(settings);
+  const wanted = identityForType(report.surveyType, settings);
   const current = report as unknown as Record<string, unknown>;
   const changed: Record<string, unknown> = {};
   for (const [key, value] of Object.entries(wanted)) {

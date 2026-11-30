@@ -18,7 +18,6 @@ import { cn } from "@/lib/utils";
 import { useAuth } from "@/contexts/AuthContext";
 import { canUseStaticCalc, STATIC_CALC_URL } from "@/lib/static-calc-access";
 import { SCHEDULE_APP_URL } from "@/lib/sibling-apps";
-import { useEngUi } from "@/hooks/use-eng-ui";
 import { useResolvedTheme } from "@/hooks/use-theme";
 import { ThemeToggle } from "@/components/ThemeToggle";
 import { greeting } from "@/lib/display-name";
@@ -41,7 +40,6 @@ const Index = () => {
   // just the current user's profile to everyone else.
   // New design (preview users only): compact header, a search box over the
   // list, dense rows, and survey types that open with a single tap.
-  const eng = useEngUi();
   const theme = useResolvedTheme();
   const isDark = theme === "dark";
   const [settings, setSettings] = useState<ConsultantSettings | null>(null);
@@ -292,12 +290,12 @@ const Index = () => {
             {SURVEY_TYPES.map((t) => (
               <button
                 key={t.id}
-                disabled={eng && creating}
+                disabled={creating}
                 onClick={() => {
                   setSelectedType(t.id);
                   // New design: every type but the accessibility survey
                   // (which first asks for its certification) opens at once.
-                  if (eng && t.id !== "accessibility") createNew(t.id);
+                  if (t.id !== "accessibility") createNew(t.id);
                 }}
                 className={cn(
                   "w-full rounded-[22px] border px-4 py-3.5 text-right transition-colors",
@@ -330,7 +328,7 @@ const Index = () => {
                       the old list did not tell. */}
                   {creating && selectedType === t.id ? (
                     <Loader2 className="ms-auto h-5 w-5 shrink-0 animate-spin" style={{ color: "var(--home-muted)" }} />
-                  ) : eng && t.id !== "accessibility" ? (
+                  ) : t.id !== "accessibility" ? (
                     <ChevronLeft className="ms-auto h-5 w-5 shrink-0" style={{ color: "var(--home-muted)" }} />
                   ) : null}
                 </div>
@@ -409,7 +407,7 @@ const Index = () => {
             </div>
           )}
           {/* The same button as the two on the screen behind this one. */}
-          {(!eng || selectedType === "accessibility") && (
+          {selectedType === "accessibility" && (
           <Button
             onClick={() => createNew()}
             disabled={!selectedType || creating || (selectedType === "accessibility" && !scopeMatos && !scopeService)}
