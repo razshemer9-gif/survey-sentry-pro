@@ -2,7 +2,7 @@ import { reportDisplayNameOr } from "@/lib/report-name";
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useNavigate, useParams } from "react-router-dom";
-import { AlertTriangle, ArrowRight, Check, Download, Eye, FileDown, Images, Loader2, PenLine, Plus, RotateCw, Save, Share2, Trash2, X } from "lucide-react";
+import { AlertTriangle, ArrowRight, Check, Download, Eye, FileDown, Images, Loader2, PenLine, Plus, RotateCw, Save, Search, Share2, Trash2, X } from "lucide-react";
 import { v4 as uuid } from "uuid";
 import { toast } from "sonner";
 
@@ -60,6 +60,32 @@ import { SignaturePad } from "@/components/SignaturePad";
 const CAN_SHARE_FILES = isMobileDevice()
   && !!navigator.canShare?.({ files: [new File([new Blob([])], "x.pdf", { type: "application/pdf" })] });
 
+/** Lower-cased, with Hebrew quote marks and hyphens folded, so "מתו״ס",
+ *  "מתו"ס" and "מתוס" — or "ת״י 1918" and "תי 1918" — all find each other. */
+function normalizeForSearch(text: string): string {
+  return text
+    .toLowerCase()
+    .replace(/["'״׳`׳״]/g, "")
+    .replace(/[-–—_]/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+function searchTerms(query: string): string[] {
+  return normalizeForSearch(query).split(" ").filter(Boolean);
+}
+
+/** Every word of the query has to appear somewhere in the finding. */
+function findingMatches(item: ChecklistItem, terms: string[]): boolean {
+  if (terms.length === 0) return true;
+  const haystack = normalizeForSearch(
+    [item.title, item.notes, item.fieldNotes, item.suggestedCorrection, item.clause, item.standardPart, item.referenceLabel]
+      .filter(Boolean)
+      .join(" "),
+  );
+  return terms.every((t) => haystack.includes(t));
+}
+
 export default function ReportEditor() {
   const { id } = useParams();
   const navigate = useNavigate();
@@ -77,6 +103,9 @@ export default function ReportEditor() {
   const [croppedCoverPhoto, setCroppedCoverPhoto] = useState<string | null>(null);
   const [customApprovalInput, setCustomApprovalInput] = useState("");
   const [addingPhotos, setAddingPhotos] = useState(false);
+  // Search over the findings of an accessibility survey, which runs to dozens
+  // of them. It only hides cards on screen; the report itself is untouched.
+  const [findingQuery, setFindingQuery] = useState("");
   // The PDF the consultant last produced, kept so it can be sent without
   // rendering it again. Cleared on any edit — once the report changes, the
   // file on hand is not the report any more.
@@ -519,6 +548,12 @@ export default function ReportEditor() {
     .filter((i) => i.includeInCost)
     .reduce((s, i) => s + (Number(i.estimatedCost) || 0) * (i.quantity ?? 1), 0);
 
+  const isAccessibilityReport = !report.surveyType || report.surveyType === "accessibility";
+  const findingTerms = searchTerms(findingQuery);
+  const matchingCount = findingTerms.length
+    ? report.items.filter((it) => findingMatches(it, findingTerms)).length
+    : report.items.length;
+
   return (
     <>
     <AppShell>
@@ -853,8 +888,9 @@ export default function ReportEditor() {
                       </div>
                     </Field>
                     {(!report.surveyType || report.surveyType === "accessibility") && (() => {
-                      // The two certifications the report covers. Chosen when
-                      // the report is created; changeable here, since which
+                      // The two certifications the report covers. Chosen only
+                      // here (the new-report dialog no longer asks); both by
+                      // default, and changeable at any time, since which
                       // consultant goes out can change after the fact.
                       const checks = scopeChecks(accessibilityScopeOf(report));
                       const setScope = (matos: boolean, service: boolean) => {
@@ -955,7 +991,41 @@ export default function ReportEditor() {
             </label>
           )}
 
+          {isAccessibilityReport && (
+            <div className="space-y-1.5">
+              <div className="relative">
+                <Search className="pointer-events-none absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+                <Input
+                  type="search"
+                  value={findingQuery}
+                  onChange={(e) => setFindingQuery(e.target.value)}
+                  placeholder="חיפוש ממצא (כותרת, ממצא, פתרון, סעיף...)"
+                  className="h-11 rounded-xl pr-9 pl-9 [&::-webkit-search-cancel-button]:hidden"
+                  aria-label="חיפוש ממצאים"
+                />
+                {findingQuery && (
+                  <button
+                    type="button"
+                    onClick={() => setFindingQuery("")}
+                    className="absolute left-2 top-1/2 grid h-7 w-7 -translate-y-1/2 place-items-center rounded-full text-muted-foreground hover:text-foreground"
+                    aria-label="נקה חיפוש"
+                  >
+                    <X className="h-4 w-4" />
+                  </button>
+                )}
+              </div>
+              {findingTerms.length > 0 && (
+                <p className="text-xs text-muted-foreground">
+                  {matchingCount === 0 ? "לא נמצאו ממצאים מתאימים" : `מוצגים ${matchingCount} מתוך ${report.items.length} ממצאים`}
+                </p>
+              )}
+            </div>
+          )}
+
           {report.items.map((item, idx) => {
+            // Numbering stays the report's own, so a finding found by search
+            // carries the same number it has in the full list and the PDF.
+            if (isAccessibilityReport && !findingMatches(item, findingTerms)) return null;
             const refPhotos = item.referencePhotos && item.referencePhotos.length > 0
               ? item.referencePhotos
               : (item.referencePhoto ? [item.referencePhoto] : []);
@@ -1298,7 +1368,7 @@ export default function ReportEditor() {
           {/* Risk surveys had no way to add a hazard at all: every one of
               them had to arrive as a photograph, so a hazard noticed without
               a camera to hand could not be written down. */}
-          <Button onClick={addItem} variant="outline" className="w-full gap-2 rounded-2xl border-2 border-[#1e3a8a] text-[#1e3a8a] font-bold hover:bg-[#1e3a8a]/10">
+          <Button onClick={() => { setFindingQuery(""); addItem(); }} variant="outline" className="w-full gap-2 rounded-2xl border-2 border-[#1e3a8a] text-[#1e3a8a] font-bold hover:bg-[#1e3a8a]/10">
             <Plus className="h-4 w-4" /> {report.surveyType === "element_stability"
               ? "אלמנט חדש"
               : report.surveyType === "risk_survey" ? "מפגע חדש" : "ממצא חדש"}
