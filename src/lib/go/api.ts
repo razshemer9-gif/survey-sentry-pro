@@ -37,7 +37,7 @@ async function toError(err: unknown): Promise<GoApiError> {
     return new GoApiError(code, body.error ?? `שגיאה ${res.status}`, retryAfter);
   }
   if (err instanceof FunctionsFetchError || (typeof navigator !== "undefined" && !navigator.onLine)) {
-    return new GoApiError("offline", "אין חיבור לאינטרנט. ההקלטה שמורה בטלפון ותישלח כשהחיבור יחזור.");
+    return new GoApiError("offline", "אין חיבור — נשמר בטלפון ויישלח כשיחזור.");
   }
   if (err instanceof Error && err.name === "AbortError") return new GoApiError("timeout", "הבקשה ארכה יותר מדי.");
   return new GoApiError("unknown", err instanceof Error ? err.message : String(err));
@@ -45,7 +45,7 @@ async function toError(err: unknown): Promise<GoApiError> {
 
 async function call<T>(body: FormData | Record<string, unknown>, timeout: number, signal?: AbortSignal): Promise<T> {
   if (typeof navigator !== "undefined" && !navigator.onLine) {
-    throw new GoApiError("offline", "אין חיבור לאינטרנט. ההקלטה שמורה בטלפון ותישלח כשהחיבור יחזור.");
+    throw new GoApiError("offline", "אין חיבור — נשמר בטלפון ויישלח כשיחזור.");
   }
   try {
     const { data, error } = await supabase.functions.invoke(FUNCTION, { body, timeout, signal });

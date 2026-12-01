@@ -577,10 +577,9 @@ export default function ReportEditor() {
             {saveStatus === "saved" && pendingSync && <Check className="h-3.5 w-3.5 text-amber-300" aria-label="נשמר במכשיר — ממתין לסנכרון" />}
             {saveStatus === "error" && <AlertTriangle className="h-3.5 w-3.5 text-red-300" aria-label="שגיאת שמירה" />}
           </div>
-          {/* GO: fill the report in by speaking freely — AI turns it into
-              findings to approve, with the guided questions as a fallback.
-              Every type but the accessibility survey; it renders nothing
-              for that one. */}
+          {/* GO: tap and talk — the report fills in while you speak, with
+              the guided questions as a fallback. Every type but the
+              accessibility survey; it renders nothing for that one. */}
           <GoAssistant report={report} editReport={(fn) => editReport((r) => (r ? fn(r) : r))} />
           <button
             onClick={handleSave}
@@ -1025,7 +1024,7 @@ export default function ReportEditor() {
             // ── Risk survey: dedicated photo+caption card ──
             if (report.surveyType === "risk_survey") {
               return (
-                <div key={item.id} className="rounded-2xl border border-border border-r-4 border-r-[#c2410c] bg-card shadow-soft animate-fade-in overflow-hidden">
+                <div key={item.id} data-item-id={item.id} className="rounded-2xl border border-border border-r-4 border-r-[#c2410c] bg-card shadow-soft animate-fade-in overflow-hidden">
                   <div className="px-4 pt-3 pb-2 bg-muted/30 border-b border-border/60 flex items-center justify-between gap-2">
                     <span className="text-xs font-semibold text-muted-foreground">מפגע {idx + 1}</span>
                     <div className="flex items-center gap-1.5">
@@ -1084,7 +1083,7 @@ export default function ReportEditor() {
             if (report.surveyType === "element_stability") {
               const elementPhotos = itemPhotos(item);
               return (
-                <div key={item.id} className="rounded-2xl border border-border border-r-4 border-r-[#0f766e] bg-card shadow-soft animate-fade-in overflow-hidden">
+                <div key={item.id} data-item-id={item.id} className="rounded-2xl border border-border border-r-4 border-r-[#0f766e] bg-card shadow-soft animate-fade-in overflow-hidden">
                   <div className="px-4 pt-3 pb-2 bg-muted/30 border-b border-border/60 flex items-center justify-between gap-2">
                     <span className="text-xs font-semibold text-muted-foreground">מס׳ סד׳ {idx + 1}</span>
                     <div className="flex items-center gap-1.5">
@@ -1156,7 +1155,7 @@ export default function ReportEditor() {
             }
             const fieldPhotos = itemPhotos(item);
             return (
-              <div key={item.id} className="rounded-2xl border border-border border-r-4 border-r-destructive bg-card shadow-soft animate-fade-in overflow-hidden">
+              <div key={item.id} data-item-id={item.id} className="rounded-2xl border border-border border-r-4 border-r-destructive bg-card shadow-soft animate-fade-in overflow-hidden">
 
                 {/* ── Template data: the finding as the template words it ── */}
                 <div className="px-4 pt-3 pb-3 bg-muted/30 border-b border-border/60">

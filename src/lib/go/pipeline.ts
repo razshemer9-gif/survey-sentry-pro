@@ -22,6 +22,8 @@ export interface PipelineDeps {
   extract(context: GoContext, transcript: string, opts: { requestId: string }): Promise<GoResult>;
   /** The report as it is now — read at the moment the proposals are made. */
   getReport(): SurveyReport | null;
+  /** What was said just before this piece, in a live session. */
+  previousFor?(d: GoDraft): string | undefined;
   now(): number;
   sleep(ms: number): Promise<void>;
 }
@@ -116,7 +118,9 @@ export async function processDraft(id: string, deps: PipelineDeps): Promise<GoDr
         }
         d = (await deps.updateDraft(id, (x) => ({ ...x, status: "understanding", error: undefined })))!;
         const answersCount = d.answers?.length ?? 0;
-        const result = await deps.extract(buildContext(report), transcript, { requestId: `${id}:x${answersCount}` });
+        const previous = deps.previousFor?.(d);
+        const context: GoContext = { ...buildContext(report), ...(previous ? { previous } : {}) };
+        const result = await deps.extract(context, transcript, { requestId: `${id}:x${answersCount}` });
         const proposals = toProposals(result, deps.getReport() ?? report);
         return await deps.updateDraft(id, (x) => ({
           ...x, status: "review", result, proposals, error: undefined, attempts: x.attempts + 1,

@@ -51,6 +51,12 @@ export interface GoContext {
   /** The findings already in the report: number, title and a few words. */
   existing: { n: number; title: string; summary: string }[];
   reportFields: GoReportField[];
+  /**
+   * Live GO sends speech in pieces, each at a pause. What was said just
+   * before this piece — already written to the report — so that "and the
+   * fix is…" lands on the finding it continues. Questions asked about it too.
+   */
+  previous?: string;
 }
 
 // ── What comes back ─────────────────────────────────────────────────────────
@@ -89,6 +95,7 @@ export interface GoResult {
 
 export const LIMITS = {
   transcriptChars: 6000,
+  previousChars: 700,
   existingFindings: 40,
   existingChars: 90,
   reportFields: 60,
@@ -150,7 +157,14 @@ export function sanitizeContext(raw: unknown): GoContext | null {
     })
     : [];
 
-  return { surveyType, reportLabel: str(c.reportLabel, 80), today, findings, existing, reportFields };
+  // The end of it is what this piece continues.
+  const prevRaw = typeof c.previous === "string" ? c.previous.trim() : "";
+  const previous = prevRaw.length > LIMITS.previousChars ? prevRaw.slice(-LIMITS.previousChars) : prevRaw;
+
+  return {
+    surveyType, reportLabel: str(c.reportLabel, 80), today, findings, existing, reportFields,
+    ...(previous ? { previous } : {}),
+  };
 }
 
 // ── The instructions ────────────────────────────────────────────────────────
@@ -168,7 +182,8 @@ Hard rules:
 8. Use only the finding fields listed under FINDING_FIELDS; every other finding field is null (documentation false). If FINDING_FIELDS is empty, return no findings.
 9. Report fields: fill one only when its value is plainly stated. Use the keys exactly as listed. choice → exactly one of its listed options; date → YYYY-MM-DD (resolve "היום", "מחר" from TODAY); datetime → YYYY-MM-DDTHH:mm; yesno → "כן" or "לא"; number → digits only. A field marked filled is changed only when the speaker clearly gives a new value.
 10. questions: up to 2 short Hebrew questions, only when a material detail is missing or ambiguous and the entry would be unusable without it (e.g. which existing finding is meant, or where a hazard is when no place at all was given). Never ask about optional details.
-11. Ignore greetings, chatter and speech unrelated to the report. Anything report-related you could not place goes to unplaced, in one short Hebrew sentence; otherwise null. If nothing usable was said, return empty lists.`;
+11. Ignore greetings, chatter and speech unrelated to the report. Anything report-related you could not place goes to unplaced, in one short Hebrew sentence; otherwise null. If nothing usable was said, return empty lists.
+12. EARLIER, when given, is what the speaker said just before TRANSCRIPT in the same recording; it has already been written into the report (its findings are in EXISTING). Never add it again. When TRANSCRIPT continues a finding from EARLIER (its fix, its risk, its location, a correction), it is an update to that finding. When it answers a question asked in EARLIER, apply the answer.`;
 
 export function buildUserMessage(ctx: GoContext, transcript: string): string {
   const lines: string[] = [];
@@ -189,6 +204,10 @@ export function buildUserMessage(ctx: GoContext, transcript: string): string {
   lines.push("REPORT_FIELDS (key | label | kind | options | filled):");
   for (const f of ctx.reportFields) {
     lines.push(`${f.key} | ${f.label} | ${f.kind} | ${f.options?.join(" / ") ?? "-"} | ${f.filled ? "filled" : "empty"}`);
+  }
+  if (ctx.previous) {
+    lines.push("EARLIER (already in the report):");
+    lines.push(ctx.previous);
   }
   lines.push("TRANSCRIPT:");
   lines.push(clip(transcript.trim(), LIMITS.transcriptChars));
