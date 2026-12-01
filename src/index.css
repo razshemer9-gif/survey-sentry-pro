@@ -66,6 +66,29 @@
 
     --transition-base: all 0.22s cubic-bezier(0.4, 0, 0.2, 1);
 
+    /* ── Type and spacing: the four levels every screen is built from ──
+       Sizes, weights and gaps only; colour comes from the theme, so these
+       hold in both. See components/ds for the components that use them.
+
+       1  page     the screen's own name, in the bar at the top
+       2  section  the name of a group of fields, inside its container
+       3  field    the name of one field or one set of choices
+       4  hint     guidance and secondary text under or beside a field */
+    --type-page-size: 1.25rem;
+    --type-page-weight: 800;
+    --type-section-size: 1rem;
+    --type-section-weight: 700;
+    --type-field-size: 0.8125rem;
+    --type-field-weight: 600;
+    --type-hint-size: 0.75rem;
+    --type-hint-weight: 400;
+
+    --space-label: 0.3125rem;   /* a field's name to its box: they belong together */
+    --space-field: 1rem;        /* one field to the next, inside a section */
+    --space-section: 0.875rem;  /* one section to the next */
+    --space-inset: 1rem;        /* a section's padding */
+    --control-height: 2.5rem;   /* every box, button and choice in a form */
+
     /* ── Home, My Reports, Company Reports ──────────────────────────────
        Named for what they are rather than for a colour, so the same class
        serves both themes. The dark values are sampled from the approved
@@ -171,6 +194,132 @@
 
   .hero-gradient {
     background: var(--gradient-hero);
+  }
+
+  /* ── Design system: the four type levels ────────────────────────────── */
+  .ds-page-title {
+    font-size: var(--type-page-size);
+    font-weight: var(--type-page-weight);
+    line-height: 1.2;
+    letter-spacing: -0.005em;
+  }
+  .ds-section-title {
+    font-size: var(--type-section-size);
+    font-weight: var(--type-section-weight);
+    line-height: 1.3;
+    color: hsl(var(--foreground));
+  }
+  .ds-field-label {
+    display: block;
+    font-size: var(--type-field-size);
+    font-weight: var(--type-field-weight);
+    line-height: 1.25;
+    /* Above the hint, below the value typed into the box. */
+    color: hsl(var(--foreground) / 0.82);
+  }
+  .ds-hint {
+    font-size: var(--type-hint-size);
+    font-weight: var(--type-hint-weight);
+    line-height: 1.45;
+    color: hsl(var(--muted-foreground));
+  }
+
+  /* ── A field: its name and its box, close; the next field, further ─── */
+  .ds-field > * + * { margin-top: var(--space-label); }
+  .ds-fields > * + * { margin-top: var(--space-field); }
+  .ds-stack > * + * { margin-top: var(--space-section); }
+
+  /* ── A section: a container whose name is its first row ────────────── */
+  .ds-section {
+    overflow: hidden;
+    border: 1px solid hsl(var(--border));
+    border-radius: var(--r-lg);
+    background: hsl(var(--card));
+  }
+  .ds-section-head {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    min-height: 2.75rem;
+    padding: 0.625rem var(--space-inset);
+    border-bottom: 1px solid hsl(var(--border) / 0.7);
+  }
+  .ds-section-body { padding: var(--space-inset); }
+
+  /* ── Choices: one look for every "pick one" in a form ───────────────── */
+  .ds-choice {
+    display: flex;
+    align-items: center;
+    gap: 0.625rem;
+    min-height: var(--control-height);
+    padding: 0.5rem 0.75rem;
+    border: 1px solid hsl(var(--input));
+    border-radius: var(--r-md);
+    background: hsl(var(--card));
+    color: hsl(var(--foreground) / 0.78);
+    font-size: 0.875rem;
+    font-weight: 600;
+    line-height: 1.35;
+    text-align: right;
+    transition: border-color 0.15s, background-color 0.15s, color 0.15s;
+  }
+  .ds-choice:hover { border-color: hsl(var(--muted-foreground) / 0.6); }
+  .ds-choice[aria-checked="true"] {
+    --tone: var(--primary);
+    border-color: hsl(var(--tone));
+    background: hsl(var(--tone) / 0.1);
+    color: hsl(var(--tone));
+  }
+  .ds-choice[data-tone="positive"][aria-checked="true"] { --tone: var(--success); }
+  .ds-choice[data-tone="negative"][aria-checked="true"] { --tone: var(--destructive); }
+  /* The dot that says "one of these" on a list of long options. */
+  .ds-choice-dot {
+    display: grid;
+    place-items: center;
+    flex-shrink: 0;
+    width: 1.125rem;
+    height: 1.125rem;
+    border: 1.5px solid hsl(var(--muted-foreground) / 0.7);
+    border-radius: 9999px;
+  }
+  .ds-choice[aria-checked="true"] .ds-choice-dot { border-color: hsl(var(--tone)); }
+  .ds-choice[aria-checked="true"] .ds-choice-dot::after {
+    content: "";
+    width: 0.5rem;
+    height: 0.5rem;
+    border-radius: 9999px;
+    background: hsl(var(--tone));
+  }
+
+  /* ── A checkbox with its sentence ───────────────────────────────────── */
+  .ds-check {
+    display: flex;
+    align-items: flex-start;
+    gap: 0.625rem;
+    cursor: pointer;
+    user-select: none;
+    font-size: 0.875rem;
+    line-height: 1.45;
+    color: hsl(var(--foreground));
+  }
+  .ds-check > input {
+    flex-shrink: 0;
+    width: 1.125rem;
+    height: 1.125rem;
+    margin-top: 0.0625rem;
+    accent-color: hsl(var(--primary));
+    cursor: pointer;
+  }
+  .ds-check[data-variant="tile"] {
+    min-height: var(--control-height);
+    padding: 0.5625rem 0.75rem;
+    border: 1px solid hsl(var(--input));
+    border-radius: var(--r-md);
+    background: hsl(var(--card));
+  }
+  .ds-check[data-variant="tile"]:has(> input:checked) {
+    border-color: hsl(var(--primary) / 0.6);
+    background: hsl(var(--primary) / 0.06);
   }
 }
 
@@ -646,23 +795,23 @@ html.eng-ui:not(.dark) {
 }
 /* The secondary screens' headers (templates, settings, standards, users):
    shorter, square, small type. */
-.eng-ui header.brand-gradient:not(.editor-toolbar) {
+.eng-ui header.brand-gradient:not(.editor-toolbar, .page-header) {
   padding-top: max(0.625rem, env(safe-area-inset-top, 0px));
   padding-bottom: 0.75rem;
   border-radius: 0;
 }
-.eng-ui header.brand-gradient:not(.editor-toolbar) h1 {
+.eng-ui header.brand-gradient:not(.editor-toolbar, .page-header) h1 {
   margin-top: 0.375rem;
   font-size: 1.0625rem;
   font-weight: 700;
   line-height: 1.3;
 }
-.eng-ui header.brand-gradient:not(.editor-toolbar) p {
+.eng-ui header.brand-gradient:not(.editor-toolbar, .page-header) p {
   margin-top: 0.125rem;
   font-size: 0.75rem;
   opacity: 0.65;
 }
-.eng-ui header.brand-gradient:not(.editor-toolbar) > div:first-child > div {
+.eng-ui header.brand-gradient:not(.editor-toolbar, .page-header) > div:first-child > div {
   font-size: 0.6875rem;
   letter-spacing: 0.06em;
   opacity: 0.6;
@@ -720,18 +869,6 @@ html.eng-ui:not(.dark) {
 /* Light only: in dark mode the page keeps the gradient every screen uses. */
 .eng-ui:not(.dark) body { background: hsl(var(--background)); }
 
-/* Section headings inside the report editor read as drawing-sheet labels. */
-.eng-ui h3.text-xs.text-primary {
-  padding-bottom: 0.25rem;
-  border-bottom: 1px solid hsl(var(--border));
-  letter-spacing: 0.02em;
-}
-
-/* Field labels: small and quiet, like a spec sheet. */
-.eng-ui .field-label {
-  font-size: 0.71875rem;
-  letter-spacing: 0.02em;
-}
 
 /* ── Inputs: white, hairline frame, 1px blue focus line (no halo) ────── */
 /* Matched by attribute, not as .bg-background: Tailwind would fold a rule

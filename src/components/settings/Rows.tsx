@@ -13,21 +13,10 @@ import { cn } from "@/lib/utils";
  *
  * Nothing here is decorative. A row shows grey text only when the grey text
  * says something the row otherwise would not.
+ *
+ * The rows sit in a design-system Section (components/ds) with `flush`, which
+ * draws the container, its title and the hairlines between rows.
  */
-
-/** A heading above a group. Omit it where the group needs no name. */
-export function GroupHeader({ children }: { children: React.ReactNode }) {
-  return <h2 className="px-1.5 pb-1.5 pt-5 text-xs font-medium text-muted-foreground">{children}</h2>;
-}
-
-/** The rounded block a run of rows sits in. */
-export function Group({ children, className }: { children: React.ReactNode; className?: string }) {
-  return (
-    <div className={cn("overflow-hidden rounded-xl bg-card divide-y divide-border/60", className)}>
-      {children}
-    </div>
-  );
-}
 
 /**
  * One row.
@@ -77,13 +66,8 @@ export function RowInput({ value, onChange, placeholder, dir = "rtl", inputMode 
       className={cn(
         "min-w-0 flex-1 bg-transparent text-[15px] text-muted-foreground outline-none",
         "placeholder:text-muted-foreground/40 focus:text-foreground",
-        dir === "ltr" ? "text-left" : "text-left",
+        "text-left",
       )}
     />
   );
-}
-
-/** Grey text that only appears when it carries information. */
-export function RowNote({ children }: { children: React.ReactNode }) {
-  return <span className="truncate text-[15px] text-muted-foreground">{children}</span>;
 }

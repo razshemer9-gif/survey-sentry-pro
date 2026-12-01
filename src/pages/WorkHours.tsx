@@ -7,7 +7,7 @@ import { AppShell } from "@/components/AppShell";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
-import { Field } from "@/components/Field";
+import { DateInput, Field } from "@/components/ds";
 import { useAuth } from "@/contexts/AuthContext";
 import { listReportAuthors, loadUserSettings } from "@/lib/storage";
 import {
@@ -227,11 +227,7 @@ export default function WorkHours() {
         {draft && (
           <section className="mt-4 space-y-4 rounded-[22px] border border-[var(--home-surface-border)] bg-[var(--home-surface)] p-4">
             <Field label="תאריך">
-              <Input
-                type="date"
-                value={draft.date}
-                onChange={(e) => patchDraft({ date: e.target.value })}
-              />
+              <DateInput value={draft.date} onChange={(v) => patchDraft({ date: v })} />
             </Field>
 
             <div>
