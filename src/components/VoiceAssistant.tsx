@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { MutableRefObject, useEffect, useRef, useState } from "react";
 import { AudioLines, Check, Hand, Images, Loader2, Mic, SkipForward, Undo2, X } from "lucide-react";
 import { v4 as uuid } from "uuid";
 import { toast } from "sonner";
@@ -45,6 +45,12 @@ interface Props {
   report: SurveyReport;
   /** The editor's own change function, so every answer is saved like a typed one. */
   editReport: (fn: (r: SurveyReport) => SurveyReport) => void;
+  /**
+   * When set, the toolbar button is not drawn and the conversation is started
+   * from elsewhere (GO's "מילוי מודרך") by calling this — inside the tap, as
+   * iOS requires.
+   */
+  startRef?: MutableRefObject<(() => void) | null>;
 }
 
 const LISTEN_AFTER_SPEECH_MS = 600;
@@ -57,7 +63,7 @@ const EMPTY: Screen = { phase: "speaking", label: "GO", prompt: GREETING, heard:
  * typing. The button sits in the editor's toolbar; the conversation takes
  * the whole screen while it runs.
  */
-export function VoiceAssistant({ report, editReport }: Props) {
+export function VoiceAssistant({ report, editReport, startRef }: Props) {
   const [open, setOpen] = useState(false);
   const [screen, setScreen] = useState<Screen>(EMPTY);
 
@@ -274,12 +280,14 @@ export function VoiceAssistant({ report, editReport }: Props) {
       });
   }
 
+  if (startRef) startRef.current = start;
+
   const phase = screen.phase;
   const listening = phase === "listening";
 
   return (
     <>
-      <button
+      {!startRef && <button
         type="button"
         onClick={start}
         className="toolbar-action toolbar-go flex h-10 shrink-0 items-center gap-1.5 rounded-full px-3 font-extrabold tracking-wide transition-colors active:scale-95"
@@ -287,7 +295,7 @@ export function VoiceAssistant({ report, editReport }: Props) {
       >
         <AudioLines className="h-5 w-5" />
         <span className="text-[15px] leading-none" dir="ltr">GO</span>
-      </button>
+      </button>}
 
       {open && (
         <div
