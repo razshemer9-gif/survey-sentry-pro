@@ -37,7 +37,10 @@ export type SegmentDecision = "cut" | "drop" | null;
  * The quiet of the place (a car, a street, an empty hall) is learnt as it
  * goes, so "speech" means louder than here, not louder than a fixed number.
  */
+export type SegmentConfig = typeof SEGMENT;
+
 export class Segmenter {
+  private cfg: SegmentConfig;
   private floor = 0.03;
   /** The first moments set the place's own quiet: a car, a street, a hall. */
   private calibrateUntil: number;
@@ -48,7 +51,8 @@ export class Segmenter {
   private lastAt: number;
   speaking = false;
 
-  constructor(now: number) {
+  constructor(now: number, cfg: Partial<SegmentConfig> = {}) {
+    this.cfg = { ...SEGMENT, ...cfg };
     this.segStart = now;
     this.lastAt = now;
     this.calibrateUntil = now + 600;
@@ -68,7 +72,7 @@ export class Segmenter {
   }
 
   hasSpeech(): boolean {
-    return this.voicedMs >= SEGMENT.minVoicedMs;
+    return this.voicedMs >= this.cfg.minVoicedMs;
   }
 
   feed(level: number, now: number): SegmentDecision {
@@ -95,12 +99,13 @@ export class Segmenter {
 
     const length = now - this.segStart;
     const quietFor = this.lastVoiceAt ? now - this.lastVoiceAt : length;
+    const c = this.cfg;
     if (!this.hasSpeech()) {
-      return length >= SEGMENT.idleDropMs ? "drop" : null;
+      return length >= c.idleDropMs ? "drop" : null;
     }
-    if (length >= SEGMENT.hardMaxMs) return "cut";
-    if (length >= SEGMENT.minSegmentMs && quietFor >= SEGMENT.pauseMs) return "cut";
-    if (length >= SEGMENT.softMaxMs && quietFor >= SEGMENT.softPauseMs) return "cut";
+    if (length >= c.hardMaxMs) return "cut";
+    if (length >= c.minSegmentMs && quietFor >= c.pauseMs) return "cut";
+    if (length >= c.softMaxMs && quietFor >= c.softPauseMs) return "cut";
     return null;
   }
 }
@@ -108,6 +113,8 @@ export class Segmenter {
 // ── The microphone ──────────────────────────────────────────────────────────
 
 export interface LiveOptions {
+  /** One made inside a tap, for iOS; without it one is made here. */
+  audioCtx?: AudioContext;
   /** A new piece is starting: returns the id it is stored under. */
   beginSegment(mime: string): Promise<string>;
   onChunk(id: string, seq: number, data: ArrayBuffer): Promise<void> | void;
@@ -131,12 +138,15 @@ export async function startLive(opts: LiveOptions): Promise<LiveHandle> {
   if (!canRecord()) throw new MicError("unsupported", "הדפדפן הזה לא תומך בהקלטה. באייפון עדכן את iOS ונסה שוב.");
 
   // Created before the first await, so it starts inside the tap (iOS).
-  let audioCtx: AudioContext | undefined;
-  try {
-    const Ctx = window.AudioContext ?? (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
-    audioCtx = Ctx ? new Ctx() : undefined;
-  } catch {
-    audioCtx = undefined;
+  const ownCtx = !opts.audioCtx;
+  let audioCtx: AudioContext | undefined = opts.audioCtx;
+  if (!audioCtx) {
+    try {
+      const Ctx = window.AudioContext ?? (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+      audioCtx = Ctx ? new Ctx() : undefined;
+    } catch {
+      audioCtx = undefined;
+    }
   }
 
   let stream: MediaStream;
@@ -145,7 +155,7 @@ export async function startLive(opts: LiveOptions): Promise<LiveHandle> {
       audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1 },
     });
   } catch (err) {
-    audioCtx?.close().catch(() => {});
+    if (ownCtx) audioCtx?.close().catch(() => {});
     const name = err instanceof DOMException ? err.name : "";
     if (name === "NotAllowedError" || name === "SecurityError") {
       throw new MicError("denied", "אין הרשאה למיקרופון. באייפון: הגדרות > ספארי > מיקרופון > לאפשר, ואז לנסות שוב.");
@@ -239,7 +249,7 @@ export async function startLive(opts: LiveOptions): Promise<LiveHandle> {
 
   const release = () => {
     clearInterval(tick);
-    audioCtx?.close().catch(() => {});
+    audioCtx?.close().catch(() => {});  // a context handed in is not needed after this either
     stream.getTracks().forEach((t) => t.stop());
   };
 
@@ -264,4 +274,131 @@ export async function startLive(opts: LiveOptions): Promise<LiveHandle> {
       release();
     },
   };
+}
+
+// ── One answer ──────────────────────────────────────────────────────────────
+
+/**
+ * An answer to one question: wait for speech, take it until the speaker
+ * pauses, and let go of the microphone. Guided GO opens the microphone only
+ * while it listens — on an iPhone, sound played while the microphone is open
+ * comes out of the earpiece, too quietly to hear her questions.
+ */
+export const ANSWER: Partial<SegmentConfig> = {
+  pauseMs: 1700,
+  minSegmentMs: 1200,
+  minVoicedMs: 400,
+  /** Nothing said for this long: no answer. */
+  idleDropMs: 9000,
+};
+
+export interface AnswerOptions {
+  /** Created inside the GO tap, so it runs on iOS. Optional: without it, a fixed-length listen. */
+  audioCtx?: AudioContext;
+  beginSegment(mime: string): Promise<string>;
+  onChunk(id: string, seq: number, data: ArrayBuffer): Promise<void> | void;
+  onLevel?(level: number, speaking: boolean): void;
+  /** Ends the listen now; what was said so far is kept. */
+  signal?: AbortSignal;
+  /** Longer patience, after "רגע". */
+  idleMs?: number;
+}
+
+export interface Answer {
+  id: string;
+  durationSec: number;
+  /** False when nothing was said. */
+  speech: boolean;
+  /** Ended from outside (skip, stop). */
+  aborted: boolean;
+}
+
+export async function listenOnce(opts: AnswerOptions): Promise<Answer> {
+  if (!canRecord()) throw new MicError("unsupported", "הדפדפן הזה לא תומך בהקלטה. באייפון עדכן את iOS ונסה שוב.");
+  let stream: MediaStream;
+  try {
+    stream = await navigator.mediaDevices.getUserMedia({
+      audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1 },
+    });
+  } catch (err) {
+    const name = err instanceof DOMException ? err.name : "";
+    if (name === "NotAllowedError" || name === "SecurityError") {
+      throw new MicError("denied", "אין הרשאה למיקרופון. באייפון: הגדרות > ספארי > מיקרופון > לאפשר, ואז לנסות שוב.");
+    }
+    throw new MicError("unavailable", "המיקרופון לא זמין כרגע (אולי בשימוש באפליקציה אחרת).");
+  }
+
+  const mime = pickMime();
+  let source: MediaStreamAudioSourceNode | undefined;
+  let analyser: AnalyserNode | undefined;
+  try {
+    if (opts.audioCtx) {
+      void opts.audioCtx.resume().catch(() => {});
+      analyser = opts.audioCtx.createAnalyser();
+      analyser.fftSize = 512;
+      source = opts.audioCtx.createMediaStreamSource(stream);
+      source.connect(analyser);
+    }
+  } catch {
+    analyser = undefined;
+  }
+
+  const id = await opts.beginSegment(mime);
+  const recorder = new MediaRecorder(stream, { ...(mime ? { mimeType: mime } : {}), audioBitsPerSecond: 48_000 });
+  let seq = 0;
+  let writes: Promise<unknown> = Promise.resolve();
+  const stopped = new Promise<void>((resolve) => { recorder.onstop = () => resolve(); });
+  recorder.ondataavailable = (e) => {
+    if (!e.data || e.data.size === 0) return;
+    const n = seq++;
+    writes = writes
+      .then(async () => opts.onChunk(id, n, await e.data.arrayBuffer()))
+      .catch((err) => console.error("[go] could not keep a piece of the answer", err));
+  };
+  const startedAt = Date.now();
+  recorder.start(1000);
+
+  const segmenter = new Segmenter(startedAt, { ...ANSWER, ...(opts.idleMs ? { idleDropMs: opts.idleMs } : {}) });
+  const buf = analyser ? new Uint8Array(analyser.fftSize) : null;
+
+  const outcome = await new Promise<{ speech: boolean; aborted: boolean }>((resolve) => {
+    let done = false;
+    const finish = (r: { speech: boolean; aborted: boolean }) => {
+      if (done) return;
+      done = true;
+      clearInterval(tick);
+      opts.signal?.removeEventListener("abort", onAbort);
+      resolve(r);
+    };
+    const onAbort = () => finish({ speech: analyser ? segmenter.hasSpeech() : true, aborted: true });
+    opts.signal?.addEventListener("abort", onAbort);
+    const tick = setInterval(() => {
+      const now = Date.now();
+      if (!analyser || !buf) {
+        if (now - startedAt >= 12_000) finish({ speech: true, aborted: false });
+        return;
+      }
+      analyser.getByteTimeDomainData(buf);
+      let sum = 0;
+      for (const v of buf) sum += (v - 128) * (v - 128);
+      const level = Math.min(1, Math.sqrt(sum / buf.length) / 40);
+      const decision = segmenter.feed(level, now);
+      opts.onLevel?.(level, segmenter.speaking);
+      if (decision === "cut") finish({ speech: true, aborted: false });
+      else if (decision === "drop") finish({ speech: false, aborted: false });
+    }, 100);
+    stream.getAudioTracks().forEach((t) => { t.onended = () => finish({ speech: segmenter.hasSpeech(), aborted: true }); });
+    if (opts.signal?.aborted) onAbort();
+  });
+
+  try {
+    if (recorder.state !== "inactive") recorder.stop();
+    await stopped;
+  } catch {
+    // already stopped
+  }
+  await writes;
+  try { source?.disconnect(); } catch { /* gone */ }
+  stream.getTracks().forEach((t) => t.stop());
+  return { id, durationSec: Math.round((Date.now() - startedAt) / 1000), ...outcome };
 }

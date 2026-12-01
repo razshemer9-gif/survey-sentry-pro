@@ -49,6 +49,8 @@ export interface GoDraft {
   appliedAt?: number;
   /** A piece of a live session: written into the report as soon as it is understood. */
   live?: boolean;
+  /** Guided GO: what she had just asked when this was said, for the model. */
+  asked?: string;
 }
 
 const DB_NAME = "survey-sentry-go";

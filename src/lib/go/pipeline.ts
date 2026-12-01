@@ -47,6 +47,32 @@ export function fullTranscript(d: Pick<GoDraft, "transcript" | "answers">): stri
 }
 
 /**
+ * Only the words: guided GO reads them first, for a "דלג" or a "סיימתי"
+ * that needs no model. The transcript is kept on the draft, so a later
+ * processDraft goes straight on to understanding it.
+ */
+export async function transcribeDraft(id: string, deps: PipelineDeps): Promise<GoDraft | undefined> {
+  const d = await deps.getDraft(id);
+  if (!d || d.transcript !== undefined) return d;
+  await deps.updateDraft(id, (x) => ({ ...x, status: "transcribing", error: undefined }));
+  const audio = await deps.readAudio(id, d.mime);
+  if (!audio || audio.size === 0) {
+    return deps.updateDraft(id, (x) => ({ ...x, status: "failed", transcript: "", error: { code: "no_audio", message: "ההקלטה ריקה." } }));
+  }
+  try {
+    const text = await deps.transcribe(audio, { mime: d.mime, durationSec: d.durationSec, requestId: `${id}:t` });
+    const next = await deps.updateDraft(id, (x) => ({ ...x, transcript: text, status: text ? "understanding" : "failed",
+      error: text ? undefined : { code: "no_speech", message: "לא נשמע דיבור." } }));
+    await deps.deleteAudio(id);
+    return next;
+  } catch (err) {
+    const e = err instanceof GoApiError ? err : new GoApiError("unknown", err instanceof Error ? err.message : String(err));
+    // Kept with its audio, to be sent later like any piece.
+    return deps.updateDraft(id, (x) => ({ ...x, status: "queued", error: { code: e.code, message: e.message, ...(e.retryAfter ? { retryAt: deps.now() + e.retryAfter * 1000 } : {}) } }));
+  }
+}
+
+/**
  * Moves a draft as far as it can go. Returns the draft as it was left.
  * Running it twice at once for one draft does nothing the second time.
  */
