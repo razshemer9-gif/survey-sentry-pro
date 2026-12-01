@@ -14,6 +14,11 @@ describe("a date as it reads on screen", () => {
     expect(formatDateIL("2026-11-30T18:05")).toBe("30/11/2026 18:05");
   });
 
+  it("a month on its own, in words", () => {
+    expect(formatDateIL("2026-12")).toBe("דצמבר 2026");
+    expect(formatDateIL("2027-01")).toBe("ינואר 2027");
+  });
+
   it("nothing for nothing", () => {
     expect(formatDateIL("")).toBe("");
     expect(formatDateIL(undefined)).toBe("");

@@ -1,12 +1,12 @@
 import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { ArrowRight, RefreshCw, UserPlus, Loader2 } from "lucide-react";
+import { RefreshCw, UserPlus, Loader2 } from "lucide-react";
 import { toast } from "sonner";
 import { supabase } from "@/lib/supabase";
 import { AppShell } from "@/components/AppShell";
+import { Field, Hint, PageHeader, Section } from "@/components/ds";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
 import {
   Select,
   SelectContent,
@@ -148,16 +148,12 @@ export default function UserManagement() {
 
   return (
     <AppShell>
-      <header className="brand-gradient text-white px-5 pb-5 pt-4 safe-top rounded-b-3xl shadow-elev">
-        <div className="flex items-center justify-between">
-          <button
-            onClick={() => navigate("/settings")}
-            aria-label="חזרה להגדרות"
-            className="toolbar-action grid h-10 w-10 place-items-center rounded-full transition-colors"
-          >
-            <ArrowRight className="h-5 w-5" />
-          </button>
-          <div className="text-sm font-semibold opacity-90">ניהול משתמשים</div>
+      <PageHeader
+        title="משתמשים והרשאות"
+        subtitle={`${profiles.length} משתמשים`}
+        onBack={() => navigate("/settings")}
+        backLabel="חזרה להגדרות"
+        actions={
           <button
             onClick={load}
             className="toolbar-action grid h-10 w-10 place-items-center rounded-full transition-colors"
@@ -166,63 +162,51 @@ export default function UserManagement() {
           >
             <RefreshCw className="h-4 w-4" />
           </button>
-        </div>
-        <h1 className="mt-3 text-2xl font-extrabold">משתמשים והרשאות</h1>
-        <p className="mt-1 text-sm opacity-85">ניהול גישות לצוות — {profiles.length} משתמשים</p>
-      </header>
+        }
+      />
 
-      <div className="px-4 pt-4 pb-8 space-y-3" dir="rtl">
+      <div className="ds-stack px-4 pt-4 pb-8" dir="rtl">
 
         {/* Opening an account. Registration is closed to the public, so this
             is the way in for a new member of the team. */}
-        <div className="rounded-2xl border-2 border-primary/20 bg-card p-4 space-y-3">
-          <h2 className="flex items-center gap-2 text-sm font-bold text-primary">
-            <UserPlus className="h-4 w-4" /> פתיחת חשבון חדש
-          </h2>
-          <p className="text-xs text-muted-foreground">
-            המשתמש ייפתח כ"עובד" ויוכל להתחבר מיד. אפשר לשנות לו הרשאה ברשימה שלמטה.
-          </p>
-          <div className="space-y-2">
-            {/* First, because it is the only human thing on the form — and
-                because filling it in here is what saves the new consultant
-                from having to fill anything in at all. */}
-            <div>
-              <Label className="mb-1 block text-xs">שם לתצוגה</Label>
-              <Input
-                value={newName}
-                onChange={(e) => setNewName(e.target.value)}
-                autoComplete="off"
-                placeholder="איך לפנות אליו — למשל: זיו"
-              />
-            </div>
-            <div>
-              <Label className="mb-1 block text-xs">דואר אלקטרוני</Label>
-              <Input
-                value={newEmail}
-                onChange={(e) => setNewEmail(e.target.value)}
-                type="email"
-                dir="ltr"
-                autoComplete="off"
-                placeholder="name@example.com"
-              />
-            </div>
-            <div>
-              <Label className="mb-1 block text-xs">סיסמה ראשונית (8 תווים לפחות)</Label>
-              <Input
-                value={newPassword}
-                onChange={(e) => setNewPassword(e.target.value)}
-                type="text"
-                dir="ltr"
-                autoComplete="off"
-                placeholder="הסיסמה שתמסור לו"
-              />
-            </div>
-          </div>
-          <Button onClick={createUser} disabled={creating} className="w-full gap-2">
+        <Section title="פתיחת חשבון חדש" icon={UserPlus}>
+          <Hint>המשתמש ייפתח כ"עובד" ויוכל להתחבר מיד. אפשר לשנות לו הרשאה ברשימה שלמטה.</Hint>
+          {/* The name first, because it is the only human thing on the form —
+              and because filling it in here is what saves the new consultant
+              from having to fill anything in at all. */}
+          <Field label="שם לתצוגה">
+            <Input
+              value={newName}
+              onChange={(e) => setNewName(e.target.value)}
+              autoComplete="off"
+              placeholder="איך לפנות אליו — למשל: זיו"
+            />
+          </Field>
+          <Field label="דואר אלקטרוני">
+            <Input
+              value={newEmail}
+              onChange={(e) => setNewEmail(e.target.value)}
+              type="email"
+              dir="ltr"
+              autoComplete="off"
+              placeholder="name@example.com"
+            />
+          </Field>
+          <Field label="סיסמה ראשונית" hint="8 תווים לפחות">
+            <Input
+              value={newPassword}
+              onChange={(e) => setNewPassword(e.target.value)}
+              type="text"
+              dir="ltr"
+              autoComplete="off"
+              placeholder="הסיסמה שתמסור לו"
+            />
+          </Field>
+          <Button onClick={createUser} disabled={creating} className="w-full gap-2 rounded-md">
             {creating ? <Loader2 className="h-4 w-4 animate-spin" /> : <UserPlus className="h-4 w-4" />}
             פתח חשבון
           </Button>
-        </div>
+        </Section>
 
         {loading ? (
           <p className="text-center text-sm text-muted-foreground py-10">טוען...</p>
@@ -235,7 +219,7 @@ export default function UserManagement() {
             return (
               <div
                 key={p.user_id}
-                className="rounded-2xl border border-border bg-card p-4"
+                className="ds-section p-4"
               >
                 <div className="flex items-start justify-between gap-3">
                   <div className="min-w-0 flex-1">
@@ -267,8 +251,8 @@ export default function UserManagement() {
                         </span>
                       )}
                     </div>
-                    <p className="mt-1 truncate text-xs text-muted-foreground" dir="ltr">{p.email}</p>
-                    <p className="text-xs text-muted-foreground mt-1">
+                    <p className="ds-hint mt-1 truncate" dir="ltr" style={{ textAlign: "right" }}>{p.email}</p>
+                    <p className="ds-hint">
                       הצטרף: {new Date(p.created_at).toLocaleDateString("he-IL")}
                     </p>
                   </div>
@@ -301,9 +285,7 @@ export default function UserManagement() {
           })
         )}
 
-        <p className="pt-2 text-center text-xs text-muted-foreground">
-          משתמשים חדשים מצטרפים כעובדים אוטומטית
-        </p>
+
       </div>
     </AppShell>
   );

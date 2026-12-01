@@ -1,3 +1,8 @@
+const HEBREW_MONTHS = [
+  "ינואר", "פברואר", "מרץ", "אפריל", "מאי", "יוני",
+  "יולי", "אוגוסט", "ספטמבר", "אוקטובר", "נובמבר", "דצמבר",
+];
+
 /**
  * How a date reads on screen: day, month, year — 30/11/2026.
  *
@@ -13,6 +18,13 @@
  */
 export function formatDateIL(value: string | undefined | null): string {
   if (!value) return "";
+  // A month on its own (2026-12) reads as words, the way the screens that
+  // pick one already write it: "דצמבר 2026".
+  const month = /^(\d{4})-(\d{2})$/.exec(value);
+  if (month) {
+    const name = HEBREW_MONTHS[Number(month[2]) - 1];
+    return name ? `${name} ${month[1]}` : value;
+  }
   const m = /^(\d{4})-(\d{2})-(\d{2})(?:T(\d{2}):(\d{2}))?/.exec(value);
   if (!m) return value;
   const [, y, mo, d, h, mi] = m;

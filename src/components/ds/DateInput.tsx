@@ -16,7 +16,7 @@ import { formatDateIL } from "@/lib/date-display";
 export function DateInput({ value, onChange, type = "date", placeholder = "בחירת תאריך", className, "aria-label": ariaLabel }: {
   value: string | undefined;
   onChange: (value: string) => void;
-  type?: "date" | "datetime-local";
+  type?: "date" | "datetime-local" | "month";
   placeholder?: string;
   className?: string;
   "aria-label"?: string;

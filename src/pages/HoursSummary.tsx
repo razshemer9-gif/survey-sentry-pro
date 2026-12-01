@@ -1,11 +1,10 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Link } from "react-router-dom";
-import { ArrowRight, Download } from "lucide-react";
+import { useNavigate } from "react-router-dom";
+import { Download } from "lucide-react";
 import { toast } from "sonner";
 import { AppShell } from "@/components/AppShell";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { Field } from "@/components/Field";
+import { DateInput, Field, PageHeader } from "@/components/ds";
 import { useAuth } from "@/contexts/AuthContext";
 import { listReportAuthors } from "@/lib/storage";
 import { remoteListWorkHours, workHoursTableReady } from "@/lib/work-hours-remote";
@@ -28,6 +27,7 @@ import { cn } from "@/lib/utils";
  * it is made of.
  */
 export default function HoursSummary() {
+  const navigate = useNavigate();
   const { isAdmin } = useAuth();
   const [month, setMonth] = useState(todayISO().slice(0, 7));
   const [entries, setEntries] = useState<WorkHoursEntry[]>([]);
@@ -81,8 +81,9 @@ export default function HoursSummary() {
   if (!isAdmin) {
     return (
       <AppShell>
-        <div className="home-surface px-4 pb-4 safe-top">
-          <p className="mt-10 rounded-2xl border border-dashed border-[var(--home-surface-border)] px-5 py-8 text-center text-sm text-[var(--home-muted)]">
+        <PageHeader title="סיכום חודשי" onBack={() => navigate("/hours")} backLabel="חזרה לדיווח עבודה" />
+        <div className="home-surface px-4 pb-4">
+          <p className="mt-6 rounded-2xl border border-dashed border-[var(--home-surface-border)] px-5 py-8 text-center text-sm text-[var(--home-muted)]">
             הסיכום החודשי פתוח להנהלה בלבד.
           </p>
         </div>
@@ -92,15 +93,8 @@ export default function HoursSummary() {
 
   return (
     <AppShell>
-      <div className="home-surface px-4 pb-4 safe-top">
-        <header className="flex items-center gap-2 pt-5">
-          <Button asChild variant="ghost" size="sm" className="gap-1 rounded-xl px-2">
-            <Link to="/hours" aria-label="חזרה לדיווח עבודה">
-              <ArrowRight className="h-4 w-4" />
-            </Link>
-          </Button>
-          <h1 className="text-[22px] font-extrabold tracking-[-0.01em]">סיכום חודשי</h1>
-        </header>
+      <PageHeader title="סיכום חודשי" onBack={() => navigate("/hours")} backLabel="חזרה לדיווח עבודה" />
+      <div className="home-surface px-4 pb-4">
 
         {!ready ? (
           <p className="mt-4 rounded-2xl border border-dashed border-[var(--home-surface-border)] px-5 py-8 text-center text-sm text-[var(--home-muted)]">
@@ -110,11 +104,7 @@ export default function HoursSummary() {
           <>
             <div className="mt-3">
               <Field label="חודש">
-                <Input
-                  type="month"
-                  value={month}
-                  onChange={(e) => setMonth(e.target.value)}
-                />
+                <DateInput type="month" placeholder="בחירת חודש" value={month} onChange={(v) => v && setMonth(v)} />
               </Field>
             </div>
 

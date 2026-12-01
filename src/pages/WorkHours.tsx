@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Link } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import { v4 as uuid } from "uuid";
 import { CalendarClock, Clock, Mail, Plus, Save, Trash2, Upload, X } from "lucide-react";
 import { toast } from "sonner";
@@ -7,7 +7,7 @@ import { AppShell } from "@/components/AppShell";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
-import { DateInput, Field } from "@/components/ds";
+import { DateInput, Field, FieldLabel, PageHeader, Section } from "@/components/ds";
 import { useAuth } from "@/contexts/AuthContext";
 import { listReportAuthors, loadUserSettings } from "@/lib/storage";
 import {
@@ -37,6 +37,7 @@ function keptDraft(): WorkHoursEntry | null {
 }
 
 export default function WorkHours() {
+  const navigate = useNavigate();
   const { user, isAdmin } = useAuth();
   const [entries, setEntries] = useState<WorkHoursEntry[]>([]);
   const [loading, setLoading] = useState(true);
@@ -188,13 +189,13 @@ export default function WorkHours() {
 
   return (
     <AppShell>
-      <div className="home-surface px-4 pb-4 safe-top">
-        <header className="flex items-baseline justify-between gap-3 pt-5">
-          <h1 className="text-[22px] font-extrabold tracking-[-0.01em]">דיווח עבודה</h1>
-          <span className="text-[13px] tabular-nums text-[var(--home-muted)]">
-            שעות לתשלום החודש: {formatMinutes(thisMonth)}
-          </span>
-        </header>
+      <PageHeader
+        title="דיווח עבודה"
+        subtitle={`שעות לתשלום החודש: ${formatMinutes(thisMonth)}`}
+        onBack={() => navigate("/")}
+        backLabel="חזרה למסך הבית"
+      />
+      <div className="home-surface px-4 pb-4">
 
         {isAdmin && (
           <div className="mt-3 flex gap-2">
@@ -225,16 +226,14 @@ export default function WorkHours() {
         )}
 
         {draft && (
-          <section className="mt-4 space-y-4 rounded-[22px] border border-[var(--home-surface-border)] bg-[var(--home-surface)] p-4">
+          <Section title="דיווח חדש" className="mt-4">
             <Field label="תאריך">
               <DateInput value={draft.date} onChange={(v) => patchDraft({ date: v })} />
             </Field>
 
             <div>
               <div className="mb-2 flex items-baseline justify-between">
-                <span className="text-xs font-semibold text-muted-foreground">
-                  מה עשית היום
-                </span>
+                <FieldLabel>מה עשית היום</FieldLabel>
                 <span className="text-[13px] font-bold tabular-nums">
                   {formatMinutes(entryMinutes(draft))}
                 </span>
@@ -316,7 +315,7 @@ export default function WorkHours() {
                 ביטול
               </Button>
             </div>
-          </section>
+          </Section>
         )}
 
         <div className="mt-5">
