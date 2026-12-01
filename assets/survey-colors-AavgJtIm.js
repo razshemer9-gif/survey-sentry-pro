@@ -1,0 +1,1 @@
+import{g as t}from"./storage-DSb1_Pei.js";const r={accessibility:"#4DA3FF",education_safety:"#3ED47A",general_safety:"#7BA7FF",welfare_inspection:"#2FD4F0",element_stability:"#2ED3BE",risk_survey:"#FF8A4C",accessibility_form_8:"#A98BFF",accessibility_form_8_event:"#C58CFF"};function c(i,s){const e=t(i??"accessibility");return s?r[e.id]??e.color:e.color}export{c as s};
