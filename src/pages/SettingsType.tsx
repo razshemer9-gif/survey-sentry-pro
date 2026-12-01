@@ -1,10 +1,11 @@
 import { useNavigate, useParams } from "react-router-dom";
-import { ArrowRight, Save } from "lucide-react";
+import { RotateCcw, Save } from "lucide-react";
 import { AppShell } from "@/components/AppShell";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { PhotoPicker } from "@/components/PhotoPicker";
-import { Group, GroupHeader, Row, RowInput } from "@/components/settings/Rows";
+import { Row, RowInput } from "@/components/settings/Rows";
+import { ChoiceGroup, Hint, PageHeader, Section, SectionAction } from "@/components/ds";
 import { useSettings } from "@/hooks/use-settings";
 import { LICENSE_TYPES, SETTINGS_TYPES, WELFARE_QUALIFICATIONS, labelForType } from "@/lib/settings-types";
 import { ELEMENT_STABILITY_DEFAULT_TERMS } from "@/lib/element-stability";
@@ -40,23 +41,13 @@ export default function SettingsType() {
 
   return (
     <AppShell>
-      <header className="brand-gradient safe-top px-5 pb-5 pt-4 text-white shadow-elev">
-        <button
-          onClick={() => navigate("/settings")}
-          aria-label="חזרה להגדרות"
-          className="toolbar-action toolbar-action-primary grid h-10 w-10 place-items-center rounded-full transition-colors active:scale-95"
-        >
-          <ArrowRight className="h-5 w-5" />
-        </button>
-        <h1 className="mt-3 text-2xl font-extrabold">{labelForType(id)}</h1>
-      </header>
+      <PageHeader title={labelForType(id)} onBack={() => navigate("/settings")} backLabel="חזרה להגדרות" />
 
-      <div className="space-y-1 px-4 pb-10 pt-5" dir="rtl">
+      <div className="ds-stack px-4 pb-10 pt-4" dir="rtl">
         {/* The stamp every report of this type is signed with. טופס 8 has no
             block of its own and falls back to the first one set, so this is
             the only setting it has ever needed. */}
-        <Group className="p-4">
-          <p className="pb-2 text-[15px]">חתימה וחותמת</p>
+        <Section title="חתימה וחותמת" bodyClassName="space-y-2">
           <PhotoPicker
             value={fmt.signatureImage}
             onChange={(u) => upd({ signatureImage: u || undefined })}
@@ -67,20 +58,19 @@ export default function SettingsType() {
             <Button
               onClick={() => upd({ signatureImage: undefined })}
               variant="outline" size="sm"
-              className="mt-2 w-full text-destructive hover:bg-destructive/10"
+              className="w-full text-destructive hover:bg-destructive/10"
             >
               הסר
             </Button>
           )}
-        </Group>
+        </Section>
 
         {/* Two registrations, one person. טופס 8 prints both, three times
             over — in the expert's table, beside the signature, and in the
             details table — and no other report prints either. */}
         {id === "accessibility_form_8" && (
           <>
-            <GroupHeader>מורשה נגישות — פנקס הרשם</GroupHeader>
-            <Group>
+            <Section title="מורשה נגישות — פנקס הרשם" flush>
               <Row label='מתו"ס'>
                 <RowInput value={settings.accessibilityMatosRegistration ?? ""}
                   onChange={(v) => setAccount({ accessibilityMatosRegistration: v || undefined })} dir="ltr" />
@@ -97,14 +87,13 @@ export default function SettingsType() {
                 <RowInput value={settings.accessibilityServiceRegistry ?? ""}
                   onChange={(v) => setAccount({ accessibilityServiceRegistry: v || undefined })} />
               </Row>
-            </Group>
+            </Section>
           </>
         )}
 
         {id !== "accessibility_form_8" && (
           <>
-            <GroupHeader>בדוח</GroupHeader>
-            <Group>
+            <Section title="בדוח" flush>
               <Row label="תפקיד / הסמכה">
                 <RowInput
                   value={fmt.professionalRole ?? ""}
@@ -125,14 +114,13 @@ export default function SettingsType() {
                   />
                 </Row>
               )}
-            </Group>
+            </Section>
           </>
         )}
 
         {id === "welfare_inspection" && (
           <>
-            <GroupHeader>עורך המבדק</GroupHeader>
-            <Group>
+            <Section title="עורך המבדק" flush>
               <Row label="מספר תעודת רישום">
                 <RowInput
                   value={fmt.welfareRegistrationNum ?? ""}
@@ -148,32 +136,24 @@ export default function SettingsType() {
                   dir="ltr" inputMode="numeric" placeholder="10"
                 />
               </Row>
-            </Group>
-            <GroupHeader>הגדרת הכשירות</GroupHeader>
-            <Group className="p-2">
-              {(Object.entries(WELFARE_QUALIFICATIONS) as [keyof typeof WELFARE_QUALIFICATIONS, string][]).map(([v, label]) => (
-                <button
-                  key={v}
-                  type="button"
-                  onClick={() => upd({ welfareQualification: fmt.welfareQualification === v ? undefined : v })}
-                  className={[
-                    "mb-1 w-full rounded-lg px-3 py-2.5 text-right text-[15px] transition-colors last:mb-0",
-                    fmt.welfareQualification === v
-                      ? "bg-primary text-primary-foreground"
-                      : "text-muted-foreground hover:bg-muted",
-                  ].join(" ")}
-                >
-                  {label}
-                </button>
-              ))}
-            </Group>
+            </Section>
+            <Section title="הגדרת הכשירות">
+              <ChoiceGroup
+                layout="column"
+                clearable
+                label="הגדרת הכשירות"
+                value={fmt.welfareQualification}
+                onChange={(v) => upd({ welfareQualification: v })}
+                options={(Object.entries(WELFARE_QUALIFICATIONS) as [keyof typeof WELFARE_QUALIFICATIONS, string][])
+                  .map(([value, label]) => ({ value, label }))}
+              />
+            </Section>
           </>
         )}
 
         {id === "element_stability" && (
           <>
-            <GroupHeader>הדוח</GroupHeader>
-            <Group>
+            <Section title="הדוח" flush>
               {([
                 { key: "showFooter", label: "הצג Footer בכל עמוד" },
                 { key: "showSignature", label: "הצג חתימה וחותמת בעמוד האחרון" },
@@ -201,20 +181,22 @@ export default function SettingsType() {
                   placeholder="המתקנים נמצאו לא יציבים"
                 />
               </Row>
-            </Group>
+            </Section>
 
-            <GroupHeader>תמונת Footer</GroupHeader>
-            <Group className="p-4">
+            <Section title="תמונת Footer" bodyClassName="space-y-2">
               <PhotoPicker value={fmt.footerImage} onChange={(u) => upd({ footerImage: u || undefined })} label="העלה תמונת Footer" />
               {fmt.footerImage && (
                 <Button onClick={() => upd({ footerImage: undefined })} variant="outline" size="sm"
-                  className="mt-2 w-full text-destructive hover:bg-destructive/10">הסר</Button>
+                  className="w-full text-destructive hover:bg-destructive/10">הסר</Button>
               )}
-            </Group>
+            </Section>
 
-            <GroupHeader>רשימת התנאים — ברירת מחדל לדוחות חדשים</GroupHeader>
-            <Group className="space-y-2 p-3">
-              <p className="text-xs text-muted-foreground">התו {"{validUntil}"} יוחלף בתאריך התוקף שיוזן בדוח.</p>
+            <Section
+              title="רשימת התנאים לדוחות חדשים"
+              bodyClassName="space-y-2"
+              actions={<SectionAction icon={RotateCcw} onClick={() => upd({ stabilityTermsDefault: undefined })}>שחזר מקורי</SectionAction>}
+            >
+              <Hint>התו {"{validUntil}"} יוחלף בתאריך התוקף שיוזן בדוח.</Hint>
               {(() => {
                 const terms = fmt.stabilityTermsDefault ?? [...ELEMENT_STABILITY_DEFAULT_TERMS];
                 const setTerms = (n: string[]) => upd({ stabilityTermsDefault: n });
@@ -241,20 +223,16 @@ export default function SettingsType() {
                         </div>
                       </div>
                     ))}
-                    <div className="flex gap-2">
-                      <button type="button" onClick={() => setTerms([...terms, ""])}
-                        className="flex-1 rounded-lg border border-dashed border-border py-2 text-xs font-semibold text-muted-foreground hover:border-primary/50 hover:text-primary">+ הוסף סעיף</button>
-                      <button type="button" onClick={() => upd({ stabilityTermsDefault: undefined })}
-                        className="rounded-lg px-3 py-2 text-xs text-muted-foreground underline hover:text-primary">שחזר מקורי</button>
-                    </div>
+                    <button type="button" onClick={() => setTerms([...terms, ""])}
+                      className="w-full rounded-md border border-dashed border-border py-2 text-xs font-semibold text-muted-foreground hover:border-primary/50 hover:text-primary">+ הוסף סעיף</button>
                   </>
                 );
               })()}
-            </Group>
+            </Section>
           </>
         )}
 
-        <Button onClick={() => save()} disabled={saving} className="mt-5 h-12 w-full gap-2 rounded-xl text-base font-bold">
+        <Button onClick={() => save()} disabled={saving} className="h-12 w-full gap-2 rounded-md text-base font-bold">
           <Save className="h-4 w-4" />
           {saving ? "שומר..." : "שמור"}
         </Button>

@@ -1,13 +1,13 @@
 import { useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { ArrowRight, BookOpen, ChevronLeft, KeyRound, LogOut, Save, Users } from "lucide-react";
+import { BookOpen, Building2, ChevronLeft, FileText, KeyRound, LogOut, Save, UserRound, Users } from "lucide-react";
 import { toast } from "sonner";
 
 import { AppShell } from "@/components/AppShell";
-import { Field } from "@/components/Field";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Group, GroupHeader, Row, RowInput } from "@/components/settings/Rows";
+import { Row, RowInput } from "@/components/settings/Rows";
+import { Check, Field, Fields, HeaderLink, Hint, PageHeader, Section } from "@/components/ds";
 import { useSettings } from "@/hooks/use-settings";
 import { useResolvedTheme } from "@/hooks/use-theme";
 import { SETTINGS_TYPES, TypeFact, isTypeConfigured, typeFacts } from "@/lib/settings-types";
@@ -94,56 +94,32 @@ export default function Settings() {
 
   return (
     <AppShell>
-      <header className="brand-gradient safe-top px-5 pb-5 pt-4 text-white shadow-elev">
-        <div className="flex items-center justify-between">
-          <button
-            onClick={() => navigate("/")}
-            aria-label="חזרה למסך הבית"
-            className="toolbar-action toolbar-action-primary grid h-10 w-10 place-items-center rounded-full transition-colors active:scale-95"
-          >
-            <ArrowRight className="h-5 w-5" />
-          </button>
-          {/* The two management screens, each in a colour of its own and
-              named, so they read as places to go rather than as two grey
-              squares that have to be guessed at. */}
-          {/* opacity: the header rule that greys out a secondary screen's
-              eyebrow line would otherwise catch this row too. */}
-          {isAdmin && (
-            <div className="flex items-center gap-2" style={{ opacity: 1, letterSpacing: "normal" }}>
-              <button onClick={() => navigate("/standards")}
-                className="flex h-10 items-center gap-1.5 rounded-lg bg-amber-400 px-3 text-sm font-bold text-slate-900 shadow-md transition hover:bg-amber-300 active:scale-95">
-                <BookOpen className="h-4 w-4" />
-                מאגר ממצאים
-              </button>
-              <button onClick={() => navigate("/admin/users")}
-                className="flex h-10 items-center gap-1.5 rounded-lg bg-emerald-500 px-3 text-sm font-bold text-white shadow-md transition hover:bg-emerald-400 active:scale-95">
-                <Users className="h-4 w-4" />
-                משתמשים
-              </button>
-            </div>
-          )}
-        </div>
-        <h1 className="mt-3 text-2xl font-extrabold">הגדרות</h1>
-      </header>
-
-      <div className="space-y-1 px-4 pb-10 pt-2" dir="rtl">
-        {isAdmin && (
+      <PageHeader
+        title="הגדרות"
+        onBack={() => navigate("/")}
+        backLabel="חזרה למסך הבית"
+        actions={isAdmin && (
           <>
-            <GroupHeader>החברה</GroupHeader>
-            <Group>
-              <Row label="שם">
-                <RowInput value={s.companyName ?? ""} onChange={(v) => set({ companyName: v })}
-                  placeholder='יועצי נגישות מתו"ס' />
-              </Row>
-              <Row label="כתובת">
-                <RowInput value={s.address ?? ""} onChange={(v) => set({ address: v })} placeholder="רחוב, עיר" />
-              </Row>
-            </Group>
+            <HeaderLink onClick={() => navigate("/standards")} icon={BookOpen} tone="amber">מאגר ממצאים</HeaderLink>
+            <HeaderLink onClick={() => navigate("/admin/users")} icon={Users} tone="emerald">משתמשים</HeaderLink>
           </>
         )}
+      />
 
-        <GroupHeader>הפרטים שלי</GroupHeader>
-        <Group>
+      <div className="ds-stack px-4 pb-10 pt-4" dir="rtl">
+        {isAdmin && (
+          <Section title="החברה" icon={Building2} flush>
+            <Row label="שם">
+              <RowInput value={s.companyName ?? ""} onChange={(v) => set({ companyName: v })}
+                placeholder='יועצי נגישות מתו"ס' />
+            </Row>
+            <Row label="כתובת">
+              <RowInput value={s.address ?? ""} onChange={(v) => set({ address: v })} placeholder="רחוב, עיר" />
+            </Row>
+          </Section>
+        )}
+
+        <Section title="הפרטים שלי" icon={UserRound} flush>
           <Row label="שם מלא">
             <RowInput value={s.consultantName ?? ""} onChange={(v) => set({ consultantName: v })}
               placeholder="השם שייחתם על הדוחות" />
@@ -158,17 +134,16 @@ export default function Settings() {
           <Row label="דוא״ל">
             <RowInput value={s.email ?? ""} onChange={(v) => set({ email: v })} dir="ltr" inputMode="email" />
           </Row>
-        </Group>
+        </Section>
 
-        <Button onClick={() => save()} disabled={saving} className="mt-5 h-12 w-full gap-2 rounded-xl text-base font-bold">
+        <Button onClick={() => save()} disabled={saving} className="h-12 w-full gap-2 rounded-md text-base font-bold">
           <Save className="h-4 w-4" />
           {saving ? "שומר..." : "שמור"}
         </Button>
 
-        <GroupHeader>סוגי דוחות</GroupHeader>
-        <div className="space-y-2.5">
+        <Section title="סוגי דוחות" icon={FileText} flush>
           {SETTINGS_TYPES.map(({ id, label }) => (
-            <TypeCard
+            <TypeRow
               key={id}
               label={label}
               color={surveyColor(id, isDark)}
@@ -178,68 +153,62 @@ export default function Settings() {
               onClick={() => openType(id)}
             />
           ))}
-        </div>
-        <GroupHeader>החשבון</GroupHeader>
+        </Section>
 
-        {/* Folded away until asked for: almost every visit here is about
-            something else, and two password fields sitting open above the way
-            out would be noise on every one of them. */}
-        <div className="pt-2">
+        <Section title="החשבון" icon={KeyRound}>
+          {/* Folded away until asked for: almost every visit here is about
+              something else, and two password fields sitting open above the
+              way out would be noise on every one of them. */}
           {!pwOpen ? (
             <Button onClick={() => { setPwError(""); setPwOpen(true); }} variant="outline"
-              className="w-full gap-2 rounded-xl">
+              className="w-full gap-2 rounded-md">
               <KeyRound className="h-4 w-4" />
               שינוי סיסמה
             </Button>
           ) : (
-            <div className="space-y-3 rounded-xl bg-card p-4">
-              <Field label="סיסמה חדשה">
+            <Fields>
+              <Field label="סיסמה חדשה" hint={`${MIN_PASSWORD_LENGTH} תווים לפחות`}>
                 <Input type={pwShow ? "text" : "password"} autoComplete="new-password" dir="ltr"
                   value={pw} onChange={(e) => setPw(e.target.value)} placeholder="••••••••" />
-                <p className="pt-1 text-xs text-muted-foreground">{MIN_PASSWORD_LENGTH} תווים לפחות</p>
               </Field>
               <Field label="אימות סיסמה">
                 <Input type={pwShow ? "text" : "password"} autoComplete="new-password" dir="ltr"
                   value={pwConfirm} onChange={(e) => setPwConfirm(e.target.value)} placeholder="••••••••" />
               </Field>
-              <label className="flex w-fit cursor-pointer items-center gap-2 text-sm text-muted-foreground">
-                <input type="checkbox" checked={pwShow} onChange={(e) => setPwShow(e.target.checked)}
-                  className="h-4 w-4 cursor-pointer" />
-                הצג סיסמה
-              </label>
+              <Check checked={pwShow} onChange={setPwShow}>הצג סיסמה</Check>
               {pwError && <p className="text-sm font-medium text-destructive">{pwError}</p>}
               <div className="flex gap-2">
-                <Button onClick={handleChangePassword} disabled={pwSaving} className="flex-1 gap-2 rounded-xl">
+                <Button onClick={handleChangePassword} disabled={pwSaving} className="flex-1 gap-2 rounded-md">
                   <Save className="h-4 w-4" />
                   {pwSaving ? "שומר..." : "שמור סיסמה"}
                 </Button>
                 <Button onClick={() => { setPwOpen(false); setPw(""); setPwConfirm(""); setPwError(""); }}
-                  disabled={pwSaving} variant="outline" className="rounded-xl">ביטול</Button>
+                  disabled={pwSaving} variant="outline" className="rounded-md">ביטול</Button>
               </div>
-            </div>
+            </Fields>
           )}
-        </div>
 
-        <Button onClick={handleSignOut} variant="outline" size="lg"
-          className="mt-2 w-full gap-2 rounded-xl text-destructive hover:bg-destructive/10 hover:text-destructive">
-          <LogOut className="h-5 w-5" />
-          יציאה מהחשבון
-        </Button>
+          <Button onClick={handleSignOut} variant="outline"
+            className="w-full gap-2 rounded-md text-destructive hover:bg-destructive/10 hover:text-destructive">
+            <LogOut className="h-4 w-4" />
+            יציאה מהחשבון
+          </Button>
+        </Section>
 
         {/* So "which version am I on?" has an answer. */}
-        <p className="pb-2 pt-5 text-center text-[11px] text-muted-foreground/70">{buildLabel()}</p>
+        <p className="pb-2 pt-1 text-center text-[11px] text-muted-foreground/70">{buildLabel()}</p>
       </div>
     </AppShell>
   );
 }
 
 /**
- * One survey type, as a card in its own colour: its name, the fixed values
- * its reports are printed with, and its stamp when it has one. A type with
- * nothing set says so, in a colour that is not the type's own, so the ones
- * still waiting stand out from the ones that are ready.
+ * One survey type, as a row of the "סוגי דוחות" section: its name in its own
+ * colour, the fixed values its reports are printed with, and its stamp when
+ * it has one. The colour is a mark at the row's edge and the name — not a
+ * wash over the whole row — so seven of them read as one list.
  */
-function TypeCard({ label, color, facts, stamp, configured, onClick }: {
+function TypeRow({ label, color, facts, stamp, configured, onClick }: {
   label: string;
   color: string;
   facts: TypeFact[];
@@ -251,40 +220,28 @@ function TypeCard({ label, color, facts, stamp, configured, onClick }: {
     <button
       type="button"
       onClick={onClick}
-      className="relative flex w-full items-stretch gap-3 overflow-hidden rounded-2xl border p-4 pr-5 text-right transition active:scale-[0.99]"
-      style={{
-        borderColor: color + "55",
-        background: `linear-gradient(to left, ${color}22, ${color}08 55%), hsl(var(--card))`,
-      }}
+      className="relative flex w-full items-center gap-3 px-4 py-3 text-right transition-colors active:bg-muted/60"
     >
-      <span aria-hidden className="absolute inset-y-0 right-0 w-1.5" style={{ background: color }} />
+      <span aria-hidden className="absolute inset-y-2.5 right-0 w-[3px] rounded-l-full" style={{ background: color }} />
       <div className="min-w-0 flex-1">
-        <div className="flex items-center gap-2">
-          <span aria-hidden className="h-2.5 w-2.5 shrink-0 rounded-full" style={{ background: color }} />
-          <span className="text-[16px] font-extrabold" style={{ color }}>{label}</span>
-        </div>
+        <span className="block text-[15px] font-bold" style={{ color }}>{label}</span>
         {facts.length > 0 ? (
-          <dl className="mt-2 space-y-1 text-[13px]">
+          <dl className="mt-1 space-y-0.5">
             {facts.map((f) => (
-              <div key={f.label} className="flex gap-2">
+              <div key={f.label} className="flex gap-2 text-[13px] leading-snug">
                 <dt className="shrink-0 text-muted-foreground">{f.label}</dt>
-                <dd className="min-w-0 truncate font-medium text-foreground" dir="auto">{f.value}</dd>
+                <dd className="min-w-0 truncate text-foreground/90" dir="auto">{f.value}</dd>
               </div>
             ))}
           </dl>
-        ) : !stamp && (
-          <p className="mt-2 text-[13px] font-medium text-amber-600 dark:text-amber-400">
-            {configured ? "מוגדר" : "לא הוגדר — הקש כדי להגדיר"}
-          </p>
+        ) : !stamp && !configured && (
+          <Hint className="mt-0.5 text-warning">לא הוגדר</Hint>
         )}
       </div>
-      <div className="flex shrink-0 flex-col items-end justify-between gap-2">
-        <ChevronLeft className="h-5 w-5" style={{ color }} aria-hidden />
-        {stamp && (
-          <img src={stamp} alt="חותמת" className="h-11 w-16 rounded-md border bg-white object-contain p-0.5"
-            style={{ borderColor: color + "55" }} />
-        )}
-      </div>
+      {stamp && (
+        <img src={stamp} alt="חותמת" className="h-10 w-14 shrink-0 rounded-sm border border-border bg-white object-contain p-0.5" />
+      )}
+      <ChevronLeft className="h-4 w-4 shrink-0 text-muted-foreground/60" aria-hidden />
     </button>
   );
 }

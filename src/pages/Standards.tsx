@@ -1,14 +1,14 @@
 import { useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { ArrowRight, BookOpen, Camera, Link2, Pencil, Plus, Search, Trash2, X } from "lucide-react";
+import { Camera, Link2, Pencil, Plus, Search, Trash2, X } from "lucide-react";
 import { fileToCompressedDataUrl } from "@/lib/image";
 import { toast } from "sonner";
 
 import { AppShell } from "@/components/AppShell";
+import { Field, PageHeader } from "@/components/ds";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
-import { Label } from "@/components/ui/label";
 import { Badge } from "@/components/ui/badge";
 import {
   Card,
@@ -222,32 +222,17 @@ export default function Standards() {
   return (
     <AppShell>
       {/* Header */}
-      <header className="brand-gradient text-white px-5 pb-6 pt-4 safe-top rounded-b-3xl shadow-elev">
-        <div className="flex items-center justify-between">
-          <button
-            onClick={() => navigate("/")}
-            aria-label="חזרה למסך הבית"
-            className="toolbar-action grid h-10 w-10 place-items-center rounded-full transition-colors"
-          >
-            <ArrowRight className="h-5 w-5" />
-          </button>
-          <div className="flex items-center gap-2 text-sm font-semibold opacity-90">
-            <BookOpen className="h-4 w-4" />
-            מאגר ממצאים
-          </div>
-          <div className="w-10" />
-        </div>
-        <h1 className="mt-3 text-xl font-extrabold">מאגר ממצאים מקצועי</h1>
-        <p className="mt-0.5 text-xs opacity-90">נגישות · בטיחות חינוך · בטיחות כללית</p>
-        <p className="mt-0.5 text-xs opacity-75">
-          {items.length} דרישות · {filtered.length} מוצגות
-        </p>
-      </header>
+      <PageHeader
+        title="מאגר ממצאים"
+        subtitle={`${items.length} דרישות · ${filtered.length} מוצגות`}
+        onBack={() => navigate("/")}
+        backLabel="חזרה למסך הבית"
+      />
 
       {/* Filters */}
       <div className="px-4 pt-4 space-y-3">
         {admin && (
-          <Button onClick={openNew} className="w-full gap-2 rounded-xl">
+          <Button onClick={openNew} className="w-full gap-2 rounded-md">
             <Plus className="h-4 w-4" /> הוסף ליקוי חדש
           </Button>
         )}
@@ -673,10 +658,5 @@ function DraftField({
   children: React.ReactNode;
   className?: string;
 }) {
-  return (
-    <div className={`space-y-1.5 ${className ?? ""}`}>
-      <Label className="text-xs font-semibold text-muted-foreground">{label}</Label>
-      {children}
-    </div>
-  );
+  return <Field label={label} className={className}>{children}</Field>;
 }

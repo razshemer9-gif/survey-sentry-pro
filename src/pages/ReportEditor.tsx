@@ -2,12 +2,12 @@ import { reportDisplayNameOr } from "@/lib/report-name";
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useNavigate, useParams } from "react-router-dom";
-import { AlertTriangle, ArrowRight, Check, Download, Eye, FileDown, Images, Loader2, PenLine, Plus, RotateCw, Save, Search, Share2, Trash2, X } from "lucide-react";
+import { AlertTriangle, ArrowRight, Check, Download, RotateCcw, Eye, FileDown, Images, Loader2, PenLine, Plus, RotateCw, Save, Search, Share2, Trash2, X } from "lucide-react";
 import { v4 as uuid } from "uuid";
 import { toast } from "sonner";
 
 import { AppShell } from "@/components/AppShell";
-import { Field } from "@/components/Field";
+import { Check as CheckOption, ChoiceGroup, DateInput, Field, FieldLabel, FieldPair, Hint, Section, SectionAction, SectionHeading } from "@/components/ds";
 import { GrowingTextarea } from "@/components/GrowingTextarea";
 import { PhotoPicker } from "@/components/PhotoPicker";
 import { VoiceAssistant } from "@/components/VoiceAssistant";
@@ -16,7 +16,6 @@ import { PrintableReport } from "@/components/PrintableReport";
 import { ReferencePhotoPicker } from "@/components/ReferencePhotoPicker";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import {
   Select,
@@ -571,7 +570,7 @@ export default function ReportEditor() {
             <ArrowRight className="h-5 w-5" />
           </button>
           <div className="flex min-w-0 flex-1 items-center gap-1.5">
-            <h1 className="truncate text-base font-bold">{reportDisplayNameOr(report, "סקר ללא שם")}</h1>
+            <h1 className="ds-page-title truncate">{reportDisplayNameOr(report, "סקר ללא שם")}</h1>
             {saveStatus === "pending" && <span className="h-1.5 w-1.5 rounded-full bg-white/60" aria-label="ממתין לשמירה" />}
             {saveStatus === "saving" && <Loader2 className="h-3.5 w-3.5 animate-spin" aria-label="שומר..." />}
             {saveStatus === "saved" && !pendingSync && <Check className="h-3.5 w-3.5 text-emerald-300" aria-label="נשמר בענן" />}
@@ -596,10 +595,10 @@ export default function ReportEditor() {
         {saveStatus === "error" && <p className="mt-1 ps-11 text-[11px] text-red-200 font-semibold">⚠ שגיאה בשמירה — אל תצא עדיין</p>}
       </header>
 
-      <div className="px-4 pt-4 space-y-4">
+      <div className="ds-stack px-4 pt-4">
 
         {/* COVER SECTION */}
-        <div className="space-y-4">
+        <div className="ds-stack">
           {(() => {
             const isEdu = report.surveyType === "education_safety";
             const isWelfare = report.surveyType === "welfare_inspection";
@@ -612,7 +611,7 @@ export default function ReportEditor() {
                 {isForm8Event ? (
                   <>
                     {/* The blanks in the state's own template, in its order. */}
-                    <h3 className="px-1 text-xs font-bold text-primary">חלק א' — פרטי האירוע</h3>
+                    <Section title="חלק א' — פרטי האירוע">
                     <Field label="שם העיר (רשות הרישוי)">
                       <Input value={report.form8LocalAuthority || ""} onChange={(e) => update({ form8LocalAuthority: e.target.value })} placeholder="לדוגמה: אריאל" />
                     </Field>
@@ -624,47 +623,44 @@ export default function ReportEditor() {
                     <Field label="כתובת האירוע">
                       <Textarea value={report.form8EventAddress || ""} onChange={(e) => update({ form8EventAddress: e.target.value })} rows={2} />
                     </Field>
-                    <Field label="תאריך האירוע">
-                      <Input type="date" value={report.form8EventDate || ""} onChange={(e) => update({ form8EventDate: e.target.value })} />
-                    </Field>
-                    <Field label="כמות האנשים">
-                      <Input value={report.form8Attendance || ""} onChange={(e) => update({ form8Attendance: e.target.value })} inputMode="numeric" placeholder="לדוגמה: 2,000" />
-                    </Field>
+                    <FieldPair>
+                      <Field label="תאריך האירוע">
+                        <DateInput value={report.form8EventDate || ""} onChange={(v) => update({ form8EventDate: v })} />
+                      </Field>
+                      <Field label="כמות האנשים">
+                        <Input value={report.form8Attendance || ""} onChange={(e) => update({ form8Attendance: e.target.value })} inputMode="numeric" placeholder="לדוגמה: 2,000" />
+                      </Field>
+                    </FieldPair>
                     <Field label="שם מנהל האירוע">
                       <Input value={report.form8EventManagerName || ""} onChange={(e) => update({ form8EventManagerName: e.target.value })} />
                     </Field>
-                    <Field label="טלפון (אופציונלי)">
-                      <Input value={report.form8EventPhone || ""} onChange={(e) => update({ form8EventPhone: e.target.value })} dir="ltr" inputMode="tel" />
-                    </Field>
-                    <Field label="ח.פ (אופציונלי)">
-                      <Input value={report.form8EventCompanyId || ""} onChange={(e) => update({ form8EventCompanyId: e.target.value })} dir="ltr" inputMode="numeric" />
-                    </Field>
+                    <FieldPair>
+                      <Field label="טלפון (אופציונלי)">
+                        <Input value={report.form8EventPhone || ""} onChange={(e) => update({ form8EventPhone: e.target.value })} dir="ltr" inputMode="tel" />
+                      </Field>
+                      <Field label="ח.פ (אופציונלי)">
+                        <Input value={report.form8EventCompanyId || ""} onChange={(e) => update({ form8EventCompanyId: e.target.value })} dir="ltr" inputMode="numeric" />
+                      </Field>
+                    </FieldPair>
                     <Field label="מס' תיק/בקשה לרישיון עסק (אופציונלי)">
                       <Input value={report.form8FileNumber || ""} onChange={(e) => update({ form8FileNumber: e.target.value })} />
                     </Field>
 
-                    <h3 className="mt-2 px-1 text-xs font-bold text-primary">חלק ג' — חוות הדעת</h3>
-                    <label className="flex cursor-pointer select-none items-start gap-2.5 px-1">
-                      <input
-                        type="checkbox"
-                        checked={!!report.form8BuildingApproved}
-                        onChange={(e) => update({ form8BuildingApproved: e.target.checked })}
-                        className="mt-0.5 h-4 w-4 shrink-0 accent-primary"
-                      />
-                      <span className="text-sm leading-relaxed">הוראות הנגישות מכוח תקנות הנגישות לבניין קיים/חדש — מקום שאינו בניין.</span>
-                    </label>
-                    <label className="flex cursor-pointer select-none items-start gap-2.5 px-1">
-                      <input
-                        type="checkbox"
-                        checked={!!report.form8ServiceApproved}
-                        onChange={(e) => update({ form8ServiceApproved: e.target.checked })}
-                        className="mt-0.5 h-4 w-4 shrink-0 accent-primary"
-                      />
-                      <span className="text-sm leading-relaxed">הוראות הנגישות מכוח תקנות הנגישות לשירות.</span>
-                    </label>
+                    </Section>
+
+                    <Section title="חלק ג' — חוות הדעת">
+                    <div className="space-y-3">
+                      <CheckOption checked={!!report.form8BuildingApproved} onChange={(v) => update({ form8BuildingApproved: v })}>
+                        הוראות הנגישות מכוח תקנות הנגישות לבניין קיים/חדש — מקום שאינו בניין.
+                      </CheckOption>
+                      <CheckOption checked={!!report.form8ServiceApproved} onChange={(v) => update({ form8ServiceApproved: v })}>
+                        הוראות הנגישות מכוח תקנות הנגישות לשירות.
+                      </CheckOption>
+                    </div>
                     <Field label="תאריך הביקור והחתימה">
-                      <Input type="date" value={report.form8OpinionDate || ""} onChange={(e) => update({ form8OpinionDate: e.target.value })} />
+                      <DateInput value={report.form8OpinionDate || ""} onChange={(v) => update({ form8OpinionDate: v })} />
                     </Field>
+                    </Section>
 
                     {/* The מורשה נגישות details and the stamp stood here, twelve
                         boxes drawn twice over, once for each variant of the form.
@@ -674,7 +670,7 @@ export default function ReportEditor() {
                   </>
                 ) : isForm8 ? (
                   <>
-                    <h3 className="px-1 text-xs font-bold text-primary">חלק א' — פרטי העסק</h3>
+                    <Section title="חלק א' — פרטי העסק">
                     <Field label="אל: רשות רישוי עסקים">
                       <Input value={report.form8LocalAuthority || ""} onChange={(e) => update({ form8LocalAuthority: e.target.value })} placeholder="שם הרשות המקומית" />
                     </Field>
@@ -684,27 +680,32 @@ export default function ReportEditor() {
                     <Field label="שם העסק">
                       <Textarea value={report.form8BusinessName || ""} onChange={(e) => update({ form8BusinessName: e.target.value })} rows={2} placeholder="שם העסק, ובמידת הצורך גם תיאור/שם האירוע" />
                     </Field>
-                    <Field label="תאריך האירוע (אם רלוונטי)">
-                      <Input type="date" value={report.form8EventDate || ""} onChange={(e) => update({ form8EventDate: e.target.value })} />
-                    </Field>
-                    <Field label="מספר משתתפים / תפוסה">
-                      <Input value={report.form8Attendance || ""} onChange={(e) => update({ form8Attendance: e.target.value })} inputMode="numeric" />
-                    </Field>
+                    <FieldPair>
+                      <Field label="תאריך האירוע (אם רלוונטי)">
+                        <DateInput value={report.form8EventDate || ""} onChange={(v) => update({ form8EventDate: v })} />
+                      </Field>
+                      <Field label="מספר משתתפים / תפוסה">
+                        <Input value={report.form8Attendance || ""} onChange={(e) => update({ form8Attendance: e.target.value })} inputMode="numeric" />
+                      </Field>
+                    </FieldPair>
                     <Field label="מס' פריט רישוי">
                       <Input value={report.form8LicenseItemNumber || ""} onChange={(e) => update({ form8LicenseItemNumber: e.target.value })} />
                     </Field>
                     <Field label="כתובת העסק">
                       <Textarea value={report.form8BusinessAddress || ""} onChange={(e) => update({ form8BusinessAddress: e.target.value })} rows={2} />
                     </Field>
-                    <Field label="בעל/ת העסק">
-                      <Input value={report.form8BusinessOwnerName || ""} onChange={(e) => update({ form8BusinessOwnerName: e.target.value })} />
-                    </Field>
-                    <Field label='ת.ז./ח.פ'>
-                      <Input value={report.form8BusinessOwnerId || ""} onChange={(e) => update({ form8BusinessOwnerId: e.target.value })} dir="ltr" inputMode="numeric" />
-                    </Field>
+                    <FieldPair>
+                      <Field label="בעל/ת העסק">
+                        <Input value={report.form8BusinessOwnerName || ""} onChange={(e) => update({ form8BusinessOwnerName: e.target.value })} />
+                      </Field>
+                      <Field label='ת.ז./ח.פ'>
+                        <Input value={report.form8BusinessOwnerId || ""} onChange={(e) => update({ form8BusinessOwnerId: e.target.value })} dir="ltr" inputMode="numeric" />
+                      </Field>
+                    </FieldPair>
                     <Field label="תאריך הבדיקה">
-                      <Input type="date" value={report.surveyDate} onChange={(e) => update({ surveyDate: e.target.value })} />
+                      <DateInput value={report.surveyDate} onChange={(v) => update({ surveyDate: v })} />
                     </Field>
+                    </Section>
 
                     {/* The מורשה נגישות details and the stamp stood here, twelve
                         boxes drawn twice over, once for each variant of the form.
@@ -714,6 +715,7 @@ export default function ReportEditor() {
                   </>
                 ) : isRisk ? (
                   <>
+                    <Section title="פרטי הסיור">
                     <Field label="שם האירוע">
                       <Input value={report.placeName} onChange={(e) => update({ placeName: e.target.value })} placeholder="לדוגמה: פארק רמון גבעת שמואל" autoComplete="off" />
                     </Field>
@@ -724,14 +726,16 @@ export default function ReportEditor() {
                       <Input value={report.address} onChange={(e) => update({ address: e.target.value })} autoComplete="street-address" />
                     </Field>
                     <Field label="תאריך הסיור">
-                      <Input type="date" value={report.surveyDate} onChange={(e) => update({ surveyDate: e.target.value })} />
+                      <DateInput value={report.surveyDate} onChange={(v) => update({ surveyDate: v })} />
                     </Field>
+                    </Section>
                     {/* Who inspected is asked for once, in הגדרות;
                         lib/report-identity fills it in. Typed here, one
                         name reached 142 reports in four spellings. */}
                   </>
                 ) : isElement ? (
                   <>
+                    <Section title="פרטי הבדיקה">
                     <Field label="שם הסקר">
                       <Input value={report.placeName} onChange={(e) => update({ placeName: e.target.value })} placeholder="לדוגמה: בדיקת יציבות - אתר X" autoComplete="off" />
                     </Field>
@@ -745,14 +749,16 @@ export default function ReportEditor() {
                       <Input value={report.address} onChange={(e) => update({ address: e.target.value })} autoComplete="street-address" />
                     </Field>
                     <Field label="תאריך הבדיקה">
-                      <Input type="date" value={report.surveyDate} onChange={(e) => update({ surveyDate: e.target.value })} />
+                      <DateInput value={report.surveyDate} onChange={(v) => update({ surveyDate: v })} />
                     </Field>
                     <Field label="הקדמה (טקסט חופשי)">
                       <Textarea value={report.elementIntroText || ""} onChange={(e) => update({ elementIntroText: e.target.value })} rows={3} placeholder="פסקת פתיחה חופשית שתופיע מתחת לפרטי הדוח" />
                     </Field>
+                    </Section>
                   </>
                 ) : isWelfare ? (
                   <>
+                    <Section title="פרטי המסגרת">
                     <Field label="שם המסגרת">
                       <Input value={report.placeName} onChange={(e) => update({ placeName: e.target.value })} placeholder="שם המסגרת שנבדקה" autoComplete="organization" />
                     </Field>
@@ -771,47 +777,47 @@ export default function ReportEditor() {
                     <Field label="בעלות הנכס">
                       <Input value={report.welfarePropertyOwner || ""} onChange={(e) => update({ welfarePropertyOwner: e.target.value })} />
                     </Field>
-                    <Field label="שם המנהל">
-                      <Input value={report.welfareManagerName || ""} onChange={(e) => update({ welfareManagerName: e.target.value })} />
-                    </Field>
-                    <Field label="נייד המנהל">
-                      <Input value={report.welfareManagerPhone || ""} onChange={(e) => update({ welfareManagerPhone: e.target.value })} dir="ltr" />
-                    </Field>
                     <Field label="ייעוד המסגרת">
-                      <div className="flex gap-2 flex-wrap">
-                        {([
-                          { v: "outside_home", label: "מסגרת חוץ ביתית" },
-                          { v: "daily", label: "מסגרת יומית" },
-                          { v: "other", label: "אחר" },
-                        ] as const).map(({ v, label }) => (
-                          <button
-                            key={v}
-                            type="button"
-                            onClick={() => update({ welfarePurposeType: report.welfarePurposeType === v ? undefined : v })}
-                            className={cn(
-                              "rounded-lg border py-2 px-3 text-sm font-semibold transition-colors",
-                              report.welfarePurposeType === v
-                                ? "bg-primary text-primary-foreground border-primary"
-                                : "bg-background text-muted-foreground border-border hover:border-primary/50"
-                            )}
-                          >
-                            {label}
-                          </button>
-                        ))}
-                      </div>
+                      <ChoiceGroup
+                        layout="wrap"
+                        clearable
+                        label="ייעוד המסגרת"
+                        value={report.welfarePurposeType}
+                        onChange={(v) => update({ welfarePurposeType: v })}
+                        options={[
+                          { value: "outside_home", label: "מסגרת חוץ ביתית" },
+                          { value: "daily", label: "מסגרת יומית" },
+                          { value: "other", label: "אחר" },
+                        ] as const}
+                      />
                       {report.welfarePurposeType === "other" && (
                         <Input className="mt-2" value={report.welfarePurposeOther || ""} onChange={(e) => update({ welfarePurposeOther: e.target.value })} placeholder="פרט..." />
                       )}
                     </Field>
+                    </Section>
+
+                    <Section title="מנהל המסגרת">
+                    <FieldPair>
+                      <Field label="שם המנהל">
+                        <Input value={report.welfareManagerName || ""} onChange={(e) => update({ welfareManagerName: e.target.value })} />
+                      </Field>
+                      <Field label="נייד המנהל">
+                        <Input value={report.welfareManagerPhone || ""} onChange={(e) => update({ welfareManagerPhone: e.target.value })} dir="ltr" />
+                      </Field>
+                    </FieldPair>
+                    </Section>
+                    <Section title="המבדק">
                     <Field label="תאריך המבדק">
-                      <Input type="date" value={report.surveyDate} onChange={(e) => update({ surveyDate: e.target.value })} />
+                      <DateInput value={report.surveyDate} onChange={(v) => update({ surveyDate: v })} />
                     </Field>
                     <Field label="תמונת המסגרת">
                       <PhotoPicker value={report.coverPhoto} onChange={(u) => update({ coverPhoto: u })} label="צרף תמונה" />
                     </Field>
+                    </Section>
                   </>
                 ) : isEdu ? (
                   <>
+                    <Section title="פרטי המוסד">
                     <Field label="הישוב">
                       <Input value={report.city || ""} onChange={(e) => update({ city: e.target.value })} placeholder="לדוגמה: זכרון יעקב" />
                     </Field>
@@ -836,20 +842,26 @@ export default function ReportEditor() {
                     <Field label="טלפון המוסד">
                       <Input value={report.institutionPhone || ""} onChange={(e) => update({ institutionPhone: e.target.value })} placeholder="04-0000000" dir="ltr" />
                     </Field>
-                    <Field label="שם המנהל/ת">
-                      <Input value={report.principalName || ""} onChange={(e) => update({ principalName: e.target.value })} />
-                    </Field>
-                    <Field label="שם המפקח">
-                      <Input value={report.supervisorName || ""} onChange={(e) => update({ supervisorName: e.target.value })} />
-                    </Field>
+                    </Section>
+                    <Section title="משתתפים">
+                    <FieldPair>
+                      <Field label="שם המנהל/ת">
+                        <Input value={report.principalName || ""} onChange={(e) => update({ principalName: e.target.value })} />
+                      </Field>
+                      <Field label="שם המפקח">
+                        <Input value={report.supervisorName || ""} onChange={(e) => update({ supervisorName: e.target.value })} />
+                      </Field>
+                    </FieldPair>
                     <Field label="משתתפים מטעם המוסד החינוכי">
                       <Input value={report.institutionParticipants || ""} onChange={(e) => update({ institutionParticipants: e.target.value })} />
                     </Field>
                     <Field label="משתתפים מטעם הרשות">
                       <Input value={report.authorityParticipants || ""} onChange={(e) => update({ authorityParticipants: e.target.value })} placeholder='לדוגמה: קב"ט — שם' />
                     </Field>
+                    </Section>
+                    <Section title="המבדק">
                     <Field label="תאריך המבדק">
-                      <Input type="date" value={report.surveyDate} onChange={(e) => update({ surveyDate: e.target.value })} />
+                      <DateInput value={report.surveyDate} onChange={(v) => update({ surveyDate: v })} />
                     </Field>
                     <Field label="תמונת המוסד">
                       <PhotoPicker value={report.coverPhoto} onChange={(u) => update({ coverPhoto: u })} label="צרף תמונה" />
@@ -857,9 +869,11 @@ export default function ReportEditor() {
                     <Field label="הערות כלליות (אופציונלי)">
                       <Textarea value={report.generalNotes || ""} onChange={(e) => update({ generalNotes: e.target.value })} rows={3} placeholder="הערות שיופיעו לפני פירוט הממצאים" />
                     </Field>
+                    </Section>
                   </>
                 ) : (
                   <>
+                    <Section title="פרטי הדוח">
                     <Field label="שם המקום / העסק">
                       <Input value={report.placeName} onChange={(e) => update({ placeName: e.target.value })} placeholder="לדוגמה: בית קפה הגליל" autoComplete="organization" />
                     </Field>
@@ -870,26 +884,17 @@ export default function ReportEditor() {
                       <Input value={report.address} onChange={(e) => update({ address: e.target.value })} autoComplete="street-address" />
                     </Field>
                     <Field label="תאריך הסקר">
-                      <Input type="date" value={report.surveyDate} onChange={(e) => update({ surveyDate: e.target.value })} />
+                      <DateInput value={report.surveyDate} onChange={(v) => update({ surveyDate: v })} />
                     </Field>
+                    </Section>
+                    <Section title="סוג הדוח">
                     <Field label="סוג מסמך">
-                      <div className="flex gap-2">
-                        {(["survey", "approval"] as const).map((m) => (
-                          <button
-                            key={m}
-                            type="button"
-                            onClick={() => update({ reportMode: m })}
-                            className={cn(
-                              "flex-1 rounded-lg border py-2 text-sm font-semibold transition-colors",
-                              (report.reportMode ?? "survey") === m
-                                ? "bg-primary text-primary-foreground border-primary"
-                                : "bg-background text-muted-foreground border-border hover:border-primary/50"
-                            )}
-                          >
-                            {m === "survey" ? "סקר" : "אישור"}
-                          </button>
-                        ))}
-                      </div>
+                      <ChoiceGroup
+                        label="סוג מסמך"
+                        value={report.reportMode ?? "survey"}
+                        onChange={(v) => v && update({ reportMode: v })}
+                        options={[{ value: "survey", label: "סקר" }, { value: "approval", label: "אישור" }] as const}
+                      />
                     </Field>
                     {(!report.surveyType || report.surveyType === "accessibility") && (() => {
                       // The two certifications the report covers. Chosen only
@@ -904,30 +909,12 @@ export default function ReportEditor() {
                       return (
                         <Field label="הסמכות הדוח">
                           <div className="space-y-2">
-                            {([
-                              ["matos", 'מורשה נגישות מתו״ס', checks.matos, (v: boolean) => setScope(v, checks.service)] as const,
-                              ["service", "מורשה נגישות שירות", checks.service, (v: boolean) => setScope(checks.matos, v)] as const,
-                            ]).map(([key, label, checked, set]) => (
-                              <label
-                                key={key}
-                                className={cn(
-                                  "flex cursor-pointer select-none items-center gap-3 rounded-xl border-2 px-3 py-3 transition-colors",
-                                  checked ? "border-primary bg-primary/10" : "border-border bg-background",
-                                )}
-                              >
-                                <input
-                                  type="checkbox"
-                                  checked={checked}
-                                  onChange={(e) => set(e.target.checked)}
-                                  className="h-5 w-5 flex-shrink-0 accent-primary"
-                                />
-                                <span className={cn("text-sm font-semibold", checked && "text-primary")}>{label}</span>
-                              </label>
-                            ))}
+                            <CheckOption variant="tile" checked={checks.matos} onChange={(v) => setScope(v, checks.service)}>מורשה נגישות מתו״ס</CheckOption>
+                            <CheckOption variant="tile" checked={checks.service} onChange={(v) => setScope(checks.matos, v)}>מורשה נגישות שירות</CheckOption>
                           </div>
-                          <p className="mt-2 text-xs text-muted-foreground">
-                            כותרת הדוח: <strong>{`${(report.reportMode ?? "survey") === "approval" ? "אישור" : "סקר"} ${accessibilityScopeLabel(accessibilityScopeOf(report))}`}</strong>
-                          </p>
+                          <Hint>
+                            כותרת הדוח: <strong className="font-semibold text-foreground">{`${(report.reportMode ?? "survey") === "approval" ? "אישור" : "סקר"} ${accessibilityScopeLabel(accessibilityScopeOf(report))}`}</strong>
+                          </Hint>
                         </Field>
                       );
                     })()}
@@ -946,12 +933,16 @@ export default function ReportEditor() {
                       )}
                     </Field>
                     )}
+                    </Section>
+
+                    <Section title="שער והערות">
                     <Field label="תמונת שער">
                       <PhotoPicker value={report.coverPhoto} onChange={(u) => update({ coverPhoto: u })} label="צרף תמונת חזית" />
                     </Field>
                     <Field label="הערות כלליות (אופציונלי)">
                       <Textarea value={report.generalNotes || ""} onChange={(e) => update({ generalNotes: e.target.value })} rows={4} placeholder="הערות שיופיעו בעמוד התקציר" />
                     </Field>
+                    </Section>
                   </>
                 )}
               </>
@@ -960,19 +951,15 @@ export default function ReportEditor() {
         </div>
 
         {/* CHECKLIST SECTION */}
-        <div className="space-y-3 pb-20">
+        <div className="ds-stack pb-20">
           {/* Form 8 doesn't use the generic findings/items list at all — its
               content lives in form8Requirements (Part D), rendered further
               below as its own dedicated section. */}
           {report.surveyType !== "accessibility_form_8" && report.surveyType !== "accessibility_form_8_event" && (
           <>
-          <div className="flex items-center gap-3 pt-2">
-            <div className="flex-1 h-px bg-border" />
-            <span className="text-xs font-semibold text-muted-foreground">
-              {report.surveyType === "element_stability" ? "אלמנטים" : report.surveyType === "risk_survey" ? "מפגעים" : "ממצאים"} ({report.items.length})
-            </span>
-            <div className="flex-1 h-px bg-border" />
-          </div>
+          <SectionHeading count={report.items.length} className="pt-2">
+            {report.surveyType === "element_stability" ? "אלמנטים" : report.surveyType === "risk_survey" ? "מפגעים" : "ממצאים"}
+          </SectionHeading>
 
           {/* Risk survey: bulk photo upload — each selected photo becomes its own finding */}
           {report.surveyType === "risk_survey" && (
@@ -1019,7 +1006,7 @@ export default function ReportEditor() {
                 )}
               </div>
               {findingTerms.length > 0 && (
-                <p className="text-xs text-muted-foreground">
+                <p className="ds-hint">
                   {matchingCount === 0 ? "לא נמצאו ממצאים מתאימים" : `מוצגים ${matchingCount} מתוך ${report.items.length} ממצאים`}
                 </p>
               )}
@@ -1078,8 +1065,8 @@ export default function ReportEditor() {
                         label="צרף תמונת המפגע"
                       />
                     )}
-                    <div>
-                      <Label className="mb-1 block text-xs font-semibold text-foreground">תיאור המפגע</Label>
+                    <div className="ds-field">
+                      <FieldLabel>תיאור המפגע</FieldLabel>
                       <Textarea
                         value={item.fieldNotes || ""}
                         onChange={(e) => updateItem(item.id, { fieldNotes: e.target.value })}
@@ -1093,7 +1080,6 @@ export default function ReportEditor() {
             }
             // ── Element stability: dedicated element card ──
             if (report.surveyType === "element_stability") {
-              const isOk = item.status === "compliant";
               const elementPhotos = itemPhotos(item);
               return (
                 <div key={item.id} className="rounded-2xl border border-border border-r-4 border-r-[#0f766e] bg-card shadow-soft animate-fade-in overflow-hidden">
@@ -1107,12 +1093,12 @@ export default function ReportEditor() {
                     </div>
                   </div>
                   <div className="px-4 py-3 space-y-3">
-                    <div>
-                      <Label className="mb-1 block text-xs font-semibold text-foreground">תיאור האלמנט</Label>
+                    <div className="ds-field">
+                      <FieldLabel>תיאור האלמנט</FieldLabel>
                       <Textarea value={item.title} onChange={(e) => updateItem(item.id, { title: e.target.value })} placeholder="תיאור האלמנט שנבדק..." rows={2} />
                     </div>
-                    <div>
-                      <Label className="mb-1 block text-xs font-semibold text-foreground">תמונות האלמנט (אופציונלי)</Label>
+                    <div className="ds-field">
+                      <FieldLabel>תמונות האלמנט (אופציונלי)</FieldLabel>
                       <div className="space-y-2">
                         {elementPhotos.length > 0 && (
                           <div className={cn("grid gap-1.5", elementPhotos.length === 1 ? "grid-cols-1" : "grid-cols-2")}>
@@ -1146,25 +1132,20 @@ export default function ReportEditor() {
                         />
                       </div>
                     </div>
-                    <div>
-                      <Label className="mb-1 block text-xs font-semibold text-foreground">סטטוס</Label>
-                      <div className="flex gap-2">
-                        <button
-                          type="button"
-                          onClick={() => updateItem(item.id, { status: "compliant" })}
-                          className={cn("flex-1 rounded-lg border-2 py-2 text-sm font-bold transition-colors",
-                            isOk ? "border-success bg-success/15 text-success ring-2 ring-success/40" : "border-border bg-background text-muted-foreground hover:border-success/50")}
-                        >תקין</button>
-                        <button
-                          type="button"
-                          onClick={() => updateItem(item.id, { status: "non_compliant" })}
-                          className={cn("flex-1 rounded-lg border-2 py-2 text-sm font-bold transition-colors",
-                            item.status === "non_compliant" ? "border-destructive bg-destructive/10 text-destructive ring-2 ring-destructive/30" : "border-border bg-background text-muted-foreground hover:border-destructive/50")}
-                        >לא תקין</button>
-                      </div>
+                    <div className="ds-field">
+                      <FieldLabel>סטטוס</FieldLabel>
+                      <ChoiceGroup
+                        label="סטטוס"
+                        value={item.status === "compliant" || item.status === "non_compliant" ? item.status : undefined}
+                        onChange={(v) => v && updateItem(item.id, { status: v })}
+                        options={[
+                          { value: "compliant", label: "תקין", tone: "positive" },
+                          { value: "non_compliant", label: "לא תקין", tone: "negative" },
+                        ] as const}
+                      />
                     </div>
-                    <div>
-                      <Label className="mb-1 block text-xs font-semibold text-foreground">חישוב / מלל טכני (אופציונלי)</Label>
+                    <div className="ds-field">
+                      <FieldLabel>חישוב / מלל טכני (אופציונלי)</FieldLabel>
                       <Textarea value={item.fieldNotes || ""} onChange={(e) => updateItem(item.id, { fieldNotes: e.target.value })} placeholder="נוסחאות, חישובים, יחידות — כל תווי המקלדת נתמכים..." rows={3} dir="rtl" style={{ unicodeBidi: "plaintext" }} />
                     </div>
                   </div>
@@ -1202,7 +1183,7 @@ export default function ReportEditor() {
                       the client reads and acts on, so it is edited here —
                       in place, in the box it is printed in. */}
                   <div className="mt-1.5 rounded-lg bg-primary/5 border border-primary/15 px-2.5 py-1.5">
-                    <Label className="mb-0.5 block text-xs font-semibold text-primary">פתרון</Label>
+                    <FieldLabel className="mb-0.5 text-primary">פתרון</FieldLabel>
                     <AutoTextarea
                       value={item.suggestedCorrection || ""}
                       onChange={(e) => updateItem(item.id, { suggestedCorrection: e.target.value || undefined })}
@@ -1229,8 +1210,8 @@ export default function ReportEditor() {
                 <div className="px-4 py-3 space-y-3">
                   {/* A finding can carry as many photos as the consultant
                       took of it. Append mode: each one joins the others. */}
-                  <div>
-                    <Label className="mb-1 block text-xs font-semibold text-foreground">תמונות מצב קיים</Label>
+                  <div className="ds-field">
+                    <FieldLabel>תמונות מצב קיים</FieldLabel>
                     <div className="space-y-2">
                       {fieldPhotos.length > 0 && (
                         <div className={cn("grid gap-1.5", fieldPhotos.length === 1 ? "grid-cols-1" : "grid-cols-2")}>
@@ -1263,10 +1244,10 @@ export default function ReportEditor() {
                     </div>
                   </div>
 
-                  <div>
-                    <Label className="mb-1 block text-xs font-semibold text-foreground">
+                  <div className="ds-field">
+                    <FieldLabel>
                       {item.documentation ? "תיאור" : "פירוט מצב קיים"}
-                    </Label>
+                    </FieldLabel>
                     <Textarea
                       value={item.fieldNotes || ""}
                       onChange={(e) => updateItem(item.id, { fieldNotes: e.target.value })}
@@ -1283,28 +1264,22 @@ export default function ReportEditor() {
                       they print in their own section, with no number, no
                       status and no cost. */}
                   {report.surveyType === "general_safety" && (
-                    <label className="flex cursor-pointer select-none items-start gap-2.5 rounded-xl border border-border bg-muted/40 px-3 py-2.5">
-                      <input
-                        type="checkbox"
-                        checked={!!item.documentation}
-                        onChange={(e) => updateItem(item.id, {
-                          documentation: e.target.checked ? true : undefined,
-                          ...(e.target.checked ? { includeInCost: false, priority: undefined } : {}),
-                        })}
-                        className="mt-0.5 h-4 w-4 shrink-0 accent-primary"
-                      />
-                      <span className="text-xs leading-relaxed">
-                        <span className="font-semibold text-foreground">תיעוד, לא ליקוי</span>
-                        <span className="block text-muted-foreground">
-                          תמונה שמתארת את המקום או האירוע. תודפס בנפרד, בלי מספור ממצא ובלי עלות.
-                        </span>
-                      </span>
-                    </label>
+                    <CheckOption
+                      variant="tile"
+                      checked={!!item.documentation}
+                      onChange={(v) => updateItem(item.id, {
+                        documentation: v ? true : undefined,
+                        ...(v ? { includeInCost: false, priority: undefined } : {}),
+                      })}
+                      description="תמונה שמתארת את המקום או האירוע. תודפס בנפרד, בלי מספור ממצא ובלי עלות."
+                    >
+                      <span className="font-semibold">תיעוד, לא ליקוי</span>
+                    </CheckOption>
                   )}
 
                   {report.surveyType && report.surveyType !== "accessibility" && (
                   <div className="flex items-center gap-2">
-                    <Label className="shrink-0 text-xs text-muted-foreground">קדימות</Label>
+                    <FieldLabel className="shrink-0">קדימות</FieldLabel>
                     {([0, 1, 2] as const).map((p) => (
                       <button
                         key={p}
@@ -1326,7 +1301,7 @@ export default function ReportEditor() {
 
                   {report.surveyType !== "general_safety" && (
                   <div className="flex flex-wrap items-center gap-2">
-                    <Label className="shrink-0 text-xs text-muted-foreground">מחיר יחידה (₪)</Label>
+                    <FieldLabel className="shrink-0">מחיר יחידה (₪)</FieldLabel>
                     <Input
                       type="number"
                       inputMode="numeric"
@@ -1336,7 +1311,7 @@ export default function ReportEditor() {
                       className="h-9 w-24 min-w-0"
                       placeholder="0"
                     />
-                    <Label className="shrink-0 text-xs text-muted-foreground">כמות</Label>
+                    <FieldLabel className="shrink-0">כמות</FieldLabel>
                     <Input
                       type="number"
                       inputMode="numeric"
@@ -1348,7 +1323,7 @@ export default function ReportEditor() {
                       placeholder="1"
                     />
                     {(item.quantity ?? 1) > 1 && item.estimatedCost > 0 && (
-                      <span className="text-xs text-muted-foreground">
+                      <span className="ds-hint">
                         = ₪{(item.estimatedCost * (item.quantity ?? 1)).toLocaleString()}
                       </span>
                     )}
@@ -1372,7 +1347,7 @@ export default function ReportEditor() {
           {/* Risk surveys had no way to add a hazard at all: every one of
               them had to arrive as a photograph, so a hazard noticed without
               a camera to hand could not be written down. */}
-          <Button onClick={() => { setFindingQuery(""); addItem(); }} variant="outline" className="w-full gap-2 rounded-2xl border-2 border-[#1e3a8a] text-[#1e3a8a] font-bold hover:bg-[#1e3a8a]/10">
+          <Button onClick={() => { setFindingQuery(""); addItem(); }} variant="outline" className="w-full gap-2 rounded-md border-primary/60 font-bold text-primary hover:bg-primary/10 hover:text-primary">
             <Plus className="h-4 w-4" /> {report.surveyType === "element_stability"
               ? "אלמנט חדש"
               : report.surveyType === "risk_survey" ? "מפגע חדש" : "ממצא חדש"}
@@ -1418,41 +1393,25 @@ export default function ReportEditor() {
             };
             return (
               <>
-                <div dir="rtl" className="rounded-2xl border-2 border-primary/20 bg-card p-4 space-y-3">
-                  <h3 className="font-bold text-sm text-primary">חלק ג' — חוות הדעת</h3>
-                  <label className="flex items-start gap-2.5 cursor-pointer select-none">
-                    <input
-                      type="checkbox"
-                      checked={!!report.form8BuildingApproved}
-                      onChange={(e) => update({ form8BuildingApproved: e.target.checked })}
-                      className="mt-0.5 h-4 w-4 shrink-0 accent-primary"
-                    />
-                    <span className="text-sm leading-relaxed">
+                <Section title="חלק ג' — חוות הדעת" bodyClassName="space-y-3">
+                  <div className="space-y-3">
+                    <CheckOption checked={!!report.form8BuildingApproved} onChange={(v) => update({ form8BuildingApproved: v })}>
                       הוראות הנגישות החלות על העסק מכוח תקנות הנגישות לבניין קיים/חדש מתקיימות.
-                    </span>
-                  </label>
-                  <label className="flex items-start gap-2.5 cursor-pointer select-none">
-                    <input
-                      type="checkbox"
-                      checked={!!report.form8ServiceApproved}
-                      onChange={(e) => update({ form8ServiceApproved: e.target.checked })}
-                      className="mt-0.5 h-4 w-4 shrink-0 accent-primary"
-                    />
-                    <span className="text-sm leading-relaxed">
+                    </CheckOption>
+                    <CheckOption checked={!!report.form8ServiceApproved} onChange={(v) => update({ form8ServiceApproved: v })}>
                       הוראות הנגישות החלות על העסק מכוח תקנות הנגישות לשירות מתקיימות.
-                    </span>
-                  </label>
+                    </CheckOption>
+                  </div>
                   <Field label="יום הכרת הנתונים">
-                    <Input type="date" value={report.form8InspectionDataDate || ""} onChange={(e) => update({ form8InspectionDataDate: e.target.value })} />
+                    <DateInput value={report.form8InspectionDataDate || ""} onChange={(v) => update({ form8InspectionDataDate: v })} />
                   </Field>
                   <Field label="תאריך חוות הדעת (ליד חתימת המורשה)">
-                    <Input type="date" value={report.form8OpinionDate || ""} onChange={(e) => update({ form8OpinionDate: e.target.value })} />
+                    <DateInput value={report.form8OpinionDate || ""} onChange={(v) => update({ form8OpinionDate: v })} />
                   </Field>
-                </div>
+                </Section>
 
-                <div dir="rtl" className="rounded-2xl border-2 border-primary/20 bg-card p-4 space-y-2">
-                  <h3 className="font-bold text-sm text-primary">חלק ד' — התאמות נגישות בבניין קיים שאינן באחריות בעל העסק</h3>
-                  <p className="text-xs text-muted-foreground">
+                <Section title="חלק ד' — התאמות נגישות בבניין קיים שאינן באחריות בעל העסק" bodyClassName="space-y-2">
+                  <p className="ds-hint">
                     יש למלא רק עבור עסק בבניין ציבורי קיים שהיתר הקמתו הוגש לפני 1.8.2009. יש להזין את התייחסותך לכל סעיף.
                   </p>
                   {requirements.map((req, i) => {
@@ -1464,7 +1423,7 @@ export default function ReportEditor() {
                     const def = FORM8_REQUIREMENTS[i];
                     return (
                     <div key={req.id} className="rounded-xl border border-border bg-background p-3 space-y-2">
-                      <div className="flex items-start gap-2 text-xs font-semibold text-foreground">
+                      <div className="ds-field-label flex items-start gap-2">
                         <span className="shrink-0 text-muted-foreground">{i + 1}.</span>
                         <span>{def?.label}</span>
                       </div>
@@ -1493,7 +1452,7 @@ export default function ReportEditor() {
                           aria-label={`הגדל את טבלת ${def.label}`}
                         >
                           <img src={def.image} alt={`טבלת ${def.label} מתוך התקן`} className="w-full rounded bg-white" />
-                          <span className="mt-1 block text-[10px] text-muted-foreground">טבלת התקן — הקש להגדלה</span>
+                          <span className="ds-hint mt-1 block">טבלת התקן — הקש להגדלה</span>
                         </button>
                       )}
 
@@ -1506,17 +1465,16 @@ export default function ReportEditor() {
                         className="text-sm"
                       />
                       {req.id === 4 && (
-                        <p className="text-[10px] text-muted-foreground">
+                        <p className="ds-hint">
                           מספר העמדות שתכתוב כאן ממלא את סעיף 6 (מושבים מותאמים) וסעיף 7 (חניות נגישות). שינוי המספר כאן מעדכן אותם מחדש — עריכה ידנית שלהם נשמרת עד לשינוי הבא.
                         </p>
                       )}
                     </div>
                     );
                   })}
-                </div>
+                </Section>
 
-                <div dir="rtl" className="rounded-2xl border-2 border-primary/20 bg-card p-4 space-y-3">
-                  <h3 className="font-bold text-sm text-primary">אישור בעל העסק לעניין העברת הרשימה לחייב</h3>
+                <Section title="אישור בעל העסק לעניין העברת הרשימה לחייב" bodyClassName="space-y-3">
                   <Field label="שם בעל העסק (החתום)">
                     <Input
                       value={report.form8OwnerDeclarationName ?? report.form8BusinessOwnerName ?? ""}
@@ -1527,28 +1485,23 @@ export default function ReportEditor() {
                     <PhotoPicker value={report.form8OwnerSignature} onChange={(u) => update({ form8OwnerSignature: u })} aspect="video" label="העלה חתימה" />
                   </Field>
                   <Field label="תאריך חתימת בעל העסק (אופציונלי)">
-                    <Input type="date" value={report.form8OwnerSignatureDate || ""} onChange={(e) => update({ form8OwnerSignatureDate: e.target.value })} />
+                    <DateInput value={report.form8OwnerSignatureDate || ""} onChange={(v) => update({ form8OwnerSignatureDate: v })} />
                   </Field>
-                </div>
+                </Section>
               </>
             );
           })()}
 
           {/* Risk survey — fencing guidance note (once, at the end) */}
           {report.surveyType === "risk_survey" && (
-            <div dir="rtl" className="rounded-2xl border-2 border-primary/20 bg-card p-4 space-y-2">
-              <div className="flex items-center justify-between">
-                <h3 className="font-bold text-sm text-primary">הנחיה בנושא גידור</h3>
-                <label className="flex items-center gap-1.5 text-xs text-muted-foreground cursor-pointer select-none">
-                  <input
-                    type="checkbox"
-                    checked={report.riskFencingNoteEnabled !== false}
-                    onChange={(e) => update({ riskFencingNoteEnabled: e.target.checked })}
-                    className="h-4 w-4 accent-primary"
-                  />
+            <Section
+              title="הנחיה בנושא גידור"
+              actions={
+                <CheckOption checked={report.riskFencingNoteEnabled !== false} onChange={(v) => update({ riskFencingNoteEnabled: v })} className="text-xs text-muted-foreground">
                   הצג בדוח
-                </label>
-              </div>
+                </CheckOption>
+              }
+            >
               {report.riskFencingNoteEnabled !== false && (
                 <Textarea
                   value={report.riskFencingNote ?? RISK_SURVEY_DEFAULT_FENCING_NOTE}
@@ -1556,7 +1509,7 @@ export default function ReportEditor() {
                   rows={3}
                 />
               )}
-            </div>
+            </Section>
           )}
 
           {/* Element stability — notes, result, editable terms, valid-until */}
@@ -1565,54 +1518,40 @@ export default function ReportEditor() {
             const terms = report.stabilityTerms ?? settingsDefaults ?? [...ELEMENT_STABILITY_DEFAULT_TERMS];
             const setTerms = (next: string[]) => update({ stabilityTerms: next });
             return (
-              <div className="space-y-4">
-                <div dir="rtl" className="rounded-2xl border-2 border-primary/20 bg-card p-4 space-y-2">
-                  <h3 className="font-bold text-sm text-primary">הערות</h3>
+              <div className="ds-stack">
+                <Section title="הערות" bodyClassName="space-y-2">
                   <Textarea value={report.elementNotes || ""} onChange={(e) => update({ elementNotes: e.target.value })} rows={4} placeholder="טקסט חופשי — פסקאות, רשימות, סימנים מיוחדים..." dir="rtl" style={{ unicodeBidi: "plaintext" }} />
-                </div>
+                </Section>
 
-                <div dir="rtl" className="rounded-2xl border-2 border-primary/20 bg-card p-4 space-y-3">
-                  <h3 className="font-bold text-sm text-primary">תוצאת הבדיקה</h3>
-                  <div className="flex gap-2">
-                    <button type="button" onClick={() => update({ elementStabilityStatus: "stable" })}
-                      className={cn("flex-1 rounded-lg border-2 py-2.5 text-sm font-bold transition-colors",
-                        report.elementStabilityStatus === "stable" ? "border-success bg-success/15 text-success ring-2 ring-success/40" : "border-border bg-background text-muted-foreground hover:border-success/50")}
-                    >המתקנים נמצאו יציבים</button>
-                    <button type="button" onClick={() => update({ elementStabilityStatus: "unstable" })}
-                      className={cn("flex-1 rounded-lg border-2 py-2.5 text-sm font-bold transition-colors",
-                        report.elementStabilityStatus === "unstable" ? "border-destructive bg-destructive/10 text-destructive ring-2 ring-destructive/30" : "border-border bg-background text-muted-foreground hover:border-destructive/50")}
-                    >המתקנים נמצאו לא יציבים</button>
-                  </div>
+                <Section title="תוצאת הבדיקה" bodyClassName="space-y-3">
+                  <ChoiceGroup
+                    label="תוצאת הבדיקה"
+                    value={report.elementStabilityStatus}
+                    onChange={(v) => v && update({ elementStabilityStatus: v })}
+                    options={[
+                      { value: "stable", label: "המתקנים נמצאו יציבים", tone: "positive" },
+                      { value: "unstable", label: "המתקנים נמצאו לא יציבים", tone: "negative" },
+                    ] as const}
+                  />
                   <Field label="תוקף הבדיקה עד תאריך ושעה (סעיף 8 ברשימה)">
-                    <Input type="datetime-local" value={report.elementValidUntil || ""} onChange={(e) => update({ elementValidUntil: e.target.value })} />
+                    <DateInput type="datetime-local" placeholder="בחירת תאריך ושעה" value={report.elementValidUntil} onChange={(v) => update({ elementValidUntil: v })} />
                   </Field>
                   <Field label="סוג מסמך">
-                    <div className="flex gap-2">
-                      {(["survey", "approval"] as const).map((m) => (
-                        <button
-                          key={m}
-                          type="button"
-                          onClick={() => update({ reportMode: m })}
-                          className={cn(
-                            "flex-1 rounded-lg border py-2 text-sm font-semibold transition-colors",
-                            (report.reportMode ?? "survey") === m
-                              ? "bg-primary text-primary-foreground border-primary"
-                              : "bg-background text-muted-foreground border-border hover:border-primary/50"
-                          )}
-                        >
-                          {m === "survey" ? "דוח" : "אישור"}
-                        </button>
-                      ))}
-                    </div>
+                    <ChoiceGroup
+                        label="סוג מסמך"
+                        value={report.reportMode ?? "survey"}
+                        onChange={(v) => v && update({ reportMode: v })}
+                        options={[{ value: "survey", label: "דוח" }, { value: "approval", label: "אישור" }] as const}
+                      />
                   </Field>
-                </div>
+                </Section>
 
-                <div dir="rtl" className="rounded-2xl border-2 border-primary/20 bg-card p-4 space-y-2">
-                  <div className="flex items-center justify-between">
-                    <h3 className="font-bold text-sm text-primary">רשימת התנאים הקבועה</h3>
-                    <button type="button" onClick={() => update({ stabilityTerms: undefined })} className="text-sm text-muted-foreground underline hover:text-primary">שחזר ברירת מחדל</button>
-                  </div>
-                  <p className="text-xs text-muted-foreground">ניתן לערוך, להוסיף, למחוק ולשנות סדר. הכיתוב "{"{validUntil}"}" יוחלף בתאריך התוקף.{report.elementStabilityStatus === "unstable" ? " במצב \"לא יציבים\" סעיפים 1, 3, 4, 8 לא יופיעו בדוח." : ""}</p>
+                <Section
+                  title="רשימת התנאים הקבועה"
+                  bodyClassName="space-y-2"
+                  actions={<SectionAction icon={RotateCcw} onClick={() => update({ stabilityTerms: undefined })}>שחזר ברירת מחדל</SectionAction>}
+                >
+                  <p className="ds-hint">ניתן לערוך, להוסיף, למחוק ולשנות סדר. הכיתוב "{"{validUntil}"}" יוחלף בתאריך התוקף.{report.elementStabilityStatus === "unstable" ? " במצב \"לא יציבים\" סעיפים 1, 3, 4, 8 לא יופיעו בדוח." : ""}</p>
                   {terms.map((t, i) => {
                     const hiddenWhenUnstable = report.elementStabilityStatus === "unstable" && ELEMENT_STABILITY_STABLE_ONLY_INDICES.includes(i);
                     return (
@@ -1628,7 +1567,7 @@ export default function ReportEditor() {
                     );
                   })}
                   <button type="button" onClick={() => setTerms([...terms, ""])} className="w-full rounded-lg border border-dashed border-border py-2 text-xs font-semibold text-muted-foreground hover:border-primary/50 hover:text-primary">+ הוסף סעיף</button>
-                </div>
+                </Section>
               </div>
             );
           })()}
@@ -1648,29 +1587,19 @@ export default function ReportEditor() {
             const selected = isRisk ? riskApprovals(report) : (report.requiredApprovals ?? []);
             const custom = selected.filter((a) => !PREDEFINED.includes(a));
             return (
-              <div dir="rtl" className="rounded-2xl border-2 border-primary/20 bg-card p-4 space-y-3">
-                <h3 className="font-bold text-sm text-primary">אישורים נדרשים</h3>
+              <Section title="אישורים נדרשים" bodyClassName="space-y-3">
                 {PREDEFINED.map((approval) => (
-                  <label key={approval} className="flex items-center gap-2.5 cursor-pointer select-none">
-                    <input
-                      type="checkbox"
-                      checked={selected.includes(approval)}
-                      onChange={(e) => {
-                        update({
-                          requiredApprovals: e.target.checked
-                            ? [...selected, approval]
-                            : selected.filter((a) => a !== approval),
-                        });
-                      }}
-                      className="h-4 w-4 accent-primary"
-                    />
-                    <span className="text-sm">{approval}</span>
-                  </label>
+                  <CheckOption
+                    key={approval}
+                    checked={selected.includes(approval)}
+                    onChange={(v) => update({ requiredApprovals: v ? [...selected, approval] : selected.filter((a) => a !== approval) })}
+                  >
+                    {approval}
+                  </CheckOption>
                 ))}
                 {custom.map((approval) => (
-                  <div key={approval} className="flex items-center gap-2.5">
-                    <input type="checkbox" checked readOnly className="h-4 w-4 accent-primary" />
-                    <span className="text-sm flex-1">{approval}</span>
+                  <div key={approval} className="flex items-start gap-2">
+                    <CheckOption checked disabled onChange={() => {}} className="flex-1 !opacity-100">{approval}</CheckOption>
                     <button
                       type="button"
                       onClick={() => update({ requiredApprovals: selected.filter((a) => a !== approval) })}
@@ -1690,7 +1619,7 @@ export default function ReportEditor() {
                       }
                     }}
                     placeholder="הוסף אישור נוסף..."
-                    className="flex-1 rounded-lg border border-border bg-background px-3 py-1.5 text-sm focus:outline-none focus:ring-2 focus:ring-primary/40"
+                    className="h-[var(--control-height)] min-w-0 flex-1 rounded-md border border-input bg-card px-3 text-base md:text-sm"
                   />
                   <button
                     type="button"
@@ -1701,12 +1630,12 @@ export default function ReportEditor() {
                         setCustomApprovalInput("");
                       }
                     }}
-                    className="rounded-lg border border-primary bg-primary/10 px-3 py-1.5 text-xs font-semibold text-primary disabled:opacity-40"
+                    className="h-[var(--control-height)] rounded-md border border-primary bg-primary/10 px-4 text-sm font-semibold text-primary disabled:opacity-40"
                   >
                     הוסף
                   </button>
                 </div>
-              </div>
+              </Section>
             );
           })()}
 
@@ -1718,16 +1647,12 @@ export default function ReportEditor() {
             const lines = riskDisclaimerDrafts(report);
             const setLines = (next: string[]) => update({ riskDisclaimers: next });
             return (
-              <div dir="rtl" className="rounded-2xl border-2 border-primary/20 bg-card p-4 space-y-2">
-                <div className="flex items-center justify-between">
-                  <h3 className="font-bold text-sm text-primary">הערות וסייגים</h3>
-                  <button
-                    type="button"
-                    onClick={() => update({ riskDisclaimers: undefined })}
-                    className="text-sm text-muted-foreground underline hover:text-primary"
-                  >שחזר ברירת מחדל</button>
-                </div>
-                <p className="text-xs text-muted-foreground">
+              <Section
+                title="הערות וסייגים"
+                bodyClassName="space-y-2"
+                actions={<SectionAction icon={RotateCcw} onClick={() => update({ riskDisclaimers: undefined })}>שחזר ברירת מחדל</SectionAction>}
+              >
+                <p className="ds-hint">
                   מופיעים בדוח מתחת לאישורים הנדרשים. ניתן לערוך, להוסיף, למחוק ולשנות סדר.
                 </p>
                 {lines.map((line, i) => (
@@ -1754,206 +1679,136 @@ export default function ReportEditor() {
                   onClick={() => setLines([...lines, ""])}
                   className="w-full rounded-lg border border-dashed border-border py-2 text-xs font-semibold text-muted-foreground hover:border-primary/50 hover:text-primary"
                 >+ הוסף סעיף</button>
-              </div>
+              </Section>
             );
           })()}
 
           {/* Opinion summary section — accessibility opinion only for accessibility;
               general_safety keeps its own findings summary. Hidden for all others. */}
           {(report.surveyType === "accessibility" || report.surveyType === "general_safety") && (
-          <div dir="rtl" className="rounded-2xl border-2 border-primary/30 bg-card p-4 space-y-3">
+          <Section title={report.surveyType === "general_safety" ? "סיכום ממצאי הבדיקה" : "סיכום חוות הדעת של מורשה הנגישות"}>
             {report.surveyType === "general_safety" ? (
-              <>
-                <h3 className="font-bold text-sm text-primary">סיכום ממצאי הבדיקה:</h3>
-                <div className="flex flex-col gap-2">
-                  <button
-                    onClick={() => update({ accessibilityComplianceStatus: report.accessibilityComplianceStatus === "yes" ? undefined : "yes" })}
-                    className={cn(
-                      "rounded-xl border-2 py-3 px-4 text-sm font-bold text-right transition-colors",
-                      report.accessibilityComplianceStatus === "yes"
-                        ? "border-success bg-success/15 text-success ring-2 ring-success/40"
-                        : "border-border bg-background text-muted-foreground hover:border-success/50 hover:text-success"
-                    )}
-                  >
-                    המקום נמצא בטיחותי - האישור מותנה בהמצאת האישורים הנדרשים
-                  </button>
-                  <button
-                    onClick={() => update({ accessibilityComplianceStatus: report.accessibilityComplianceStatus === "safe" ? undefined : "safe" })}
-                    className={cn(
-                      "rounded-xl border-2 py-3 px-4 text-sm font-bold text-right transition-colors",
-                      report.accessibilityComplianceStatus === "safe"
-                        ? "border-success bg-success/15 text-success ring-2 ring-success/40"
-                        : "border-border bg-background text-muted-foreground hover:border-success/50 hover:text-success"
-                    )}
-                  >
-                    המקום נמצא בטיחותי !
-                  </button>
-                  <button
-                    onClick={() => update({ accessibilityComplianceStatus: report.accessibilityComplianceStatus === "no" ? undefined : "no" })}
-                    className={cn(
-                      "rounded-xl border-2 py-3 px-4 text-sm font-bold text-right transition-colors",
-                      report.accessibilityComplianceStatus === "no"
-                        ? "border-destructive bg-destructive/10 text-destructive ring-2 ring-destructive/30"
-                        : "border-border bg-background text-muted-foreground hover:border-destructive/50 hover:text-destructive"
-                    )}
-                  >
-                    לאחר טיפול בליקויים יש לזמן ביקורת נוספת
-                  </button>
-                </div>
-              </>
+              <ChoiceGroup
+                layout="column"
+                clearable
+                label="סיכום ממצאי הבדיקה"
+                value={report.accessibilityComplianceStatus}
+                onChange={(v) => update({ accessibilityComplianceStatus: v })}
+                options={[
+                  { value: "yes", label: "המקום נמצא בטיחותי - האישור מותנה בהמצאת האישורים הנדרשים", tone: "positive" },
+                  { value: "safe", label: "המקום נמצא בטיחותי !", tone: "positive" },
+                  { value: "no", label: "לאחר טיפול בליקויים יש לזמן ביקורת נוספת", tone: "negative" },
+                ] as const}
+              />
             ) : (
-              <>
-                <h3 className="font-bold text-sm text-primary">סיכום חוות הדעת של מורשה הנגישות:</h3>
-                <p className="text-sm text-foreground leading-relaxed">
-                  האם בוצעו בעסק כל התאמות הנגישות וההוראות החלות עליו לפי התקנות?
-                </p>
-                <div className="flex gap-3">
-                  <button
-                    onClick={() => update({ accessibilityComplianceStatus: report.accessibilityComplianceStatus === "yes" ? undefined : "yes" })}
-                    className={cn(
-                      "flex-1 rounded-xl border-2 py-3 text-sm font-bold transition-colors",
-                      report.accessibilityComplianceStatus === "yes"
-                        ? "border-success bg-success/15 text-success ring-2 ring-success/40"
-                        : "border-border bg-background text-muted-foreground hover:border-success/50 hover:text-success"
-                    )}
-                  >
-                    כן
-                  </button>
-                  <button
-                    onClick={() => update({ accessibilityComplianceStatus: report.accessibilityComplianceStatus === "no" ? undefined : "no" })}
-                    className={cn(
-                      "flex-1 rounded-xl border-2 py-3 text-sm font-bold transition-colors",
-                      report.accessibilityComplianceStatus === "no"
-                        ? "border-destructive bg-destructive/10 text-destructive ring-2 ring-destructive/30"
-                        : "border-border bg-background text-muted-foreground hover:border-destructive/50 hover:text-destructive"
-                    )}
-                  >
-                    לא
-                  </button>
-                </div>
-              </>
+              <Field label="האם בוצעו בעסק כל התאמות הנגישות וההוראות החלות עליו לפי התקנות?">
+                <ChoiceGroup
+                  clearable
+                  label="האם בוצעו בעסק כל התאמות הנגישות"
+                  value={report.accessibilityComplianceStatus === "yes" || report.accessibilityComplianceStatus === "no" ? report.accessibilityComplianceStatus : undefined}
+                  onChange={(v) => update({ accessibilityComplianceStatus: v })}
+                  options={[
+                    { value: "yes", label: "כן", tone: "positive" },
+                    { value: "no", label: "לא", tone: "negative" },
+                  ] as const}
+                />
+              </Field>
             )}
-          </div>
+          </Section>
           )}
           {/* How long it holds, and the closing clauses — general_safety only */}
           {report.surveyType === "general_safety" && (
-            <div dir="rtl" className="rounded-2xl border-2 border-primary/20 bg-card p-4 space-y-4">
-              <div>
-                <Label className="text-sm font-bold text-primary">תוקף האישור</Label>
-                <p className="mt-0.5 text-xs text-muted-foreground">
-                  אישור לאירוע אחד ניתן לערב אחד. השאר ריק אם האישור אינו מוגבל בזמן.
-                </p>
-                <Input
+            <>
+            <Section title="תוקף האישור">
+              <Field hint="אישור לאירוע אחד ניתן לערב אחד. השאר ריק אם האישור אינו מוגבל בזמן." label="בתוקף עד">
+                <DateInput
                   type="datetime-local"
-                  className="mt-2"
-                  value={report.safetyValidUntil ?? ""}
-                  onChange={(e) => update({ safetyValidUntil: e.target.value || undefined })}
+                  placeholder="ללא הגבלת זמן"
+                  value={report.safetyValidUntil}
+                  onChange={(v) => update({ safetyValidUntil: v || undefined })}
                 />
-              </div>
+              </Field>
+            </Section>
 
-              <div className="border-t border-border pt-3">
-                <div className="flex items-baseline justify-between">
-                  <Label className="text-sm font-bold text-primary">הערות וסייגים לדוח</Label>
-                  {report.safetyClauses && (
+            <Section
+              title="הערות וסייגים לדוח"
+              bodyClassName="space-y-3"
+              actions={report.safetyClauses && (
+                <SectionAction icon={RotateCcw} onClick={() => update({ safetyClauses: undefined, selectedClauses: undefined })}>
+                  החזרת הנוסח המקורי
+                </SectionAction>
+              )}
+            >
+              <Hint>אפשר לערוך כל סעיף, למחוק סעיף או להוסיף אחד משלך.</Hint>
+
+              <ul className="space-y-2">
+                {safetyClauseDrafts(report).map((clause, idx) => (
+                  <li key={idx} className="flex items-start gap-2">
+                    <span className="mt-2.5 shrink-0 text-sm font-semibold text-muted-foreground">{idx + 1}.</span>
+                    <Textarea
+                      rows={2}
+                      value={clause}
+                      onChange={(e) => {
+                        const next = safetyClauseDrafts(report).slice();
+                        next[idx] = e.target.value;
+                        update({ safetyClauses: next });
+                      }}
+                      className="flex-1 text-sm leading-relaxed"
+                    />
                     <button
                       type="button"
-                      onClick={() => update({ safetyClauses: undefined, selectedClauses: undefined })}
-                      className="text-xs font-semibold text-muted-foreground underline-offset-4 hover:underline"
+                      onClick={() => {
+                        const next = safetyClauseDrafts(report).filter((_, i) => i !== idx);
+                        update({ safetyClauses: next });
+                      }}
+                      aria-label={`מחיקת סעיף ${idx + 1}`}
+                      className="mt-1.5 grid h-9 w-9 shrink-0 place-items-center rounded-xl text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
                     >
-                      החזרת הנוסח המקורי
+                      <X className="h-4 w-4" />
                     </button>
-                  )}
-                </div>
-                <p className="mt-0.5 text-xs text-muted-foreground">
-                  אפשר לערוך כל סעיף, למחוק סעיף או להוסיף אחד משלך.
-                </p>
+                  </li>
+                ))}
+              </ul>
 
-                <ul className="mt-3 space-y-2">
-                  {safetyClauseDrafts(report).map((clause, idx) => (
-                    <li key={idx} className="flex items-start gap-2">
-                      <span className="mt-2.5 shrink-0 text-sm font-semibold text-muted-foreground">{idx + 1}.</span>
-                      <Textarea
-                        rows={2}
-                        value={clause}
-                        onChange={(e) => {
-                          const next = safetyClauseDrafts(report).slice();
-                          next[idx] = e.target.value;
-                          update({ safetyClauses: next });
-                        }}
-                        className="flex-1 text-sm leading-relaxed"
-                      />
-                      <button
-                        type="button"
-                        onClick={() => {
-                          const next = safetyClauseDrafts(report).filter((_, i) => i !== idx);
-                          update({ safetyClauses: next });
-                        }}
-                        aria-label={`מחיקת סעיף ${idx + 1}`}
-                        className="mt-1.5 grid h-9 w-9 shrink-0 place-items-center rounded-xl text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
-                      >
-                        <X className="h-4 w-4" />
-                      </button>
-                    </li>
-                  ))}
-                </ul>
-
-                <Button
-                  type="button"
-                  variant="outline"
-                  className="mt-2 w-full gap-2 rounded-2xl"
-                  onClick={() => update({ safetyClauses: [...safetyClauseDrafts(report), ""] })}
-                >
-                  <Plus className="h-4 w-4" />
-                  הוספת סעיף
-                </Button>
-              </div>
-            </div>
+              <Button
+                type="button"
+                variant="outline"
+                className="w-full gap-2 rounded-md"
+                onClick={() => update({ safetyClauses: [...safetyClauseDrafts(report), ""] })}
+              >
+                <Plus className="h-4 w-4" />
+                הוספת סעיף
+              </Button>
+            </Section>
+            </>
           )}
 
           {/* Education safety — notes + approval summary (appears above the inspection table in PDF) */}
           {report.surveyType === "education_safety" && (
-            <div dir="rtl" className="rounded-2xl border-2 border-primary/20 bg-card p-4 space-y-4">
-              <p className="text-xs text-muted-foreground">* דוח זה מתייחס לליקויים שהתגלו ביום הבדיקה בלבד.</p>
-              <div>
-                <Label className="text-sm font-bold text-primary">הערות:</Label>
+            <Section title="הערות וסיכום">
+              <Hint>* דוח זה מתייחס לליקויים שהתגלו ביום הבדיקה בלבד.</Hint>
+              <Field label="הערות">
                 <Textarea
                   value={report.eduNotes || ""}
                   onChange={(e) => update({ eduNotes: e.target.value })}
                   rows={4}
                   placeholder="הזן הערות שיופיעו בדוח..."
-                  className="mt-1"
                 />
-              </div>
-              <div>
-                <Label className="text-sm font-bold text-primary">סיכום:</Label>
-                <div className="mt-2 flex flex-col gap-2">
-                  <button
-                    type="button"
-                    onClick={() => update({ eduApprovalStatus: report.eduApprovalStatus === "approve" ? undefined : "approve" })}
-                    className={cn(
-                      "rounded-lg border-2 py-2.5 px-3 text-xs font-semibold text-right leading-relaxed transition-colors whitespace-pre-line",
-                      report.eduApprovalStatus === "approve"
-                        ? "border-success bg-success/15 text-success ring-2 ring-success/40"
-                        : "border-border bg-background text-muted-foreground hover:border-success/50"
-                    )}
-                  >
-                    {"ע״פ המבדק והערכת הסיכונים אין במוסד מפגעים בקדימות 0 ו-1 המהווים סכנה ברורה ומיידית לפגיעה באדם במגע מקרי או לא מכוון.\nפערים שנתגלו בקדימות 2, יוסרו באחריות הרשות/בעלות במסגרת תכנית שנתית/רב שנתית."}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => update({ eduApprovalStatus: report.eduApprovalStatus === "reject" ? undefined : "reject" })}
-                    className={cn(
-                      "rounded-lg border-2 py-2.5 px-3 text-xs font-semibold text-right leading-relaxed transition-colors whitespace-pre-line",
-                      report.eduApprovalStatus === "reject"
-                        ? "border-destructive bg-destructive/10 text-destructive ring-2 ring-destructive/30"
-                        : "border-border bg-background text-muted-foreground hover:border-destructive/50"
-                    )}
-                  >
-                    {"ע״פ המבדק והערכת הסיכונים יש במוסד מפגעים בקדימות 0 ו-1 המהווים סכנה ברורה ומיידית לפגיעה באדם במגע מקרי או לא מכוון.\nפערים שנתגלו בקדימות 2, יוסרו באחריות הרשות/בעלות במסגרת תכנית שנתית/רב שנתית."}
-                  </button>
-                </div>
-              </div>
-            </div>
+              </Field>
+              <Field label="סיכום">
+                <ChoiceGroup
+                  layout="column"
+                  clearable
+                  label="סיכום"
+                  value={report.eduApprovalStatus}
+                  onChange={(v) => update({ eduApprovalStatus: v })}
+                  options={[
+                    { value: "approve", tone: "positive", label: "ע״פ המבדק והערכת הסיכונים אין במוסד מפגעים בקדימות 0 ו-1 המהווים סכנה ברורה ומיידית לפגיעה באדם במגע מקרי או לא מכוון.\nפערים שנתגלו בקדימות 2, יוסרו באחריות הרשות/בעלות במסגרת תכנית שנתית/רב שנתית." },
+                    { value: "reject", tone: "negative", label: "ע״פ המבדק והערכת הסיכונים יש במוסד מפגעים בקדימות 0 ו-1 המהווים סכנה ברורה ומיידית לפגיעה באדם במגע מקרי או לא מכוון.\nפערים שנתגלו בקדימות 2, יוסרו באחריות הרשות/בעלות במסגרת תכנית שנתית/רב שנתית." },
+                  ] as const}
+                />
+              </Field>
+            </Section>
           )}
 
           {/* Education safety inspection table — only rows the user checks appear in PDF */}
@@ -1964,33 +1819,25 @@ export default function ReportEditor() {
               update({ eduInspectionRows: next });
             };
             return (
-              <div dir="rtl" className="rounded-2xl border-2 border-primary/20 bg-card p-4 space-y-2">
-                <h3 className="font-bold text-sm text-primary">טבלת בדיקות נוספות — מוסדות חינוך</h3>
-                <p className="text-xs text-muted-foreground mb-2">סמן וי בשורות שיופיעו בדוח המודפס.</p>
-                <div className="space-y-1.5">
+              <Section title="טבלת בדיקות נוספות — מוסדות חינוך" bodyClassName="space-y-2">
+                <Hint>סמן וי בשורות שיופיעו בדוח המודפס.</Hint>
+                <div className="-mx-2 space-y-0.5">
                   {EDU_INSPECTION_TABLE.map((row) => {
                     const isChecked = selected.includes(row.num);
                     return (
-                      <label key={row.num} className="flex items-start gap-2.5 cursor-pointer select-none p-2 rounded-lg hover:bg-muted/40">
-                        <input
-                          type="checkbox"
-                          checked={isChecked}
-                          onChange={() => toggle(row.num)}
-                          className="mt-0.5 h-4 w-4 shrink-0 accent-primary"
-                        />
-                        <div className="flex-1 min-w-0">
-                          <div className="flex items-baseline gap-1.5">
-                            <span className="text-xs font-bold text-primary shrink-0">{row.num}.</span>
-                            <span className="text-sm font-semibold leading-snug">{row.area}</span>
-                          </div>
-                          <div className="text-xs text-muted-foreground mt-0.5 whitespace-pre-line">{row.frequency}</div>
-                          <div className="text-xs text-muted-foreground mt-0.5 whitespace-pre-line">{row.authority}</div>
-                        </div>
-                      </label>
+                      <CheckOption
+                        key={row.num}
+                        checked={isChecked}
+                        onChange={() => toggle(row.num)}
+                        className="rounded-md p-2 hover:bg-muted/40"
+                        description={<span className="whitespace-pre-line">{row.frequency}{"\n"}{row.authority}</span>}
+                      >
+                        <span className="font-semibold leading-snug"><span className="text-primary">{row.num}.</span> {row.area}</span>
+                      </CheckOption>
                     );
                   })}
                 </div>
-              </div>
+              </Section>
             );
           })()}
 
@@ -2013,151 +1860,111 @@ export default function ReportEditor() {
             return (
               <>
                 {/* Approvals table (א. אישורים) */}
-                <div dir="rtl" className="rounded-2xl border-2 border-primary/20 bg-card p-4 space-y-3">
-                  <h3 className="font-bold text-sm text-primary">א. אישורים</h3>
+                <Section title="א. אישורים" bodyClassName="space-y-3">
                   {APPROVAL_ROWS.map((row, i) => {
                     const a = getA(i);
                     return (
-                      <div key={i} className="border border-border rounded-lg p-3 space-y-2 bg-muted/30">
-                        <div className="text-sm font-semibold text-foreground">{i + 1}. {row.title}</div>
-                        <div className="text-xs text-muted-foreground">
+                      <div key={i} className="space-y-2.5 rounded-md border border-border bg-muted/30 p-3">
+                        <div className="text-sm font-semibold leading-snug text-foreground">{i + 1}. {row.title}</div>
+                        <div className="ds-hint">
                           <span className="font-semibold">הגורם המאשר: </span>{row.authority}
-                        </div>
-                        <div className="text-xs text-muted-foreground">
+                          <br />
                           <span className="font-semibold">יש לחדש כל: </span>{row.refresh}
                         </div>
-                        <div className="flex flex-wrap gap-2">
-                          {([
-                            { v: "yes", label: "הוצג אישור" },
-                            { v: "no", label: "לא הוצג אישור" },
-                            { v: "na", label: "לא רלוונטי" },
-                          ] as const).map(({ v, label }) => (
-                            <button
-                              key={v}
-                              type="button"
-                              onClick={() => setA(i, { presented: a.presented === v ? undefined : v })}
-                              className={cn(
-                                "rounded-lg border py-1.5 px-3 text-xs font-semibold transition-colors",
-                                a.presented === v
-                                  ? "bg-primary text-primary-foreground border-primary"
-                                  : "bg-background text-muted-foreground border-border hover:border-primary/50"
-                              )}
-                            >
-                              {label}
-                            </button>
-                          ))}
-                        </div>
-                        <div className="grid grid-cols-2 gap-2">
-                          <div>
-                            <Label className="text-xs text-muted-foreground">תאריך מתן האישור</Label>
-                            <Input type="date" value={a.dateGiven || ""} onChange={(e) => setA(i, { dateGiven: e.target.value })} className="h-9" />
+                        <ChoiceGroup
+                          layout="wrap"
+                          clearable
+                          label="הוצג אישור"
+                          value={a.presented}
+                          onChange={(v) => setA(i, { presented: v })}
+                          options={[
+                            { value: "yes", label: "הוצג אישור" },
+                            { value: "no", label: "לא הוצג אישור" },
+                            { value: "na", label: "לא רלוונטי" },
+                          ] as const}
+                        />
+                        <FieldPair>
+                          <div className="ds-field">
+                            <FieldLabel>תאריך מתן האישור</FieldLabel>
+                            <DateInput value={a.dateGiven || ""} onChange={(v) => setA(i, { dateGiven: v })} />
                           </div>
-                          <div>
-                            <Label className="text-xs text-muted-foreground">בתוקף עד</Label>
-                            <Input type="date" value={a.validUntil || ""} onChange={(e) => setA(i, { validUntil: e.target.value })} className="h-9" />
+                          <div className="ds-field">
+                            <FieldLabel>בתוקף עד</FieldLabel>
+                            <DateInput value={a.validUntil || ""} onChange={(v) => setA(i, { validUntil: v })} />
                           </div>
-                        </div>
+                        </FieldPair>
                       </div>
                     );
                   })}
-                </div>
+                </Section>
 
                 {/* ב. פערים */}
-                <div dir="rtl" className="rounded-2xl border-2 border-primary/20 bg-card p-4 space-y-3">
-                  <h3 className="font-bold text-sm text-primary">ב. פערים</h3>
-                  <div className="flex flex-col gap-2">
-                    <button
-                      type="button"
-                      onClick={() => update({ welfareDefectsStatus: report.welfareDefectsStatus === "none" ? undefined : "none" })}
-                      className={cn(
-                        "rounded-lg border-2 py-2 px-3 text-sm font-semibold text-right transition-colors",
-                        report.welfareDefectsStatus === "none"
-                          ? "border-success bg-success/15 text-success ring-2 ring-success/40"
-                          : "border-border bg-background text-muted-foreground hover:border-success/50"
-                      )}
-                    >
-                      לא התגלו פערים ביחס לדרישות הבטיחות.
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => update({ welfareDefectsStatus: report.welfareDefectsStatus === "found" ? undefined : "found" })}
-                      className={cn(
-                        "rounded-lg border-2 py-2 px-3 text-sm font-semibold text-right transition-colors",
-                        report.welfareDefectsStatus === "found"
-                          ? "border-destructive bg-destructive/10 text-destructive ring-2 ring-destructive/30"
-                          : "border-border bg-background text-muted-foreground hover:border-destructive/50"
-                      )}
-                    >
-                      התגלו פערים ביחס לדרישות הבטיחות.
-                    </button>
-                  </div>
-                </div>
+                <Section title="ב. פערים" bodyClassName="space-y-3">
+                  <ChoiceGroup
+                    layout="column"
+                    clearable
+                    label="פערים"
+                    value={report.welfareDefectsStatus}
+                    onChange={(v) => update({ welfareDefectsStatus: v })}
+                    options={[
+                      { value: "none", label: "לא התגלו פערים ביחס לדרישות הבטיחות.", tone: "positive" },
+                      { value: "found", label: "התגלו פערים ביחס לדרישות הבטיחות.", tone: "negative" },
+                    ] as const}
+                  />
+                </Section>
 
                 {/* Signatory (מורשה חתימה מטעם המסגרת) */}
-                <div dir="rtl" className="rounded-2xl border-2 border-primary/20 bg-card p-4 space-y-3">
-                  <h3 className="font-bold text-sm text-primary">שם מורשה החתימה מטעם המסגרת</h3>
+                <Section title="שם מורשה החתימה מטעם המסגרת" bodyClassName="space-y-3">
                   <Field label='"אני..."'>
                     <Input value={report.welfareSignatoryName || ""} onChange={(e) => update({ welfareSignatoryName: e.target.value })} placeholder="שם המורשה החתום מטעם המסגרת" />
                   </Field>
-                </div>
+                </Section>
 
                 {/* סיכום */}
-                <div dir="rtl" className="rounded-2xl border-2 border-primary/20 bg-card p-4 space-y-3">
-                  <h3 className="font-bold text-sm text-primary">סיכום</h3>
-                  <div className="space-y-3">
-                    <button
-                      type="button"
-                      onClick={() => update({ welfareSummaryStatus: report.welfareSummaryStatus === "no_impediment" ? undefined : "no_impediment" })}
-                      className={cn(
-                        "w-full rounded-lg border-2 py-2 px-3 text-sm font-semibold text-right transition-colors",
-                        report.welfareSummaryStatus === "no_impediment"
-                          ? "border-success bg-success/15 text-success ring-2 ring-success/40"
-                          : "border-border bg-background text-muted-foreground hover:border-success/50"
-                      )}
-                    >
-                      אין מניעה כי המתקן שנבדק ישמש כ...
-                    </button>
-                    {report.welfareSummaryStatus === "no_impediment" && (
-                      <Input value={report.welfareSummaryUsage || ""} onChange={(e) => update({ welfareSummaryUsage: e.target.value })} placeholder="למה ישמש המתקן" />
-                    )}
-                    <button
-                      type="button"
-                      onClick={() => update({ welfareSummaryStatus: report.welfareSummaryStatus === "after_repair" ? undefined : "after_repair" })}
-                      className={cn(
-                        "w-full rounded-lg border-2 py-2 px-3 text-sm font-semibold text-right transition-colors",
-                        report.welfareSummaryStatus === "after_repair"
-                          ? "border-destructive bg-destructive/10 text-destructive ring-2 ring-destructive/30"
-                          : "border-border bg-background text-muted-foreground hover:border-destructive/50"
-                      )}
-                    >
-                      ניתן יהיה להמשיך שימוש במתקן לאחר תיקון הליקויים הבאים:
-                    </button>
-                    {report.welfareSummaryStatus === "after_repair" && (
-                      <div className="space-y-2">
-                        {(["א", "ב", "ג"] as const).map((letter, idx) => (
-                          <div key={letter} className="flex items-center gap-2">
-                            <span className="text-xs font-bold text-muted-foreground w-4">{letter}.</span>
-                            <Input
-                              value={report.welfareRepairList?.[idx] || ""}
-                              onChange={(e) => {
-                                const cur: [string, string, string] = report.welfareRepairList
-                                  ? [...report.welfareRepairList] as [string, string, string]
-                                  : ["", "", ""];
-                                cur[idx] = e.target.value;
-                                update({ welfareRepairList: cur });
-                              }}
-                              className="h-9"
-                            />
+                <Section title="סיכום" bodyClassName="space-y-3">
+                  <ChoiceGroup
+                    layout="column"
+                    clearable
+                    label="סיכום"
+                    value={report.welfareSummaryStatus}
+                    onChange={(v) => update({ welfareSummaryStatus: v })}
+                    options={[
+                      {
+                        value: "no_impediment",
+                        label: "אין מניעה כי המתקן שנבדק ישמש כ...",
+                        tone: "positive",
+                        detail: <Input value={report.welfareSummaryUsage || ""} onChange={(e) => update({ welfareSummaryUsage: e.target.value })} placeholder="למה ישמש המתקן" />,
+                      },
+                      {
+                        value: "after_repair",
+                        label: "ניתן יהיה להמשיך שימוש במתקן לאחר תיקון הליקויים הבאים:",
+                        tone: "negative",
+                        detail: (
+                          <div className="space-y-2">
+                            {(["א", "ב", "ג"] as const).map((letter, idx) => (
+                              <div key={letter} className="flex items-center gap-2">
+                                <span className="text-xs font-bold text-muted-foreground w-4">{letter}.</span>
+                                <Input
+                                  value={report.welfareRepairList?.[idx] || ""}
+                                  onChange={(e) => {
+                                    const cur: [string, string, string] = report.welfareRepairList
+                                      ? [...report.welfareRepairList] as [string, string, string]
+                                      : ["", "", ""];
+                                    cur[idx] = e.target.value;
+                                    update({ welfareRepairList: cur });
+                                  }}
+                                />
+                              </div>
+                            ))}
                           </div>
-                        ))}
-                      </div>
-                    )}
-                  </div>
-                </div>
+                        ),
+                      },
+                    ] as const}
+                  />
+                </Section>
 
                 {/* פרטי עורך המבדק */}
-                <div dir="rtl" className="rounded-2xl border-2 border-primary/20 bg-card p-4 space-y-3">
-                  <h3 className="font-bold text-sm text-primary">פרטי עורך המבדק</h3>
+                <Section title="פרטי עורך המבדק" bodyClassName="space-y-3">
                   {/* Only the qualification is asked here. The name, identity
                       number, telephone, e-mail, registration number and length
                       of service are the inspector's own and come from הגדרות:
@@ -2165,29 +1972,20 @@ export default function ReportEditor() {
                       numbers for one person across 13 filed inspections, and
                       two different lengths of service. */}
                   <Field label="הגדרת הכשירות">
-                    <div className="flex flex-col gap-2">
-                      {([
-                        { v: "safety_engineer", label: "מהנדס בטיחות רשום" },
-                        { v: "safety_officer", label: "ממונה על הבטיחות (יש לצרף אישור כשירות בתוקף)" },
-                        { v: "school_safety_inspector", label: "עורך מבדקי בטיחות של מוסדות חינוך" },
-                      ] as const).map(({ v, label }) => (
-                        <button
-                          key={v}
-                          type="button"
-                          onClick={() => update({ welfareQualification: report.welfareQualification === v ? undefined : v })}
-                          className={cn(
-                            "rounded-lg border py-2 px-3 text-xs font-semibold text-right transition-colors",
-                            report.welfareQualification === v
-                              ? "bg-primary text-primary-foreground border-primary"
-                              : "bg-background text-muted-foreground border-border hover:border-primary/50"
-                          )}
-                        >
-                          {label}
-                        </button>
-                      ))}
-                    </div>
+                    <ChoiceGroup
+                      layout="column"
+                      clearable
+                      label="הגדרת הכשירות"
+                      value={report.welfareQualification}
+                      onChange={(v) => update({ welfareQualification: v })}
+                      options={[
+                        { value: "safety_engineer", label: "מהנדס בטיחות רשום" },
+                        { value: "safety_officer", label: "ממונה על הבטיחות (יש לצרף אישור כשירות בתוקף)" },
+                        { value: "school_safety_inspector", label: "עורך מבדקי בטיחות של מוסדות חינוך" },
+                      ] as const}
+                    />
                   </Field>
-                </div>
+                </Section>
               </>
             );
           })()}
