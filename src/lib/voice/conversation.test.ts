@@ -5,6 +5,7 @@ import { itemPhotos } from "../item-photos";
 import { ConversationIO, Heard, PickedPhoto, runConversation } from "./conversation";
 import { PhotoMeta } from "./photo-visits";
 import { voiceScriptFor } from "./script";
+import { parseChoice } from "./hebrew";
 
 const NOW = new Date(2026, 10, 30, 19, 42);
 
@@ -65,12 +66,12 @@ describe("general safety survey, start to finish", () => {
       "אממ המעקה במדרגות שבור", // מצב קיים
       "להחליף את המעקה",        // פתרון
       "אפס",                    // קדימות
-      "כן",                     // ממצא נוסף בלי תמונה
+      "להוסיף ממצא בלי תמונה",  // להוסיף עוד ממצא?
       "חסר שילוט יציאה",
-      "דלג",
+      "אפשר לדלג",              // מצב קיים — a skip, not words to write down
       "להתקין שילוט יציאה מואר",
       "שתיים",
-      "לא",                     // עוד ממצא
+      "זהו",                    // להוסיף עוד ממצא?
       "חשמלאי ואגרונום",        // אישורים
       "בטיחותי בכפוף לאישורים",
       "12 בדצמבר",              // תוקף
@@ -156,7 +157,7 @@ describe("the survey date", () => {
     }));
     const { io, said } = scripted(["אתמול"]);
     await runConversation(voiceScriptFor("risk_survey")!, io, h.ctx);
-    expect(said.some((s) => s.includes("תאריך הסיור רשום 25 בנובמבר 2026. להשאיר?"))).toBe(true);
+    expect(said.some((s) => s.includes("תאריך הסיור רשום 25 בנובמבר 2026. להשאיר אותו?"))).toBe(true);
     expect(h.report.surveyDate).toBe("2026-11-29");
   });
 });
@@ -262,6 +263,53 @@ describe("coverage", () => {
       const { io } = scripted(answers);
       const result = await runConversation(voiceScriptFor(t)!, io, h.ctx);
       expect(["done", "stopped"]).toContain(result);
+    }
+  });
+});
+
+describe("choices that are hard to hear", () => {
+  const ready = (r: SurveyReport): SurveyReport => ({ ...r, placeName: "א", clientName: "ב", address: "ג" });
+
+  it("a misheard word still picks the right option", async () => {
+    const h = harness("general_safety", ready);
+    const { io } = scripted(["שקר", "סיום"]);
+    await runConversation(voiceScriptFor("general_safety")!, io, h.ctx);
+    expect(h.report.reportMode).toBe("survey");
+  });
+
+  it("says what she heard, offers numbers, and in the end asks a plain yes or no", async () => {
+    const h = harness("general_safety", ready);
+    const { io, said } = scripted(["בננה", "תפוז", "לא", "סיום"]);
+    await runConversation(voiceScriptFor("general_safety")!, io, h.ctx);
+    expect(said).toContain("לא הבנתי. שמעתי: בננה. אפשר לומר את המספר. אחת: סקר. שתיים: אישור.");
+    expect(said).toContain("כן או לא: סקר?");
+    expect(h.report.reportMode).toBe("approval");
+  });
+
+  it("a number picks by position", async () => {
+    const h = harness("general_safety", ready);
+    const { io } = scripted(["שתיים", "סיום"]);
+    await runConversation(voiceScriptFor("general_safety")!, io, h.ctx);
+    expect(h.report.reportMode).toBe("approval");
+  });
+
+  it("every option of every question is understood as itself", () => {
+    const types: SurveyType[] = [
+      "general_safety", "education_safety", "welfare_inspection", "element_stability",
+      "risk_survey", "accessibility_form_8", "accessibility_form_8_event",
+    ];
+    for (const t of types) {
+      for (const step of voiceScriptFor(t)!) {
+        const inputs = step.type === "field" ? [step.input] : step.type === "items" ? step.fields.map((f) => f.input) : [];
+        for (const input of inputs) {
+          if (input.kind !== "choice") continue;
+          for (const option of input.options) {
+            for (const k of option.keywords) {
+              expect(parseChoice(k, input.options)?.value, `${t}: "${k}"`).toBe(option.value);
+            }
+          }
+        }
+      }
     }
   });
 });

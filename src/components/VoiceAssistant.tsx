@@ -28,6 +28,8 @@ interface Screen {
   prompt: string;
   photo?: string;
   heard: string;
+  /** The last answer as the phone wrote it — shown, so a misheard word is seen as one. */
+  lastHeard?: string;
   log: { label: string; value: string }[];
   notice?: string;
   error?: string;
@@ -44,6 +46,8 @@ interface Props {
   /** The editor's own change function, so every answer is saved like a typed one. */
   editReport: (fn: (r: SurveyReport) => SurveyReport) => void;
 }
+
+const LISTEN_AFTER_SPEECH_MS = 600;
 
 const EMPTY: Screen = { phase: "speaking", label: "GO", prompt: GREETING, heard: "", log: [] };
 
@@ -119,6 +123,7 @@ export function VoiceAssistant({ report, editReport }: Props) {
       switch (outcome.kind) {
         case "speech":
           pendingHear.current = null;
+          patch({ lastHeard: outcome.text });
           pending.resolve({ kind: "speech", text: outcome.text });
           return;
         case "silence":
@@ -228,7 +233,10 @@ export function VoiceAssistant({ report, editReport }: Props) {
           }
           pendingHear.current = { resolve, long };
           if (tapMode.current) patch({ phase: "tap", heard: "" });
-          else beginListening(false);
+          // A moment's pause first: over a car's Bluetooth her last words are
+          // still playing when she has "finished", and the microphone would
+          // take them for the answer.
+          else setTimeout(() => beginListening(false), LISTEN_AFTER_SPEECH_MS);
         }),
       pickPhotos: () =>
         new Promise<PickedPhoto[] | null>((resolve) => {
@@ -380,6 +388,12 @@ export function VoiceAssistant({ report, editReport }: Props) {
                     : <span className="text-white/50">מדברת…</span>}
                 </div>
               </div>
+            )}
+
+            {screen.lastHeard && phase !== "listening" && !screen.error && (
+              <p className="text-sm text-white/55" style={{ unicodeBidi: "plaintext" }}>
+                שמעתי: ״{screen.lastHeard}״
+              </p>
             )}
 
             {screen.notice && !screen.error && (
