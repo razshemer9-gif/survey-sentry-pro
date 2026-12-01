@@ -9,6 +9,7 @@ import { loadPublishedDisplayName, loadStartingItems, loadUserSettings, newRepor
 import { startSyncEngine } from "@/lib/sync-engine";
 import { welfareInspectorPrefill } from "@/lib/welfare-prefill";
 import { form8ExpertPrefill, form8IdentityMissing } from "@/lib/form8-prefill";
+import { busStopIdentity, busStopStartingItems } from "@/lib/bus-stop";
 import { getSurveyType, SURVEY_TYPES, SurveyReport, SurveyType } from "@/lib/types";
 import { toast } from "sonner";
 import { Loader2 } from "lucide-react";
@@ -136,6 +137,21 @@ const Index = () => {
         const draft = {
           ...newReport(selectedType),
           ...(settings ? welfareInspectorPrefill(settings) : {}),
+        };
+        const r = await saveReport(draft);
+        setTypeDialogOpen(false);
+        navigate(`/report/${r.id}`);
+        return;
+      }
+
+      // A bus stop opens on the requirements as הגדרות words them, so a
+      // change made there reaches the next stop surveyed — and only that
+      // one: a report keeps the rows it was created with.
+      if (selectedType === "bus_stop_accessibility") {
+        const settings = user ? await loadUserSettings(user.id) : null;
+        const draft = {
+          ...newReport(selectedType, busStopStartingItems(settings)),
+          ...(settings ? busStopIdentity(settings) : {}),
         };
         const r = await saveReport(draft);
         setTypeDialogOpen(false);

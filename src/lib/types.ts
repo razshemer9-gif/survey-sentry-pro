@@ -1,7 +1,7 @@
 export type ComplianceStatus = "compliant" | "non_compliant" | "not_applicable" | "pending";
 
 // ── Survey types registry ──────────────────────────────────────────────────
-export type SurveyType = "accessibility" | "education_safety" | "general_safety" | "welfare_inspection" | "element_stability" | "risk_survey" | "accessibility_form_8" | "accessibility_form_8_event";
+export type SurveyType = "accessibility" | "education_safety" | "general_safety" | "welfare_inspection" | "element_stability" | "risk_survey" | "accessibility_form_8" | "accessibility_form_8_event" | "bus_stop_accessibility";
 
 export interface SurveyTypeConfig {
   id: SurveyType;
@@ -77,6 +77,14 @@ export const SURVEY_TYPES: SurveyTypeConfig[] = [
     filePrefix: "טופס-8-אירוע-המוני",
     color: "#9333ea",
   },
+  {
+    id: "bus_stop_accessibility",
+    label: "סקר נגישות תחנות אוטובוס",
+    shortLabel: "תחנות אוטובוס",
+    pdfTitle: "סקר נגישות תחנות אוטובוס",
+    filePrefix: "סקר-נגישות-תחנת-אוטובוס",
+    color: "#a16207",
+  },
 ];
 
 // Returns the config for a type, defaulting to accessibility for old reports.
@@ -114,6 +122,10 @@ export interface ChecklistItem {
   // Standard reference (from accessibility_requirements) — shown in PDF
   standardPart?: string; // למשל 'ת"י 1918 חלק 4'
   clause?: string; // למשל '16.1'
+  /** סקר נגישות תחנות אוטובוס: what the inspector checks for this row
+   *  (title is the subject, notes the requirement). Set only on the rows a
+   *  report starts with — see lib/bus-stop. */
+  checkMethod?: string;
 }
 
 export interface ChecklistTemplate {
@@ -291,6 +303,21 @@ export interface SurveyReport {
   form8ServiceRegistrationNumber?: string;  // מס' רישום בפנקס — שירות
   form8ServiceRegistryName?: string;        // שם הפנקס — שירות
   form8ExpertSignature?: string;            // dataURL, snapshot
+  // ── סקר נגישות תחנות אוטובוס — one report per stop. The rows checked are
+  // report.items (see lib/bus-stop); address is כתובת התחנה, surveyDate the
+  // date signed beside the stamp, generalNotes the closing remarks. ──────────
+  busStopNumber?: string;                   // מס' התחנה
+  busStopType?: "shelter" | "pole" | "other"; // סוג התחנה
+  busStopTypeOther?: string;
+  busStopEscorts?: string;                  // שם המלווים
+  // פרטי מורשה הנגישות — copied from הגדרות, never typed: lib/report-identity.
+  busStopExpertName?: string;
+  busStopExpertId?: string;
+  busStopExpertRegistration?: string;       // מס' רישום בפנקס הרשם — מתו"ס
+  busStopExpertRegistry?: string;           // שם הפנקס
+  busStopExpertAddress?: string;
+  busStopExpertPhone?: string;
+  busStopExpertEmail?: string;
 }
 
 export interface ReferencePhotoEntry {
@@ -332,6 +359,10 @@ export interface SurveyReportFormat {
   // too. See lib/welfare-prefill. ────────────────────────────────────────
   welfareQualification?: "safety_engineer" | "safety_officer" | "school_safety_inspector";
   welfareRegistrationNum?: string;
+  // ── סקר נגישות תחנות אוטובוס — what every stop's report shares. ──
+  busStopRegulation?: string;        // the regulations line under the title
+  /** The rows new reports start with; unset means the template's seven. */
+  busStopRequirementsDefault?: { title: string; check: string; requirement: string }[];
 }
 
 export interface ConsultantSettings {

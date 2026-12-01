@@ -50,6 +50,7 @@ import { buildPdfFileName, isMobileDevice, sanitizeFileNamePart } from "@/lib/pd
 import { cropImageDataUrl, fileToCompressedDataUrl, formatCurrency, rotateImageDataUrl } from "@/lib/image";
 import { itemPhotos, itemPhotosPatch } from "@/lib/item-photos";
 import { AutoTextarea } from "@/components/AutoTextarea";
+import { BUS_STOP_STATUS, BUS_STOP_TYPES, busStopExtraItem, busStopPlaceName, isBusStopTemplateRow } from "@/lib/bus-stop";
 import { RISK_APPROVALS_DEFAULT, RISK_SURVEY_DEFAULT_FENCING_NOTE, riskApprovals, riskDisclaimerDrafts } from "@/lib/risk-survey";
 import { cn } from "@/lib/utils";
 import { SignaturePad } from "@/components/SignaturePad";
@@ -318,7 +319,7 @@ export default function ReportEditor() {
             ...r,
             items: [
               ...r.items,
-              { id: uuid(), title: r.surveyType === "element_stability" || r.surveyType === "risk_survey" ? "" : "ממצא חדש", status: "non_compliant", notes: "", estimatedCost: 0 },
+              r.surveyType === "bus_stop_accessibility" ? busStopExtraItem() : { id: uuid(), title: r.surveyType === "element_stability" || r.surveyType === "risk_survey" ? "" : "ממצא חדש", status: "non_compliant" as const, notes: "", estimatedCost: 0 },
             ],
           }
         : r,
@@ -607,9 +608,58 @@ export default function ReportEditor() {
             const isRisk = report.surveyType === "risk_survey";
             const isForm8 = report.surveyType === "accessibility_form_8";
             const isForm8Event = report.surveyType === "accessibility_form_8_event";
+            const isBusStop = report.surveyType === "bus_stop_accessibility";
             return (
               <>
-                {isForm8Event ? (
+                {isBusStop ? (
+                  <>
+                    {/* The blanks at the top of the office's template, in its
+                        order. The stop's number and address also name the
+                        report in the lists. The inspector's details are not
+                        asked here: they come from הגדרות. */}
+                    <Section title="פרטי התחנה">
+                    <FieldPair>
+                      <Field label="מס׳ התחנה">
+                        <Input
+                          value={report.busStopNumber || ""}
+                          onChange={(e) => update({ busStopNumber: e.target.value, placeName: busStopPlaceName(e.target.value, report.address) })}
+                          inputMode="numeric" dir="ltr" autoComplete="off"
+                        />
+                      </Field>
+                      <Field label="תאריך הסקר">
+                        <DateInput value={report.surveyDate} onChange={(v) => update({ surveyDate: v })} />
+                      </Field>
+                    </FieldPair>
+                    <Field label="סוג התחנה">
+                      <ChoiceGroup
+                        layout="wrap"
+                        clearable
+                        label="סוג התחנה"
+                        value={report.busStopType}
+                        onChange={(v) => update({ busStopType: v })}
+                        options={(Object.entries(BUS_STOP_TYPES) as [keyof typeof BUS_STOP_TYPES, string][])
+                          .map(([value, label]) => ({ value, label }))}
+                      />
+                      {report.busStopType === "other" && (
+                        <Input className="mt-2" value={report.busStopTypeOther || ""} onChange={(e) => update({ busStopTypeOther: e.target.value })} placeholder="פרט..." />
+                      )}
+                    </Field>
+                    <Field label="כתובת התחנה">
+                      <Input
+                        value={report.address}
+                        onChange={(e) => update({ address: e.target.value, placeName: busStopPlaceName(report.busStopNumber, e.target.value) })}
+                        placeholder="רחוב, מספר, עיר" autoComplete="street-address"
+                      />
+                    </Field>
+                    <Field label="שם המלווים">
+                      <Input value={report.busStopEscorts || ""} onChange={(e) => update({ busStopEscorts: e.target.value })} placeholder="מי השתתף בסיור" />
+                    </Field>
+                    <Field label="המזמין / הרשות (אופציונלי)">
+                      <Input value={report.clientName} onChange={(e) => update({ clientName: e.target.value })} autoComplete="organization" />
+                    </Field>
+                    </Section>
+                  </>
+                ) : isForm8Event ? (
                   <>
                     {/* The blanks in the state's own template, in its order. */}
                     <Section title="חלק א' — פרטי האירוע">
@@ -959,7 +1009,10 @@ export default function ReportEditor() {
           {report.surveyType !== "accessibility_form_8" && report.surveyType !== "accessibility_form_8_event" && (
           <>
           <SectionHeading count={report.items.length} className="pt-2">
-            {report.surveyType === "element_stability" ? "אלמנטים" : report.surveyType === "risk_survey" ? "מפגעים" : "ממצאים"}
+            {report.surveyType === "element_stability" ? "אלמנטים"
+              : report.surveyType === "risk_survey" ? "מפגעים"
+              : report.surveyType === "bus_stop_accessibility" ? "חוות הדעת — סעיפי הבדיקה"
+              : "ממצאים"}
           </SectionHeading>
 
           {/* Risk survey: bulk photo upload — each selected photo becomes its own finding */}
@@ -1021,6 +1074,127 @@ export default function ReportEditor() {
             const refPhotos = item.referencePhotos && item.referencePhotos.length > 0
               ? item.referencePhotos
               : (item.referencePhoto ? [item.referencePhoto] : []);
+            // ── Bus stop: one requirement of the template, and what was found ──
+            if (report.surveyType === "bus_stop_accessibility") {
+              const fixed = isBusStopTemplateRow(item);
+              const rowPhotos = itemPhotos(item);
+              return (
+                <div key={item.id} data-item-id={item.id} className="rounded-2xl border border-border border-r-4 border-r-[#a16207] bg-card shadow-soft animate-fade-in overflow-hidden">
+                  {/* What the template says: read here, not retyped. A row
+                      the inspector added has no template behind it, so its
+                      subject and requirement are written in place. */}
+                  <div className="px-4 pt-3 pb-3 bg-muted/30 border-b border-border/60 space-y-1.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-xs font-semibold text-muted-foreground">סעיף {idx + 1}</span>
+                      <div className="flex items-center gap-1.5">
+                        <button onClick={() => moveItem(item.id, -1)} disabled={idx === 0} className="text-muted-foreground hover:text-foreground disabled:opacity-30 text-sm px-1" aria-label="הזז למעלה">▲</button>
+                        <button onClick={() => moveItem(item.id, 1)} disabled={idx === report.items.length - 1} className="text-muted-foreground hover:text-foreground disabled:opacity-30 text-sm px-1" aria-label="הזז למטה">▼</button>
+                        <button onClick={() => removeItem(item.id)} className="text-muted-foreground hover:text-destructive" aria-label="מחק סעיף"><Trash2 className="h-4 w-4" /></button>
+                      </div>
+                    </div>
+                    {fixed ? (
+                      <>
+                        <p className="font-bold text-sm text-foreground leading-snug">{item.title}</p>
+                        {item.checkMethod && (
+                          <p className="text-xs leading-relaxed text-muted-foreground">
+                            <span className="font-semibold text-foreground/80">הבדיקה: </span>{item.checkMethod}
+                          </p>
+                        )}
+                        {item.notes && (
+                          <div className="rounded-lg bg-background/70 px-2.5 py-1.5 text-xs text-foreground/80 leading-relaxed">
+                            <span className="font-semibold text-foreground">הדרישה מהחוק: </span>{item.notes}
+                          </div>
+                        )}
+                      </>
+                    ) : (
+                      <>
+                        <Input
+                          value={item.title}
+                          onChange={(e) => updateItem(item.id, { title: e.target.value })}
+                          placeholder="נושא"
+                          className="h-9 text-sm font-bold"
+                        />
+                        <AutoTextarea
+                          value={item.notes}
+                          onChange={(e) => updateItem(item.id, { notes: e.target.value })}
+                          placeholder="הדרישה מהחוק"
+                          rows={2}
+                          className="text-xs leading-relaxed"
+                        />
+                      </>
+                    )}
+                  </div>
+
+                  <div className="px-4 py-3 space-y-3">
+                    <div className="ds-field">
+                      <FieldLabel>מצב</FieldLabel>
+                      <ChoiceGroup
+                        clearable
+                        label="מצב"
+                        value={item.status === "pending" ? undefined : item.status}
+                        onChange={(v) => updateItem(item.id, { status: v ?? "pending" })}
+                        options={[
+                          { value: "compliant", label: BUS_STOP_STATUS.compliant, tone: "positive" },
+                          { value: "non_compliant", label: BUS_STOP_STATUS.non_compliant, tone: "negative" },
+                          { value: "not_applicable", label: BUS_STOP_STATUS.not_applicable },
+                        ] as const}
+                      />
+                    </div>
+                    <div className="ds-field">
+                      <FieldLabel>ממצא</FieldLabel>
+                      <Textarea
+                        value={item.fieldNotes || ""}
+                        onChange={(e) => updateItem(item.id, { fieldNotes: e.target.value })}
+                        placeholder="מה נמצא בפועל — מידות, מצב, הערות..."
+                        rows={2}
+                      />
+                    </div>
+                    <div className="ds-field">
+                      <FieldLabel>תמונות</FieldLabel>
+                      <div className="space-y-2">
+                        {rowPhotos.length > 0 && (
+                          <div className={cn("grid gap-1.5", rowPhotos.length === 1 ? "grid-cols-1" : "grid-cols-2")}>
+                            {rowPhotos.map((p, i) => (
+                              <div key={i} className="relative">
+                                <img
+                                  src={p}
+                                  alt={`${item.title || "סעיף"} ${i + 1}`}
+                                  className={cn(
+                                    "w-full rounded-lg border border-border bg-muted",
+                                    rowPhotos.length === 1 ? "max-h-64 object-contain" : "aspect-square object-cover",
+                                  )}
+                                />
+                                <button
+                                  type="button"
+                                  onClick={() => setItemPhotos(item.id, rowPhotos.filter((_, j) => j !== i))}
+                                  className="absolute top-2 left-2 grid h-8 w-8 place-items-center rounded-full bg-background/90 text-foreground shadow-elev"
+                                  aria-label="הסר תמונה"
+                                >
+                                  <X className="h-4 w-4" />
+                                </button>
+                              </div>
+                            ))}
+                          </div>
+                        )}
+                        <PhotoPicker
+                          onAdd={(urls) => addItemPhotos(item.id, urls)}
+                          label={rowPhotos.length ? "הוסף עוד תמונה" : "צרף תמונה מהשטח"}
+                        />
+                      </div>
+                    </div>
+                    <div className="ds-field">
+                      <FieldLabel>פתרון מוצע</FieldLabel>
+                      <Textarea
+                        value={item.suggestedCorrection || ""}
+                        onChange={(e) => updateItem(item.id, { suggestedCorrection: e.target.value || undefined })}
+                        placeholder="מה נדרש לתקן, אם בכלל..."
+                        rows={2}
+                      />
+                    </div>
+                  </div>
+                </div>
+              );
+            }
             // ── Risk survey: dedicated photo+caption card ──
             if (report.surveyType === "risk_survey") {
               return (
@@ -1351,10 +1525,24 @@ export default function ReportEditor() {
           <Button onClick={() => { setFindingQuery(""); addItem(); }} variant="outline" className="w-full gap-2 rounded-md border-primary/60 font-bold text-primary hover:bg-primary/10 hover:text-primary">
             <Plus className="h-4 w-4" /> {report.surveyType === "element_stability"
               ? "אלמנט חדש"
-              : report.surveyType === "risk_survey" ? "מפגע חדש" : "ממצא חדש"}
+              : report.surveyType === "risk_survey" ? "מפגע חדש"
+              : report.surveyType === "bus_stop_accessibility" ? "סעיף נוסף"
+              : "ממצא חדש"}
           </Button>
 
-          {report.surveyType !== "element_stability" && report.surveyType !== "risk_survey" && report.surveyType !== "general_safety" && (
+          {/* Bus stop: anything the rows above do not say, printed under the table. */}
+          {report.surveyType === "bus_stop_accessibility" && (
+            <Section title="הערות (אופציונלי)">
+              <Textarea
+                value={report.generalNotes || ""}
+                onChange={(e) => update({ generalNotes: e.target.value })}
+                rows={3}
+                placeholder="יודפסו מתחת לטבלת חוות הדעת"
+              />
+            </Section>
+          )}
+
+          {report.surveyType !== "element_stability" && report.surveyType !== "risk_survey" && report.surveyType !== "general_safety" && report.surveyType !== "bus_stop_accessibility" && (
           <div className="editor-total rounded-2xl bg-primary text-primary-foreground p-4 shadow-glow">
             <div className="flex items-center justify-between">
               <span className="text-sm opacity-90">אומדן תיקונים כולל</span>

@@ -9,6 +9,7 @@ export const SETTINGS_TYPES: { id: SurveyType; label: string }[] = [
   { id: "education_safety",     label: 'בטיחות מוסדות חינוך' },
   { id: "risk_survey",          label: "סקר סיכונים" },
   { id: "general_safety",       label: "בטיחות כללי" },
+  { id: "bus_stop_accessibility", label: "תחנות אוטובוס" },
 ];
 
 export function labelForType(type: SurveyType): string {
@@ -59,6 +60,7 @@ function form8Registrations(settings: ConsultantSettings | null) {
  */
 export function isTypeConfigured(settings: ConsultantSettings | null, type: SurveyType): boolean {
   if (type === "accessibility_form_8" && form8Registrations(settings).some((r) => filled(r.value))) return true;
+  if (type === "bus_stop_accessibility" && filled(settings?.accessibilityMatosRegistration)) return true;
   const fmt = settings?.reportFormats?.[type] as unknown as Record<string, unknown> | undefined;
   if (!fmt) return false;
   return Object.entries(fmt).some(([key, value]) => {
@@ -83,6 +85,12 @@ export function typeFacts(settings: ConsultantSettings | null, type: SurveyType)
 
   if (type === "accessibility_form_8") {
     facts.push(...form8Registrations(settings));
+  } else if (type === "bus_stop_accessibility") {
+    // Signed as מורשה נגישות מתו"ס, the register the form names.
+    facts.push(
+      { label: 'מתו"ס', value: settings?.accessibilityMatosRegistration },
+      { label: "סעיפים", value: fmt?.busStopRequirementsDefault ? `${fmt.busStopRequirementsDefault.length} סעיפים` : undefined },
+    );
   } else {
     facts.push({ label: "תפקיד", value: fmt?.professionalRole });
   }
