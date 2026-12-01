@@ -7,6 +7,7 @@ import { AppShell } from "@/components/AppShell";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Row, RowInput } from "@/components/settings/Rows";
+import { GoUsagePanel } from "@/components/settings/GoUsage";
 import { Check, Field, Fields, HeaderLink, Hint, PageHeader, Section } from "@/components/ds";
 import { useSettings } from "@/hooks/use-settings";
 import { useResolvedTheme } from "@/hooks/use-theme";
@@ -154,6 +155,8 @@ export default function Settings() {
             />
           ))}
         </Section>
+
+        {isAdmin && <GoUsagePanel />}
 
         <Section title="החשבון" icon={KeyRound}>
           {/* Folded away until asked for: almost every visit here is about

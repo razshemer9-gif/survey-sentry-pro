@@ -10,7 +10,7 @@ import { AppShell } from "@/components/AppShell";
 import { Check as CheckOption, ChoiceGroup, DateInput, Field, FieldLabel, FieldPair, Hint, Section, SectionAction, SectionHeading } from "@/components/ds";
 import { GrowingTextarea } from "@/components/GrowingTextarea";
 import { PhotoPicker } from "@/components/PhotoPicker";
-import { VoiceAssistant } from "@/components/VoiceAssistant";
+import { GoAssistant } from "@/components/GoAssistant";
 import { PdfPageStack } from "@/components/PdfPageStack";
 import { PrintableReport } from "@/components/PrintableReport";
 import { ReferencePhotoPicker } from "@/components/ReferencePhotoPicker";
@@ -577,9 +577,11 @@ export default function ReportEditor() {
             {saveStatus === "saved" && pendingSync && <Check className="h-3.5 w-3.5 text-amber-300" aria-label="נשמר במכשיר — ממתין לסנכרון" />}
             {saveStatus === "error" && <AlertTriangle className="h-3.5 w-3.5 text-red-300" aria-label="שגיאת שמירה" />}
           </div>
-          {/* GO: fill the report in by voice. Every type but the
-              accessibility survey; it renders nothing for that one. */}
-          <VoiceAssistant report={report} editReport={(fn) => editReport((r) => (r ? fn(r) : r))} />
+          {/* GO: fill the report in by speaking freely — AI turns it into
+              findings to approve, with the guided questions as a fallback.
+              Every type but the accessibility survey; it renders nothing
+              for that one. */}
+          <GoAssistant report={report} editReport={(fn) => editReport((r) => (r ? fn(r) : r))} />
           <button
             onClick={handleSave}
             className="toolbar-action toolbar-action-primary grid h-10 w-10 shrink-0 place-items-center rounded-full transition-colors active:scale-95"
