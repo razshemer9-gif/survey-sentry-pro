@@ -995,3 +995,27 @@ html.eng-ui:not(.dark) {
   width: 13.5rem;
   max-width: 100%;
 }
+
+/* GO: a finding it has just written, marked for a moment. */
+@keyframes go-flash {
+  0%   { box-shadow: 0 0 0 0 rgba(16, 185, 129, 0); background-color: hsl(var(--card)); }
+  15%  { box-shadow: 0 0 0 3px rgba(16, 185, 129, 0.85); background-color: rgba(16, 185, 129, 0.12); }
+  100% { box-shadow: 0 0 0 0 rgba(16, 185, 129, 0); background-color: hsl(var(--card)); }
+}
+.go-flash { animation: go-flash 2.4s ease-out; }
+
+/* GO listening: red, and the button blinks. */
+.toolbar-go.go-listening,
+.go-listening {
+  border-color: hsl(0 90% 80%);
+  background: hsl(0 78% 52%);
+  color: #fff;
+}
+@keyframes go-listening {
+  0%, 100% { box-shadow: 0 0 0 0 rgba(239, 68, 68, 0.55); }
+  50%      { box-shadow: 0 0 0 7px rgba(239, 68, 68, 0); }
+}
+.go-listening { animation: go-listening 1.4s ease-in-out infinite; }
+@media (prefers-reduced-motion: reduce) {
+  .go-flash, .go-listening { animation: none; }
+}

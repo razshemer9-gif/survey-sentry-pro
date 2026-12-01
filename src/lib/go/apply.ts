@@ -251,3 +251,46 @@ export function applyProposals(report: SurveyReport, p: Proposals, draftId: stri
 export function hasProposals(p: Proposals | undefined): boolean {
   return !!p && (p.findings.length > 0 || p.fields.length > 0);
 }
+
+// ── Taking it back ──────────────────────────────────────────────────────────
+
+/**
+ * What GO changed between two versions of the report, as a function that
+ * puts it back: new findings removed, changed ones restored, report fields
+ * returned to what they held. Applied to the report as it is later, so
+ * anything typed meanwhile elsewhere stays.
+ */
+export function makeUndo(before: SurveyReport, after: SurveyReport): (r: SurveyReport) => SurveyReport {
+  const beforeById = new Map(before.items.map((it) => [it.id, it]));
+  const afterIds = new Set(after.items.map((it) => it.id));
+  const added = after.items.filter((it) => !beforeById.has(it.id)).map((it) => it.id);
+  const changed = after.items.filter((it) => beforeById.has(it.id) && beforeById.get(it.id) !== it).map((it) => it.id);
+  // A blank finding GO replaced comes back where it was.
+  const replaced = before.items.filter((it) => !afterIds.has(it.id));
+  const keys = (Object.keys({ ...before, ...after }) as (keyof SurveyReport)[])
+    .filter((k) => k !== "items" && k !== "updatedAt" && before[k] !== after[k]);
+
+  return (r) => {
+    let items = r.items.filter((it) => !added.includes(it.id)).map((it) => (changed.includes(it.id) ? beforeById.get(it.id)! : it));
+    for (const it of replaced) {
+      if (items.some((x) => x.id === it.id)) continue;
+      const at = before.items.findIndex((x) => x.id === it.id);
+      items = [...items.slice(0, at), it, ...items.slice(at)];
+    }
+    const next: SurveyReport = { ...r, items };
+    for (const k of keys) (next as unknown as Record<string, unknown>)[k] = before[k];
+    return next;
+  };
+}
+
+/** One line on what a piece added, for the bar under the editor. */
+export function describeOutcome(p: Proposals, noun: string): string {
+  const parts: string[] = [];
+  for (const f of p.findings) {
+    if (!f.include) continue;
+    const what = f.values.title || f.values.location || f.values.description.slice(0, 40);
+    parts.push(f.op === "update" ? `עודכן ${noun} ${f.targetNumber}${what ? `: ${what}` : ""}` : `${noun} חדש${what ? `: ${what}` : ""}`);
+  }
+  for (const f of p.fields) if (f.include) parts.push(`${f.label}: ${f.value}`);
+  return parts.join(" · ");
+}

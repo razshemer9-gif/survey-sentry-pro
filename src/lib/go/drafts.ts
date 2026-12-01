@@ -47,6 +47,8 @@ export interface GoDraft {
   error?: DraftError;
   attempts: number;
   appliedAt?: number;
+  /** A piece of a live session: written into the report as soon as it is understood. */
+  live?: boolean;
 }
 
 const DB_NAME = "survey-sentry-go";
