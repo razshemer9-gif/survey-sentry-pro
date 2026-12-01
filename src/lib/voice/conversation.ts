@@ -14,11 +14,18 @@ import {
   detectItemCommand,
   isoLocalDate,
   normalizeUtterance,
+  ordinalsClash,
   parseChoice,
   parseNumber,
   parseSpokenDate,
   parseSpokenTime,
   parseYesNo,
+  parseAnother,
+  isAckOnly,
+  isReady,
+  isYesOnly,
+  echoReadings,
+  stripEcho,
 } from "./hebrew";
 import { PhotoMeta, Visit, groupIntoVisits, visitClock, visitDate } from "./photo-visits";
 import {
@@ -70,10 +77,15 @@ export interface ConversationContext {
   signal?: AbortSignal;
 }
 
-export const GREETING = "היי! בוא נמלא את הדוח יחד. אני שואלת, ואתה עונה בקול. בכל שלב אפשר לומר: דלג, חזור, או סיום.";
+export const GREETING = "היי! בוא נמלא את הדוח יחד. אני שואלת, ואתה עונה בקול, במילים שלך. בכל שלב אפשר לומר: דלג, חזור, רגע, או סיום.";
 export const HELP =
-  "אפשר פשוט לענות. ויש כמה מילים שאני מכירה: דלג, לשאלה הבאה. חזור, לשאלה הקודמת. שוב, כדי לשמוע שוב את השאלה. וסיום, כדי לעצור. " +
+  "אפשר פשוט לענות במילים שלך. ויש כמה מילים שאני מכירה: דלג, לשאלה הבאה. חזור, או לא נכון, לשאלה הקודמת. " +
+  "רגע, כדי שאחכה. שוב, כדי לשמוע שוב את השאלה. וסיום, כדי לעצור. " +
   "בממצא אפשר גם לומר מחק, או אותו ממצא, כדי לצרף את התמונה לממצא הקודם.";
+const NUMBER_WORDS = ["אחת", "שתיים", "שלוש", "ארבע", "חמש", "שש"];
+/** "Keep it" — a yes to keeping a date, a no to deleting a finding. */
+const KEEP_WORDS = ["להשאיר", "תשאיר", "תשאירי", "השאר", "השאירי", "נשאיר", "תשאירו"];
+const DELETE_WORDS = ["מחק", "מחקי", "תמחק", "תמחקי", "למחוק", "נמחק"];
 const DONE = "סיימנו! כל מה שאמרת נכתב בדוח ונשמר. אפשר לעבור עליו במסך ולהפיק PDF.";
 const STOPPED = "עצרתי. כל מה שאמרת עד עכשיו נשמר.";
 
@@ -114,19 +126,48 @@ export async function runConversation(
    * One question, until it has an answer she can use. Two silences or two
    * answers she cannot make sense of move on, so a quiet car never stalls
    * the whole report on one field.
+   *
+   * An answer is read in this order: a request to hear the question again;
+   * a delete or attach inside a finding; the answer itself when the question
+   * wants a yes, a no or a choice ("אין" answers "יש פערים?"); a command; and
+   * last, the answer as something to write down. Each is tried first with an
+   * echo of her own question taken off the front, then on the answer as heard.
    */
   async function ask<T>(
     screen: ScreenState,
     parse: Parse<T>,
-    opts: { long?: boolean; retry?: string; answersFirst?: boolean; itemCommands?: boolean; intro?: string } = {},
+    opts: {
+      long?: boolean;
+      retry?: string;
+      answersFirst?: boolean;
+      itemCommands?: boolean;
+      intro?: string;
+      /** Dictation is written as said, so only a clear echo is taken off it. */
+      dictation?: boolean;
+      /** A last, simpler way to ask, after two answers she could not use. */
+      giveUp?: () => Promise<Answer<T>>;
+    } = {},
   ): Promise<Answer<T>> {
     let speech = opts.intro ? `${opts.intro} ${screen.prompt}` : screen.prompt;
     let silences = 0;
     let misses = 0;
+    /** An answer already heard — said while she was waiting — to read before asking again. */
+    let pending: Heard | null = null;
+    const skipped = async (): Promise<Answer<T>> => {
+      await say("דילגתי.");
+      return { kind: "skip" };
+    };
     for (;;) {
       io.show(screen);
-      await say(speech);
-      const heard = await io.hear({ long: !!opts.long });
+      let heard: Heard;
+      const spoken = pending ? "" : speech;
+      if (pending) {
+        heard = pending;
+        pending = null;
+      } else {
+        if (speech) await say(speech);
+        heard = await io.hear({ long: !!opts.long });
+      }
       check();
 
       if (heard.kind === "silence") {
@@ -143,39 +184,80 @@ export async function runConversation(
       if (heard.kind === "command") {
         command = heard.command;
       } else {
-        const said = heard.text;
-        if (opts.itemCommands) {
-          const itemCommand = detectItemCommand(said);
-          if (itemCommand) return { kind: "item", command: itemCommand };
-        }
-        // A yes/no or a choice is read before the commands: "אין" answers
-        // "יש פערים?", and "השני" picks an option rather than meaning "next".
-        if (opts.answersFirst) {
-          const value = parse(said);
-          if (value !== null) return { kind: "value", value };
-        }
-        command = detectCommand(said);
-        if (!command && normalizeUtterance(said) === "לא") return { kind: "skip" };
-        if (!command) {
-          const value = parse(said);
-          if (value !== null) return { kind: "value", value };
-          misses++;
-          if (misses >= 2) {
-            await say("לא הצלחתי להבין, אז אני מדלגת.");
-            return { kind: "skip" };
+        const readings = echoReadings(heard.text, spoken).map((r) => r.text);
+        const firstOf = <R,>(fn: (t: string) => R | null): R | null => {
+          for (const t of readings) {
+            const v = fn(t);
+            if (v !== null && v !== undefined) return v;
           }
-          speech = opts.retry ? `לא הבנתי. ${opts.retry}` : `לא הבנתי. ${screen.prompt}`;
-          continue;
+          return null;
+        };
+        const asked = firstOf(detectCommand);
+        // These come before the answer itself: "לא נכון" is a correction, not a no.
+        if (asked === "repeat" || asked === "help" || asked === "wait" || asked === "back") {
+          command = asked;
+        } else {
+          if (opts.itemCommands) {
+            const itemCommand = firstOf(detectItemCommand);
+            if (itemCommand) return { kind: "item", command: itemCommand };
+          }
+          if (opts.answersFirst) {
+            const value = firstOf(parse);
+            if (value !== null) return { kind: "value", value };
+          }
+          command = asked;
+          if (!command) {
+            const said = opts.dictation ? stripEcho(heard.text, spoken) : heard.text;
+            if (normalizeUtterance(said) === "לא") return skipped();
+            // "תודה", "מעולה" — said to her last answer, over this question.
+            if (isAckOnly(said)) {
+              speech = "";
+              continue;
+            }
+            // "יש פסקת הקדמה?" — "כן": the words are still to come.
+            if (opts.dictation && isYesOnly(said)) {
+              misses++;
+              if (misses >= 3) return skipped();
+              await say("בבקשה, אני מקשיבה.");
+              speech = "";
+              continue;
+            }
+            const value = opts.answersFirst ? null : opts.dictation ? parse(said) : firstOf(parse);
+            if (value !== null) return { kind: "value", value };
+            misses++;
+            if (misses >= 2) {
+              if (opts.giveUp) return opts.giveUp();
+              await say("לא הצלחתי להבין, אז אני מדלגת.");
+              return { kind: "skip" };
+            }
+            // Saying what she heard shows whether it was the word or the hearing.
+            speech = `לא הבנתי. שמעתי: ${said}. ${opts.retry ?? screen.prompt}`;
+            continue;
+          }
         }
       }
 
       switch (command) {
         case "stop": throw new Stop();
-        case "skip": return { kind: "skip" };
+        case "skip": return skipped();
         case "back": return { kind: "back" };
         case "help":
           speech = `${HELP} ${screen.prompt}`;
           continue;
+        case "wait": {
+          await say("בסדר, אני מחכה.");
+          // Quietly, for up to about a minute. "מוכן" asks again; anything
+          // else said is the answer to the question she is holding.
+          let next: Heard | null = null;
+          for (let i = 0; i < 6 && !next; i++) {
+            const h = await io.hear({ long: true });
+            check();
+            if (h.kind !== "silence") next = h;
+          }
+          if (next && !(next.kind === "speech" && isReady(next.text))) pending = next;
+          speech = screen.prompt;
+          continue;
+        }
         case "repeat":
         default:
           speech = screen.prompt;
@@ -184,14 +266,35 @@ export async function runConversation(
     }
   }
 
-  async function askYesNo(screen: ScreenState): Promise<boolean | null> {
-    const res = await ask(screen, parseYesNo, { answersFirst: true, retry: "כן או לא?" });
+  /** A yes or a no; "back" when the consultant asked to go back instead. */
+  async function askYesNoOrBack(
+    screen: ScreenState,
+    extra: { yes?: string[]; no?: string[] } = {},
+  ): Promise<boolean | null | "back"> {
+    const res = await ask(screen, (t) => parseYesNo(t, extra), {
+      answersFirst: true,
+      retry: `אפשר לענות כן או לא. ${screen.prompt}`,
+    });
+    if (res.kind === "back") return "back";
     return res.kind === "value" ? res.value : null;
+  }
+
+  /** A yes or a no, where going back means no. */
+  async function askYesNo(screen: ScreenState, extra: { yes?: string[]; no?: string[] } = {}): Promise<boolean | null> {
+    const res = await askYesNoOrBack(screen, extra);
+    return res === "back" ? null : res;
   }
 
   // ── Parsing a field's answer ─────────────────────────────────────────────
 
-  function parserFor(input: FieldInput): { parse: Parse<FieldValue>; retry?: string; answersFirst?: boolean } {
+  interface FieldParser {
+    parse: Parse<FieldValue>;
+    retry?: string;
+    answersFirst?: boolean;
+    giveUp?: (screen: ScreenState) => Promise<Answer<FieldValue>>;
+  }
+
+  function parserFor(input: FieldInput): FieldParser {
     switch (input.kind) {
       case "text":
         return {
@@ -204,19 +307,44 @@ export async function runConversation(
       case "number":
         return { parse: (t) => parseNumber(t), retry: "אפשר לומר מספר, למשל 500." };
       case "yesno":
-        return { parse: (t) => parseYesNo(t), retry: "כן או לא?", answersFirst: true };
-      case "choice":
+        return { parse: (t) => parseYesNo(t), retry: "אפשר לענות כן או לא.", answersFirst: true };
+      case "choice": {
+        const options = input.options as ChoiceOption[];
+        // A number is the one answer a recogniser almost never gets wrong —
+        // unless "אחת" is itself an answer, as in the priority question.
+        const retry = ordinalsClash(options)
+          ? `האפשרויות הן: ${options.map((o) => o.label).join(", ")}.`
+          : `אפשר לומר את המספר. ${options.map((o, i) => `${NUMBER_WORDS[i]}: ${o.label}`).join(". ")}.`;
+        // Two options are one question: "כן או לא: סקר?"
+        const giveUp = options.length === 2
+          ? async (screen: ScreenState): Promise<Answer<FieldValue>> => {
+            const [first, second] = options;
+            const res = await ask({ ...screen, prompt: `כן או לא: ${first.label}?` }, (t) => parseYesNo(t), {
+              answersFirst: true,
+              retry: `אפשר לענות כן או לא. ${first.label}?`,
+            });
+            if (res.kind === "value") return { kind: "value", value: res.value ? first.value : second.value };
+            return res.kind === "back" ? { kind: "back" } : { kind: "skip" };
+          }
+          : undefined;
         return {
-          parse: (t) => parseChoice(t, input.options as ChoiceOption[])?.value ?? null,
-          retry: `האפשרויות הן: ${input.options.map((o) => o.label).join(", ")}.`,
+          parse: (t) => parseChoice(t, options)?.value ?? null,
+          retry,
           answersFirst: true,
+          giveUp,
         };
+      }
       case "date":
-        return { parse: (t) => parseSpokenDate(t, ctx.now()), retry: "אפשר לומר למשל: היום, אתמול, או 12 בנובמבר." };
+        return {
+          parse: (t) => parseSpokenDate(t, ctx.now(), { future: input.future }),
+          retry: input.future
+            ? "אפשר לומר למשל: 12 בדצמבר, בעוד חודש, או שנה מהיום."
+            : "אפשר לומר למשל: היום, אתמול, או 12 בנובמבר.",
+        };
       case "datetime":
         return {
           parse: (t) => {
-            const d = parseSpokenDate(t, ctx.now());
+            const d = parseSpokenDate(t, ctx.now(), { future: input.future });
             const time = parseSpokenTime(t) ?? (d ? null : parseSpokenTime(t, { bare: true }));
             if (!d && !time) return null;
             const day = d ?? isoLocalDate(ctx.now());
@@ -263,14 +391,13 @@ export async function runConversation(
       }
       if (current) {
         const res = await ask(
-          { ...screen, prompt: `${step.label} רשום ${speakValue(step.input, current)}. להשאיר?` },
+          { ...screen, prompt: `${step.label} רשום ${speakValue(step.input, current)}. להשאיר אותו?` },
           (t): FieldValue | null => {
             const d = parseSpokenDate(t, ctx.now());
             if (d) return d;
-            const yn = parseYesNo(t);
-            return yn === null ? null : yn;
+            return parseYesNo(t, { yes: KEEP_WORDS });
           },
-          { answersFirst: true, retry: "כן, או תאריך אחר." },
+          { answersFirst: true, retry: "אפשר לומר כן, או תאריך אחר." },
         );
         if (res.kind === "back") return "back";
         if (res.kind !== "value" || res.value === true) return "asked";
@@ -286,14 +413,16 @@ export async function runConversation(
 
     if (current && !forced) return "skipped";
 
-    const { parse, retry, answersFirst } = parserFor(step.input);
+    const { parse, retry, answersFirst, giveUp } = parserFor(step.input);
     const prompt = forced && current
-      ? `${step.label} רשום: ${speakValue(step.input, current)}. מה לרשום במקום? או דלג, כדי להשאיר.`
+      ? `${step.label} רשום: ${speakValue(step.input, current)}. כדי להשאיר, תגיד דלג. מה לרשום במקום?`
       : step.prompt;
     const res = await ask({ ...screen, prompt }, parse, {
       long: step.input.kind === "text" && !!step.input.sentence,
+      dictation: step.input.kind === "text",
       retry,
       answersFirst,
+      giveUp: giveUp && (() => giveUp({ ...screen, prompt })),
     });
     if (res.kind === "back") return "back";
     if (res.kind !== "value") return "asked";
@@ -308,10 +437,10 @@ export async function runConversation(
     return "asked";
   }
 
-  async function runGate(step: Gate): Promise<boolean> {
+  async function runGate(step: Gate): Promise<boolean | "back"> {
     if (step.skipIf?.(ctx.getReport())) return true;
-    const yes = await askYesNo({ label: step.label, prompt: step.prompt });
-    return yes === true;
+    const yes = await askYesNoOrBack({ label: step.label, prompt: step.prompt });
+    return yes === "back" ? "back" : yes === true;
   }
 
   // ── Items ────────────────────────────────────────────────────────────────
@@ -361,15 +490,20 @@ export async function runConversation(
       const mustAsk = forced.has(k) || !current || (opts.isNew && f.askOnNew);
       if (!mustAsk) { k++; continue; }
 
-      const { parse, retry, answersFirst } = parserFor(f.input);
+      const { parse, retry, answersFirst, giveUp } = parserFor(f.input);
       const prompt = forced.has(k) && current
-        ? `${f.label} רשום: ${speakValue(f.input, current)}. מה לרשום במקום? או דלג.`
+        ? `${f.label} רשום: ${speakValue(f.input, current)}. כדי להשאיר, תגיד דלג. מה לרשום במקום?`
         : f.prompt(it, { first });
-      const res = await ask(
-        { label: opts.label, prompt, photo: opts.photo },
-        parse,
-        { long: f.input.kind === "text" && !!f.input.sentence, retry, answersFirst, itemCommands: true, intro },
-      );
+      const screen: ScreenState = { label: opts.label, prompt, photo: opts.photo };
+      const res = await ask(screen, parse, {
+        long: f.input.kind === "text" && !!f.input.sentence,
+        dictation: f.input.kind === "text",
+        retry,
+        answersFirst,
+        itemCommands: true,
+        intro,
+        giveUp: giveUp && (() => giveUp(screen)),
+      });
       intro = undefined;
       firstItemWalk = false;
 
@@ -380,7 +514,10 @@ export async function runConversation(
           forced.add(k);
           continue;
         }
-        const sure = await askYesNo({ label: opts.label, prompt: `למחוק את ה${sec.noun}${opts.photo ? " ואת התמונה" : ""}?`, photo: opts.photo });
+        const sure = await askYesNo(
+          { label: opts.label, prompt: `למחוק את ה${sec.noun}${opts.photo ? " ואת התמונה" : ""}?`, photo: opts.photo },
+          { yes: DELETE_WORDS, no: KEEP_WORDS },
+        );
         if (sure) {
           removeItem(id);
           await say("מחקתי.");
@@ -424,7 +561,8 @@ export async function runConversation(
     const ordinals = ["הראשון", "השני", "השלישי", "הרביעי", "החמישי"];
     const describe = candidates.map((v, i) => {
       const clock = visitClock(v);
-      return `${ordinals[i]}: ${v.photos.length} תמונות${clock ? `, משעה ${clock}` : ", בלי שעת צילום"}`;
+      const count = v.photos.length === 1 ? "תמונה אחת" : `${v.photos.length} תמונות`;
+      return `${ordinals[i]}: ${count}${clock ? `, משעה ${clock}` : ", בלי שעת צילום"}`;
     });
     const options: ChoiceOption[] = [
       ...candidates.map((v, i) => ({
@@ -432,12 +570,12 @@ export async function runConversation(
         label: `הביקור ${ordinals[i]}`,
         keywords: [ordinals[i], `ה${ordinals[i]}`, ...(visitClock(v) ? [visitClock(v)!] : [])],
       })),
-      { value: "all", label: "כל התמונות", keywords: ["כולם", "כולן", "הכל", "הכול", "את כולם", "את כולן"] },
+      { value: "all", label: "כל התמונות", keywords: ["כולם", "כולן", "הכל", "הכול", "את כולם", "את כולן", "שניהם", "שתיהן", "את שניהם", "את שתיהן"] },
     ];
     const res = await ask(
       {
         label: "בחירת תמונות",
-        prompt: `התמונות שבחרת צולמו ב-${candidates.length} מקומות או זמנים שונים. ${describe.join(". ")}. איזה מהם שייך לדוח? אפשר גם לומר: כולם.`,
+        prompt: `התמונות שבחרת צולמו ב-${candidates.length} מקומות או זמנים שונים. ${describe.join(". ")}. אפשר גם לבחור את כולם. איזה מהם שייך לדוח?`,
       },
       (t) => parseChoice(t, options)?.value ?? null,
       { answersFirst: true, retry: "אפשר לומר: הראשון, השני, או כולם." },
@@ -447,12 +585,13 @@ export async function runConversation(
     return candidates[Number(res.value)]?.photos ?? [];
   }
 
-  async function photoStage(sec: ItemsSection): Promise<void> {
-    const has = await askYesNo({
-      label: "תמונות מהגלריה",
-      prompt: `יש לך בגלריה תמונות מהאתר שעוד לא בדוח?`,
-    });
-    if (!has) return;
+  /** Photos from the gallery, each made a finding. `askFirst` asks whether there are any. */
+  async function photoStage(sec: ItemsSection, askFirst: boolean): Promise<void | "back"> {
+    if (askFirst) {
+      const has = await askYesNoOrBack({ label: "תמונות מהגלריה", prompt: "יש לך תמונות מהאתר בגלריה?" });
+      if (has === "back") return "back";
+      if (!has) return;
+    }
 
     io.show({ label: "בחירת תמונות", prompt: "הקש על 'בחר תמונות' ובחר את התמונות מהיום." });
     await say("הקש על הכפתור, בחר תמונות, ובחר את כל התמונות מהיום. אני אסנן לפי המיקום והשעה. עדיף לעשות את זה כשהרכב עומד.");
@@ -533,7 +672,8 @@ export async function runConversation(
     }
   }
 
-  async function runItems(sec: ItemsSection): Promise<void> {
+  /** "back" when the first question of the section was answered with "חזור". */
+  async function runItems(sec: ItemsSection): Promise<void | "back"> {
     // What is already in the report: the photos taken into findings on site.
     const report = ctx.getReport();
     const existing = report.items.filter((it) => !isBlankItem(it));
@@ -558,14 +698,42 @@ export async function runConversation(
       }
     }
 
-    await photoStage(sec);
+    const photos = await photoStage(sec, true);
+    // Nothing done here yet: back is the question before the findings.
+    if (photos === "back" && !needing.length) return "back";
 
     for (;;) {
-      const more = await askYesNo({ label: sec.plural, prompt: `להוסיף ${sec.noun} נוסף, בלי תמונה?` });
-      if (!more) break;
+      const next = await askAnother(sec);
+      if (next === "no") break;
+      if (next === "photo") {
+        await photoStage(sec, false);
+        continue;
+      }
       const id = takeItem(sec);
       await walkItem(sec, id, { isNew: true, label: `${sec.noun} ${itemNumber(id)}` });
     }
+  }
+
+  /** "להוסיף עוד ממצא?" — with a photo, without one, or no more. */
+  async function askAnother(sec: ItemsSection): Promise<"photo" | "noPhoto" | "no"> {
+    const screen: ScreenState = { label: sec.plural, prompt: `להוסיף עוד ${sec.noun}?` };
+    const res = await ask(screen, parseAnother, {
+      answersFirst: true,
+      retry: `אפשר לומר: עם תמונה, בלי תמונה, או לא. ${screen.prompt}`,
+    });
+    if (res.kind !== "value" || res.value === "no") return "no";
+    if (res.value !== "yes") return res.value;
+    const options: ChoiceOption[] = [
+      { value: "photo", label: "עם תמונה", keywords: ["עם", "עם תמונה", "תמונה", "תמונות", "גלריה", "מהגלריה", "צילום"] },
+      { value: "noPhoto", label: "בלי תמונה", keywords: ["בלי", "בלי תמונה", "בלי תמונות", "ללא", "ללא תמונה", "לא", "רק טקסט"] },
+    ];
+    const how = await ask(
+      { label: sec.plural, prompt: "עם תמונה מהגלריה, או בלי?" },
+      (t) => parseChoice(t, options)?.value ?? null,
+      { answersFirst: true, retry: "אפשר לומר: עם תמונה, או בלי תמונה." },
+    );
+    if (how.kind !== "value") return how.kind === "skip" ? "noPhoto" : "no";
+    return how.value === "photo" ? "photo" : "noPhoto";
   }
 
   // ── The run ──────────────────────────────────────────────────────────────
@@ -580,15 +748,22 @@ export async function runConversation(
     while (i < steps.length) {
       check();
       const step = steps[i];
+      const goBack = async () => {
+        if (history.length) i = history.pop()!;
+        else await say("זו השאלה הראשונה.");
+        forced.add(i);
+      };
       if (step.type === "gate") {
         const go = await runGate(step);
+        if (go === "back") { await goBack(); continue; }
         if (go) { i++; continue; }
         const to = steps.findIndex((s) => s.id === step.until);
         i = to > i ? to : i + 1;
         continue;
       }
       if (step.type === "items") {
-        await runItems(step);
+        const outcome = await runItems(step);
+        if (outcome === "back" && history.length) { await goBack(); continue; }
         i++;
         continue;
       }
@@ -596,9 +771,7 @@ export async function runConversation(
       forced.delete(i);
       const outcome = await runField(step, wasForced);
       if (outcome === "back") {
-        if (history.length) i = history.pop()!;
-        else await say("זו השאלה הראשונה.");
-        forced.add(i);
+        await goBack();
         continue;
       }
       // Only a question that was actually asked is somewhere to go back to.
