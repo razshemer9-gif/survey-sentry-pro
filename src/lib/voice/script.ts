@@ -233,7 +233,7 @@ const ITEM_CORRECTION: ItemField = {
   skipIf: (it) => it.documentation === true,
 };
 
-const PRIORITY_OPTIONS: ChoiceOption<"0" | "1" | "2">[] = [
+export const PRIORITY_OPTIONS: ChoiceOption<"0" | "1" | "2">[] = [
   { value: "0", label: "קדימות אפס", keywords: ["אפס", "0", "דחוף", "דחופה", "מיידי", "מיידית"] },
   { value: "1", label: "קדימות אחת", keywords: ["אחת", "אחד", "1", "גבוה", "גבוהה"] },
   { value: "2", label: "קדימות שתיים", keywords: ["שתיים", "שתים", "שניים", "2", "רגיל", "רגילה", "נמוך", "נמוכה"] },
@@ -309,6 +309,11 @@ function safetyFindings(opts: { documentation: boolean; cost: boolean; cover: bo
   };
 }
 
+export const ELEMENT_STATUS_OPTIONS: ChoiceOption<"compliant" | "non_compliant">[] = [
+  { value: "compliant", label: "תקין", keywords: ["תקין", "יציב", "בסדר", "כן", "עבר"] },
+  { value: "non_compliant", label: "לא תקין", keywords: ["לא תקין", "לא יציב", "לא", "פגום", "ליקוי", "נכשל"] },
+];
+
 const ELEMENTS: ItemsSection = {
   type: "items",
   id: "items",
@@ -323,13 +328,7 @@ const ELEMENTS: ItemsSection = {
       id: "status",
       label: "סטטוס",
       prompt: () => "האלמנט תקין, או לא תקין?",
-      input: {
-        kind: "choice",
-        options: [
-          { value: "compliant", label: "תקין", keywords: ["תקין", "יציב", "בסדר", "כן", "עבר"] },
-          { value: "non_compliant", label: "לא תקין", keywords: ["לא תקין", "לא יציב", "לא", "פגום", "ליקוי", "נכשל"] },
-        ],
-      },
+      input: { kind: "choice", options: ELEMENT_STATUS_OPTIONS },
       read: (it) => (it.status === "compliant" ? "תקין" : it.status === "non_compliant" ? "לא תקין" : undefined),
       write: (it, v) => ({ ...it, status: v === "compliant" ? "compliant" : "non_compliant" }),
       askOnNew: true,
