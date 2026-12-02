@@ -112,6 +112,10 @@ export interface ChecklistItem {
   // Read and write them through ./item-photos, never directly.
   photo?: string; // dataURL — תמונת מצב קיים (הראשונה)
   photos?: string[]; // dataURL[] — שאר התמונות
+  /** A note under each photo — what it shows, or what should be done —
+   *  in the order of itemPhotos(item): the first for `photo`, then one per
+   *  entry of `photos`. Read and write through ./item-photos. */
+  photoNotes?: string[];
   referencePhoto?: string; // legacy single photo — read for backwards compat
   referencePhotos?: string[]; // multiple detail photos (preferred)
   referenceLabel?: string; // טקסט תיאור הפרט

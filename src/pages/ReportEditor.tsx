@@ -48,7 +48,8 @@ import { importWithReload } from "@/lib/dynamic-import";
 import { useAuth } from "@/contexts/AuthContext";
 import { buildPdfFileName, isMobileDevice, sanitizeFileNamePart } from "@/lib/pdf";
 import { cropImageDataUrl, fileToCompressedDataUrl, formatCurrency, rotateImageDataUrl } from "@/lib/image";
-import { itemPhotos, itemPhotosPatch } from "@/lib/item-photos";
+import { itemPhotoNotePatch, itemPhotoNotes, itemPhotos, itemPhotosPatch, removeItemPhotoPatch } from "@/lib/item-photos";
+import { allowPinchZoom } from "@/lib/pinch-zoom";
 import { AutoTextarea } from "@/components/AutoTextarea";
 import { BUS_STOP_STATUS, BUS_STOP_TYPES, BusStopPatch, addBusStop, addBusStopRow, busStopExtraItem, busStops, isBusStopTemplateRow, removeBusStop, updateBusStop } from "@/lib/bus-stop";
 import { RISK_APPROVALS_DEFAULT, RISK_SURVEY_DEFAULT_FENCING_NOTE, riskApprovals, riskDisclaimerDrafts } from "@/lib/risk-survey";
@@ -91,6 +92,8 @@ export default function ReportEditor() {
   const { id } = useParams();
   const navigate = useNavigate();
   const { user } = useAuth();
+  // Small print can be pinched larger here, and only here: see lib/pinch-zoom.
+  useEffect(() => allowPinchZoom(), []);
   // The new design (preview users only): a pinned toolbar, and number
   // fields that select their value on focus.
   const selectOnFocus = (e: React.FocusEvent<HTMLInputElement>) => e.currentTarget.select();
@@ -342,6 +345,14 @@ export default function ReportEditor() {
       );
       return { ...r, items };
     });
+
+  /** Takes one photo off an element, with the note written under it. */
+  const removeItemPhoto = (itemId: string, index: number) =>
+    editReport((r) => (r ? { ...r, items: r.items.map((it) => (it.id === itemId ? { ...it, ...removeItemPhotoPatch(it, index) } : it)) } : r));
+
+  /** Sets the note under one photo of an element. */
+  const setItemPhotoNote = (itemId: string, index: number, note: string) =>
+    editReport((r) => (r ? { ...r, items: r.items.map((it) => (it.id === itemId ? { ...it, ...itemPhotoNotePatch(it, index, note) } : it)) } : r));
 
   const removeItem = (itemId: string) =>
     editReport((r) => (r ? { ...r, items: r.items.filter((it) => it.id !== itemId) } : r));
@@ -1057,6 +1068,7 @@ export default function ReportEditor() {
             if (report.surveyType === "bus_stop_accessibility") {
               const fixed = isBusStopTemplateRow(item);
               const rowPhotos = itemPhotos(item);
+              const rowPhotoNotes = itemPhotoNotes(item);
               return (
                 <div key={item.id} data-item-id={item.id} className="rounded-2xl border border-border border-r-4 border-r-[#a16207] bg-card shadow-soft animate-fade-in overflow-hidden">
                   {/* What the template says: read here, not retyped. A row
@@ -1131,26 +1143,36 @@ export default function ReportEditor() {
                     <div className="ds-field">
                       <FieldLabel>תמונות</FieldLabel>
                       <div className="space-y-2">
+                        {/* Each photo with a note of its own beside it — what
+                            it shows, or what should be done about it. Printed
+                            under the photo in the PDF. */}
                         {rowPhotos.length > 0 && (
-                          <div className={cn("grid gap-1.5", rowPhotos.length === 1 ? "grid-cols-1" : "grid-cols-2")}>
+                          <div className="space-y-2">
                             {rowPhotos.map((p, i) => (
-                              <div key={i} className="relative">
-                                <img
-                                  src={p}
-                                  alt={`${item.title || "סעיף"} ${i + 1}`}
-                                  className={cn(
-                                    "w-full rounded-lg border border-border bg-muted",
-                                    rowPhotos.length === 1 ? "max-h-64 object-contain" : "aspect-square object-cover",
-                                  )}
+                              <div key={i} data-photo-index={i} className="flex items-start gap-2 rounded-xl border border-border bg-muted/20 p-2">
+                                <div className="relative shrink-0">
+                                  <img
+                                    src={p}
+                                    alt={`${item.title || "סעיף"} ${i + 1}`}
+                                    className="h-24 w-24 rounded-lg border border-border bg-muted object-cover"
+                                  />
+                                  <button
+                                    type="button"
+                                    onClick={() => removeItemPhoto(item.id, i)}
+                                    className="absolute top-1 left-1 grid h-7 w-7 place-items-center rounded-full bg-background/90 text-foreground shadow-elev"
+                                    aria-label="הסר תמונה"
+                                  >
+                                    <X className="h-3.5 w-3.5" />
+                                  </button>
+                                </div>
+                                <AutoTextarea
+                                  value={rowPhotoNotes[i]}
+                                  onChange={(e) => setItemPhotoNote(item.id, i, e.target.value)}
+                                  placeholder="הערה / פתרון לתמונה זו"
+                                  aria-label={`הערה לתמונה ${i + 1}`}
+                                  rows={3}
+                                  className="min-h-24 flex-1 text-sm"
                                 />
-                                <button
-                                  type="button"
-                                  onClick={() => setItemPhotos(item.id, rowPhotos.filter((_, j) => j !== i))}
-                                  className="absolute top-2 left-2 grid h-8 w-8 place-items-center rounded-full bg-background/90 text-foreground shadow-elev"
-                                  aria-label="הסר תמונה"
-                                >
-                                  <X className="h-4 w-4" />
-                                </button>
                               </div>
                             ))}
                           </div>

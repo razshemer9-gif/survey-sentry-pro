@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { itemPhotos, itemPhotosPatch } from "./item-photos";
+import { itemPhotoNotePatch, itemPhotoNotes, itemPhotos, itemPhotosPatch, removeItemPhotoPatch } from "./item-photos";
 
 describe("itemPhotos", () => {
   it("reads a report written when an item had one photo", () => {
@@ -50,5 +50,44 @@ describe("itemPhotosPatch", () => {
       const list = itemPhotos(item);
       expect(itemPhotos(itemPhotosPatch(list))).toEqual(list);
     }
+  });
+});
+
+describe("a note under each photo", () => {
+  const item = { photo: "a", photos: ["b", "c"] };
+
+  it("reads as empty for a photo nobody wrote about, and for every photo of an older report", () => {
+    expect(itemPhotoNotes(item)).toEqual(["", "", ""]);
+    expect(itemPhotoNotes({ ...item, photoNotes: ["first"] })).toEqual(["first", "", ""]);
+  });
+
+  it("is set under the photo it was written for", () => {
+    const withNote = { ...item, ...itemPhotoNotePatch(item, 1, "להנמיך מדרכה") };
+    expect(itemPhotoNotes(withNote)).toEqual(["", "להנמיך מדרכה", ""]);
+  });
+
+  it("stores nothing when every note is empty", () => {
+    const cleared = itemPhotoNotePatch({ ...item, photoNotes: ["", "x"] }, 1, "");
+    expect(cleared.photoNotes).toBeUndefined();
+  });
+
+  it("ignores a place with no photo", () => {
+    expect(itemPhotoNotePatch(item, 5, "x").photoNotes).toBeUndefined();
+  });
+
+  it("leaves with its photo, so the others keep their own notes", () => {
+    const it0 = { ...item, photoNotes: ["A", "B", "C"] };
+    const after = { ...it0, ...removeItemPhotoPatch(it0, 1) };
+    expect(itemPhotos(after)).toEqual(["a", "c"]);
+    expect(itemPhotoNotes(after)).toEqual(["A", "C"]);
+    const first = { ...it0, ...removeItemPhotoPatch(it0, 0) };
+    expect(itemPhotos(first)).toEqual(["b", "c"]);
+    expect(itemPhotoNotes(first)).toEqual(["B", "C"]);
+  });
+
+  it("stays in place when photos are added after it", () => {
+    const it0 = { ...item, photoNotes: ["A"] };
+    const more = { ...it0, ...itemPhotosPatch([...itemPhotos(it0), "d"]) };
+    expect(itemPhotoNotes(more)).toEqual(["A", "", "", ""]);
   });
 });

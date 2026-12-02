@@ -180,6 +180,26 @@
   button, a, [role="button"] {
     touch-action: manipulation;
   }
+
+  /* iPhone text boxes on the report editor: at least 16px.
+   *
+   * The editor lets people pinch to zoom (lib/pinch-zoom), and marks the page
+   * with .pinch-zoom while it does. Safari on an iPhone, once zooming is
+   * allowed, zooms the page in by itself when a text box with text under
+   * 16px is tapped, and leaves it zoomed — the jump the rest of the app
+   * avoids by not allowing zoom at all. So on the editor the boxes are made
+   * large enough that Safari has no reason to jump. Only on iOS (the one
+   * browser that does this) and only on touch screens; Android, the desktop
+   * and every other page keep the sizes they had. */
+  @supports (-webkit-touch-callout: none) {
+    @media (pointer: coarse) {
+      html.pinch-zoom input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="file"]):not([type="color"]),
+      html.pinch-zoom textarea,
+      html.pinch-zoom select {
+        font-size: max(16px, 1em) !important;
+      }
+    }
+  }
 }
 
 @layer components {
