@@ -30,46 +30,55 @@ export interface BusStopRequirement {
   requirement: string;
 }
 
-/** The line under the title, naming the regulations the survey is made under. */
+/**
+ * The lines under the title, naming the regulations the survey is made under,
+ * broken where the template breaks them. Two typing slips of the template
+ * are corrected: "שיויון" is spelt שוויון, and "תשס"ג -2003" loses its space.
+ */
 export const BUS_STOP_DEFAULT_REGULATION =
-  'בהתאם לתקנות שוויון זכויות לאנשים עם מוגבלות (הסדרת נגישות לתחבורה ציבורית), התשס"ג-2003';
+  'בהתאם לתקנות שוויון זכויות לאנשים עם מוגבלות\n(הסדרת נגישות לתחבורה ציבורית) תשס"ג-2003';
 
-/** The seven rows of the office's template, in its order and its words. */
+/**
+ * The seven rows of the office's template, in its order and its words —
+ * copied letter for letter from the Word file, where the cells are pictures
+ * of text. The one liberty taken: a space after the "1." that opens the
+ * first requirement, which the template runs into the word.
+ */
 export const BUS_STOP_DEFAULT_REQUIREMENTS: readonly BusStopRequirement[] = [
   {
     title: "דרך נגישה",
     check: "נגישות הדרך מהמדרכה הסמוכה לתחנה. במידה וקיים צומת סמוך יש לבחון הנמכת מדרכות. עד 4 הנמכות (שתי חציות).",
-    requirement: 'הדרך בקטע שבין המדרכה הסמוכה לסככת ההמתנה לתוך הסככה, וממנה לבין רחבת ההיערכות, תעמוד בדרישות ת"י 1918 חלק 1 סעיף 2.7.',
+    requirement: '1. הדרך בקטע שבין המדרכה הסמוכה לסככת ההמתנה לתוך הסככה, וממנה לבין רחבת ההיערכות, תעמוד בדרישות ת"י 1918 חלק 1 סעיף 2.7.',
   },
   {
     title: "מידות התחנה והסככה",
-    check: "בדיקת הצבת התחנה בהתאם לסעיף הדן במכשולים.",
+    check: "בדיקת הצבת התחנה בהתאם לסעיף הדן במכשולים",
     requirement: 'א. תחנה וסככת המתנה יתאימו לדרישות ת"י 1918 חלק 1 סעיף 2.9.',
   },
   {
     title: "שטח מקום המתנה בסככה",
-    check: "מדידת שטח ההמתנה בפועל ובדיקת ההתאמה לנדרש בתקנות.",
+    check: "מדידת שטח ההמתנה בפועל ובדיקת ההתאמה לנדרש בתקנות",
     requirement: 'ב. שטח מקום ההמתנה בסככה לאדם הנע בכיסא גלגלים, בסככת המתנה, לא יפחת מ-120 ס"מ על 80 ס"מ.',
   },
   {
     title: "רוחב מעבר פנוי",
-    check: "מדידת רוחב המעבר הפנוי בחזית הסככה/עמוד.",
+    check: "מדידת רוחב המעבר הפנוי בחזית הסככה/עמוד",
     requirement: 'ג. רוחב המעבר הפנוי בחזית הסככה ועד לשפת המדרכה, לא יפחת מ-110 ס"מ.',
   },
   {
     title: "מידות רחבת היערכות",
-    check: "מדידת רחבת ההיערכות בפועל.",
+    check: "מדידת רחבת היערכות בפועל",
     requirement: 'ד. 1. מידות רחבת ההיערכות לא יפחתו מ-250 ס"מ לאורך המדרכה ומ-200 ס"מ לרוחבה.',
   },
   {
     title: "סימון רחבת היערכות",
-    check: "בדיקת סימון רחבת ההיערכות בסככה.",
-    requirement: '2. מסגרת הרחבה תסומן בפס בצבע כחול ברוחב של 8 ס"מ לפחות, צמוד לדופן סככת ההמתנה שבצד הפונה לכיוון שממנו מגיע האוטובוס.',
+    check: "בדיקת סימון רחבת היערכות בסככה",
+    requirement: '2. מסגרת הרחבה תסומן בפס בצבע כחול ברוחב של 8 ס"מ לפחות צמוד לדופן סככת ההמתנה שבצד הפונה לכיוון שממנו מגיע האוטובוס.',
   },
   {
     title: "תחנת עמוד",
-    check: "בדיקת סימון רחבת ההיערכות בתחנת עמוד.",
-    requirement: "הוצב בתחנה עמוד בלבד — תסומן המסגרת של רחבת ההיערכות במרחק של 5.5 מטרים מהכיוון שממנו מגיע האוטובוס.",
+    check: "בדיקת סימון רחבת היערכות בתחנת עמוד",
+    requirement: "הוצב בתחנה עמוד בלבד, תסומן המסגרת של רחבת ההיערכות במרחק של 5.5 מטרים מהכיוון שממנו מגיע האוטובוס.",
   },
 ];
 

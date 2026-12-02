@@ -102,3 +102,37 @@ describe("the inspector's details", () => {
     expect(reportIdentitySync({ ...report, ...busStopIdentity(mine) }, mine, "me")).toBeNull();
   });
 });
+
+/**
+ * The template's table, transcribed from the Word file a second time and
+ * independently of the constant, so a slip in either is caught. The template
+ * is a document the office has been filing for years; its words are not ours
+ * to improve.
+ */
+describe("the template's seven rows, word for word", () => {
+  const original = [
+    ["דרך נגישה", "נגישות הדרך מהמדרכה הסמוכה לתחנה. במידה וקיים צומת סמוך יש לבחון הנמכת מדרכות. עד 4 הנמכות (שתי חציות).", '1. הדרך בקטע שבין המדרכה הסמוכה לסככת ההמתנה לתוך הסככה, וממנה לבין רחבת ההיערכות, תעמוד בדרישות ת"י 1918 חלק 1 סעיף 2.7.'],
+    ["מידות התחנה והסככה", "בדיקת הצבת התחנה בהתאם לסעיף הדן במכשולים", 'א. תחנה וסככת המתנה יתאימו לדרישות ת"י 1918 חלק 1 סעיף 2.9.'],
+    ["שטח מקום המתנה בסככה", "מדידת שטח ההמתנה בפועל ובדיקת ההתאמה לנדרש בתקנות", 'ב. שטח מקום ההמתנה בסככה לאדם הנע בכיסא גלגלים, בסככת המתנה, לא יפחת מ-120 ס"מ על 80 ס"מ.'],
+    ["רוחב מעבר פנוי", "מדידת רוחב המעבר הפנוי בחזית הסככה/עמוד", 'ג. רוחב המעבר הפנוי בחזית הסככה ועד לשפת המדרכה, לא יפחת מ-110 ס"מ.'],
+    ["מידות רחבת היערכות", "מדידת רחבת היערכות בפועל", 'ד. 1. מידות רחבת ההיערכות לא יפחתו מ-250 ס"מ לאורך המדרכה ומ-200 ס"מ לרוחבה.'],
+    ["סימון רחבת היערכות", "בדיקת סימון רחבת היערכות בסככה", '2. מסגרת הרחבה תסומן בפס בצבע כחול ברוחב של 8 ס"מ לפחות צמוד לדופן סככת ההמתנה שבצד הפונה לכיוון שממנו מגיע האוטובוס.'],
+    ["תחנת עמוד", "בדיקת סימון רחבת היערכות בתחנת עמוד", "הוצב בתחנה עמוד בלבד, תסומן המסגרת של רחבת ההיערכות במרחק של 5.5 מטרים מהכיוון שממנו מגיע האוטובוס."],
+  ];
+
+  it("has the template's rows, in the template's order", () => {
+    expect(BUS_STOP_DEFAULT_REQUIREMENTS.map((r) => [r.title, r.check, r.requirement])).toEqual(original);
+  });
+
+  it("carries them into a new report unchanged", () => {
+    const r = newReport("bus_stop_accessibility");
+    expect(r.items.map((i) => [i.title, i.checkMethod, i.notes])).toEqual(original);
+  });
+
+  it("has the regulations as the template words them", () => {
+    expect(BUS_STOP_DEFAULT_REGULATION.split("\n")).toEqual([
+      "בהתאם לתקנות שוויון זכויות לאנשים עם מוגבלות",
+      '(הסדרת נגישות לתחבורה ציבורית) תשס"ג-2003',
+    ]);
+  });
+});
