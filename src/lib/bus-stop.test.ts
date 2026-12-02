@@ -3,6 +3,7 @@ import {
   BUS_STOP_DEFAULT_REGULATION, BUS_STOP_DEFAULT_REQUIREMENTS,
   busStopIdentity, busStopPlaceName, busStopRegulation, busStopStartingItems, busStopTypeLabel,
   isBusStopTemplateRow, busStopExtraItem,
+  addBusStop, addBusStopRow, busStopReportName, busStopViewTypeLabel, busStops, removeBusStop, updateBusStop,
 } from "./bus-stop";
 import { reportIdentitySync } from "./report-identity";
 import { newReport } from "./storage";
@@ -145,5 +146,98 @@ describe("the PDF's file name", () => {
     expect(name.startsWith("סקר-נגישות-תחנת-אוטובוס-")).toBe(true);
     expect(name).toContain("21458");
     expect(name.endsWith("2026-12-02.pdf")).toBe(true);
+  });
+});
+
+describe("several stops in one report", () => {
+  const start = (): SurveyReport => ({
+    ...newReport("bus_stop_accessibility"),
+    busStopNumber: "12", busStopType: "shelter", address: "הרצל 5, גבעת שמואל",
+  });
+
+  it("reads a report written before there could be more than one as one stop", () => {
+    const r = start();
+    const stops = busStops(r);
+    expect(stops).toHaveLength(1);
+    expect(stops[0]).toMatchObject({ id: undefined, number: "12", type: "shelter", address: "הרצל 5, גבעת שמואל" });
+    expect(stops[0].items).toEqual(r.items);
+  });
+
+  it("adds a stop with the first stop's requirements, unjudged and its own", () => {
+    const r0 = start();
+    r0.items[0] = { ...r0.items[0], status: "non_compliant", fieldNotes: "אאא", photo: "data:x", title: "דרך נגישה (נוסח הדוח)" };
+    const r = addBusStop(r0, settings());
+    const [first, second] = busStops(r);
+    expect(first.items).toHaveLength(7);
+    expect(second.id).toBe(r.busStopsMore![0].id);
+    expect(second.items).toHaveLength(7);
+    // The report's own wording, not הגדרות' — and none of the first stop's findings.
+    expect(second.items[0]).toMatchObject({ title: "דרך נגישה (נוסח הדוח)", status: "pending", busStopId: second.id });
+    expect(second.items[0].fieldNotes).toBeUndefined();
+    expect(second.items[0].photo).toBeUndefined();
+    expect(new Set(r.items.map((i) => i.id)).size).toBe(14);
+  });
+
+  it("copies only the template's rows to a new stop, not rows the inspector added", () => {
+    const r0 = addBusStopRow(start(), undefined);
+    expect(busStops(r0)[0].items).toHaveLength(8);
+    const r = addBusStop(r0, settings());
+    expect(busStops(r)[1].items).toHaveLength(7);
+  });
+
+  it("keeps each stop's details apart, and the first stop where it always was", () => {
+    let r = addBusStop(start(), settings());
+    const id = r.busStopsMore![0].id;
+    r = updateBusStop(r, id, { number: "34", type: "other", typeOther: "עמוד זמני", address: "ויצמן 2" });
+    r = updateBusStop(r, undefined, { number: "13" });
+    expect(r.busStopNumber).toBe("13");
+    expect(r.address).toBe("הרצל 5, גבעת שמואל");
+    const second = busStops(r)[1];
+    expect(second).toMatchObject({ number: "34", address: "ויצמן 2" });
+    expect(busStopViewTypeLabel(second)).toBe("עמוד זמני");
+  });
+
+  it("names the report in the lists by its first stop and how many follow", () => {
+    let r = updateBusStop(start(), undefined, { number: "12" });
+    expect(r.placeName).toBe("תחנה 12 — הרצל 5, גבעת שמואל");
+    r = updateBusStop(addBusStop(r, settings()), undefined, {});
+    expect(r.placeName).toBe("תחנה 12 — הרצל 5, גבעת שמואל (ועוד תחנה אחת)");
+    r = updateBusStop(addBusStop(r, settings()), undefined, {});
+    expect(r.placeName).toBe("תחנה 12 — הרצל 5, גבעת שמואל (ועוד 2 תחנות)");
+    expect(busStopReportName({ address: "", busStopsMore: [{ id: "a" }] })).toBe("2 תחנות");
+  });
+
+  it("adds a row at the end of its own stop, so each stop's rows stay together", () => {
+    let r = addBusStop(start(), settings());
+    r = addBusStopRow(r, undefined);
+    expect(r.items[7].busStopId).toBeUndefined();
+    expect(isBusStopTemplateRow(r.items[7])).toBe(false);
+    expect(r.items.slice(8).every((i) => i.busStopId === r.busStopsMore![0].id)).toBe(true);
+    const id = r.busStopsMore![0].id;
+    r = addBusStopRow(r, id);
+    expect(r.items[r.items.length - 1].busStopId).toBe(id);
+  });
+
+  it("removes a stop with its rows, and leaves the others as they were", () => {
+    let r = addBusStop(addBusStop(start(), settings()), settings());
+    const [a, b] = r.busStopsMore!;
+    r = removeBusStop(r, a.id);
+    expect(r.busStopsMore).toEqual([b]);
+    expect(busStops(r).map((s) => s.items.length)).toEqual([7, 7]);
+    r = removeBusStop(r, b.id);
+    expect(r.busStopsMore).toBeUndefined();
+    expect(r.items).toHaveLength(7);
+  });
+
+  it("shows a row whose stop is missing with the first stop, rather than losing it", () => {
+    const r = start();
+    r.items[3] = { ...r.items[3], busStopId: "gone" };
+    expect(busStops(r)[0].items).toHaveLength(7);
+  });
+
+  it("falls back to הגדרות when the first stop has no template rows left", () => {
+    const r0 = { ...start(), items: [] };
+    const r = addBusStop(r0, settings());
+    expect(busStops(r)[1].items.map((i) => i.title)).toEqual(BUS_STOP_DEFAULT_REQUIREMENTS.map((q) => q.title));
   });
 });

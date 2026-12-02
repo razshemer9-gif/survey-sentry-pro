@@ -50,7 +50,7 @@ import { buildPdfFileName, isMobileDevice, sanitizeFileNamePart } from "@/lib/pd
 import { cropImageDataUrl, fileToCompressedDataUrl, formatCurrency, rotateImageDataUrl } from "@/lib/image";
 import { itemPhotos, itemPhotosPatch } from "@/lib/item-photos";
 import { AutoTextarea } from "@/components/AutoTextarea";
-import { BUS_STOP_STATUS, BUS_STOP_TYPES, busStopExtraItem, busStopPlaceName, isBusStopTemplateRow } from "@/lib/bus-stop";
+import { BUS_STOP_STATUS, BUS_STOP_TYPES, BusStopPatch, addBusStop, addBusStopRow, busStopExtraItem, busStops, isBusStopTemplateRow, removeBusStop, updateBusStop } from "@/lib/bus-stop";
 import { RISK_APPROVALS_DEFAULT, RISK_SURVEY_DEFAULT_FENCING_NOTE, riskApprovals, riskDisclaimerDrafts } from "@/lib/risk-survey";
 import { cn } from "@/lib/utils";
 import { SignaturePad } from "@/components/SignaturePad";
@@ -360,8 +360,12 @@ export default function ReportEditor() {
     editReport((r) => {
       if (!r) return r;
       const idx = r.items.findIndex((it) => it.id === itemId);
-      const to = idx + dir;
-      if (idx === -1 || to < 0 || to >= r.items.length) return r;
+      if (idx === -1) return r;
+      // A row moves past the next row of its own group: in a bus-stop
+      // survey, within its own stop. Every other report has one group.
+      let to = idx + dir;
+      while (to >= 0 && to < r.items.length && r.items[to].busStopId !== r.items[idx].busStopId) to += dir;
+      if (to < 0 || to >= r.items.length) return r;
       const items = [...r.items];
       [items[idx], items[to]] = [items[to], items[idx]];
       return { ...r, items };
@@ -613,43 +617,14 @@ export default function ReportEditor() {
               <>
                 {isBusStop ? (
                   <>
-                    {/* The blanks at the top of the office's template, in its
-                        order. The stop's number and address also name the
-                        report in the lists. The inspector's details are not
-                        asked here: they come from הגדרות. */}
-                    <Section title="פרטי התחנה">
-                    <FieldPair>
-                      <Field label="מס׳ התחנה">
-                        <Input
-                          value={report.busStopNumber || ""}
-                          onChange={(e) => update({ busStopNumber: e.target.value, placeName: busStopPlaceName(e.target.value, report.address) })}
-                          inputMode="numeric" dir="ltr" autoComplete="off"
-                        />
-                      </Field>
-                      <Field label="תאריך הסקר">
-                        <DateInput value={report.surveyDate} onChange={(v) => update({ surveyDate: v })} />
-                      </Field>
-                    </FieldPair>
-                    <Field label="סוג התחנה">
-                      <ChoiceGroup
-                        layout="wrap"
-                        clearable
-                        label="סוג התחנה"
-                        value={report.busStopType}
-                        onChange={(v) => update({ busStopType: v })}
-                        options={(Object.entries(BUS_STOP_TYPES) as [keyof typeof BUS_STOP_TYPES, string][])
-                          .map(([value, label]) => ({ value, label }))}
-                      />
-                      {report.busStopType === "other" && (
-                        <Input className="mt-2" value={report.busStopTypeOther || ""} onChange={(e) => update({ busStopTypeOther: e.target.value })} placeholder="פרט..." />
-                      )}
-                    </Field>
-                    <Field label="כתובת התחנה">
-                      <Input
-                        value={report.address}
-                        onChange={(e) => update({ address: e.target.value, placeName: busStopPlaceName(report.busStopNumber, e.target.value) })}
-                        placeholder="רחוב, מספר, עיר" autoComplete="street-address"
-                      />
+                    {/* What the whole tour shares — its date, who came along,
+                        and for whom. Each stop's own number, type and address
+                        are asked with that stop's rows, further down. The
+                        inspector's details are not asked here: they come from
+                        הגדרות. */}
+                    <Section title="פרטי הסקר">
+                    <Field label="תאריך הסקר">
+                      <DateInput value={report.surveyDate} onChange={(v) => update({ surveyDate: v })} />
                     </Field>
                     <Field label="שם המלווים">
                       <Input value={report.busStopEscorts || ""} onChange={(e) => update({ busStopEscorts: e.target.value })} placeholder="מי השתתף בסיור" />
@@ -1008,12 +983,13 @@ export default function ReportEditor() {
               below as its own dedicated section. */}
           {report.surveyType !== "accessibility_form_8" && report.surveyType !== "accessibility_form_8_event" && (
           <>
+          {report.surveyType !== "bus_stop_accessibility" && (
           <SectionHeading count={report.items.length} className="pt-2">
             {report.surveyType === "element_stability" ? "אלמנטים"
               : report.surveyType === "risk_survey" ? "מפגעים"
-              : report.surveyType === "bus_stop_accessibility" ? "חוות הדעת — סעיפי הבדיקה"
               : "ממצאים"}
           </SectionHeading>
+          )}
 
           {/* Risk survey: bulk photo upload — each selected photo becomes its own finding */}
           {report.surveyType === "risk_survey" && (
@@ -1067,7 +1043,10 @@ export default function ReportEditor() {
             </div>
           )}
 
-          {report.items.map((item, idx) => {
+          {(() => {
+          // rowCount: how many rows the row's own group has — the report's,
+          // or in a bus-stop survey its stop's — for the ▲▼ at either end.
+          const renderItem = (item: ChecklistItem, idx: number, rowCount = report.items.length) => {
             // Numbering stays the report's own, so a finding found by search
             // carries the same number it has in the full list and the PDF.
             if (isAccessibilityReport && !findingMatches(item, findingTerms)) return null;
@@ -1088,7 +1067,7 @@ export default function ReportEditor() {
                       <span className="text-xs font-semibold text-muted-foreground">סעיף {idx + 1}</span>
                       <div className="flex items-center gap-1.5">
                         <button onClick={() => moveItem(item.id, -1)} disabled={idx === 0} className="text-muted-foreground hover:text-foreground disabled:opacity-30 text-sm px-1" aria-label="הזז למעלה">▲</button>
-                        <button onClick={() => moveItem(item.id, 1)} disabled={idx === report.items.length - 1} className="text-muted-foreground hover:text-foreground disabled:opacity-30 text-sm px-1" aria-label="הזז למטה">▼</button>
+                        <button onClick={() => moveItem(item.id, 1)} disabled={idx === rowCount - 1} className="text-muted-foreground hover:text-foreground disabled:opacity-30 text-sm px-1" aria-label="הזז למטה">▼</button>
                         <button onClick={() => removeItem(item.id)} className="text-muted-foreground hover:text-destructive" aria-label="מחק סעיף"><Trash2 className="h-4 w-4" /></button>
                       </div>
                     </div>
@@ -1517,18 +1496,104 @@ export default function ReportEditor() {
 
               </div>
             );
-          })}
+          };
+
+          if (report.surveyType !== "bus_stop_accessibility") return report.items.map((item, idx) => renderItem(item, idx));
+
+          // ── Bus stop: each stop — its details, then its rows ──
+          const stops = busStops(report);
+          const many = stops.length > 1;
+          const editStop = (stopId: string | undefined, patch: BusStopPatch) =>
+            editReport((r) => (r ? updateBusStop(r, stopId, patch) : r));
+          return (
+            <>
+              {stops.map((stop, si) => {
+                const name = `תחנה ${si + 1}`;
+                const removeStop = () => {
+                  const label = [name, stop.number?.trim() && `(מס׳ ${stop.number.trim()})`].filter(Boolean).join(" ");
+                  if (!window.confirm(`למחוק את ${label} וכל הסעיפים והתמונות שלה?`)) return;
+                  editReport((r) => (r && stop.id ? removeBusStop(r, stop.id) : r));
+                };
+                return (
+                  <div key={stop.id ?? "first"} data-bus-stop={stop.id ?? "first"} className="ds-stack">
+                    <Section
+                      title={many ? `${name} — פרטי התחנה` : "פרטי התחנה"}
+                      actions={stop.id ? <SectionAction icon={Trash2} onClick={removeStop}>הסר תחנה</SectionAction> : undefined}
+                    >
+                      <Field label="מס׳ התחנה">
+                        <Input
+                          value={stop.number || ""}
+                          onChange={(e) => editStop(stop.id, { number: e.target.value })}
+                          inputMode="numeric" dir="ltr" autoComplete="off"
+                        />
+                      </Field>
+                      <Field label="סוג התחנה">
+                        <ChoiceGroup
+                          layout="wrap"
+                          clearable
+                          label="סוג התחנה"
+                          value={stop.type}
+                          onChange={(v) => editStop(stop.id, { type: v })}
+                          options={(Object.entries(BUS_STOP_TYPES) as [keyof typeof BUS_STOP_TYPES, string][])
+                            .map(([value, label]) => ({ value, label }))}
+                        />
+                        {stop.type === "other" && (
+                          <Input className="mt-2" value={stop.typeOther || ""} onChange={(e) => editStop(stop.id, { typeOther: e.target.value })} placeholder="פרט..." />
+                        )}
+                      </Field>
+                      <Field label="כתובת התחנה">
+                        <Input
+                          value={stop.address || ""}
+                          onChange={(e) => editStop(stop.id, { address: e.target.value })}
+                          placeholder="רחוב, מספר, עיר" autoComplete="street-address"
+                        />
+                      </Field>
+                    </Section>
+
+                    <SectionHeading count={stop.items.length} className="pt-2">
+                      {/* The stop's name first, so the count after it is not
+                          read as part of the number: "תחנה 1: סעיפי הבדיקה 7". */}
+                      {many ? `${name}: סעיפי הבדיקה` : "חוות הדעת — סעיפי הבדיקה"}
+                    </SectionHeading>
+                    {stop.items.map((item, i) => renderItem(item, i, stop.items.length))}
+                    <Button onClick={() => editReport((r) => (r ? addBusStopRow(r, stop.id) : r))} variant="outline" className="w-full gap-2 rounded-md border-primary/60 font-bold text-primary hover:bg-primary/10 hover:text-primary">
+                      <Plus className="h-4 w-4" /> {many ? `סעיף נוסף ל${name}` : "סעיף נוסף"}
+                    </Button>
+                  </div>
+                );
+              })}
+
+              {/* Another stop of the same tour: its own number, type, address
+                  and table, the same requirements as the first, and the
+                  tour's date, escorts and inspector. */}
+              <Button
+                onClick={() => {
+                  editReport((r) => (r ? addBusStop(r, settings) : r));
+                  // Bring the new stop's details into view, ready to type.
+                  setTimeout(() => {
+                    const all = document.querySelectorAll<HTMLElement>("[data-bus-stop]");
+                    all[all.length - 1]?.scrollIntoView({ behavior: "smooth", block: "start" });
+                  }, 50);
+                }}
+                className="w-full gap-2 rounded-md font-bold"
+              >
+                <Plus className="h-4 w-4" /> הוסף תחנה
+              </Button>
+            </>
+          );
+          })()}
 
           {/* Risk surveys had no way to add a hazard at all: every one of
               them had to arrive as a photograph, so a hazard noticed without
               a camera to hand could not be written down. */}
+          {report.surveyType !== "bus_stop_accessibility" && (
           <Button onClick={() => { setFindingQuery(""); addItem(); }} variant="outline" className="w-full gap-2 rounded-md border-primary/60 font-bold text-primary hover:bg-primary/10 hover:text-primary">
             <Plus className="h-4 w-4" /> {report.surveyType === "element_stability"
               ? "אלמנט חדש"
               : report.surveyType === "risk_survey" ? "מפגע חדש"
-              : report.surveyType === "bus_stop_accessibility" ? "סעיף נוסף"
               : "ממצא חדש"}
           </Button>
+          )}
 
           {/* Bus stop: anything the rows above do not say, printed under the table. */}
           {report.surveyType === "bus_stop_accessibility" && (

@@ -19,7 +19,7 @@ import { formatValidUntil, safetyClauses, splitItems } from "@/lib/general-safet
 import { printableHazards, RISK_SURVEY_DEFAULT_FENCING_NOTE, RISK_SURVEY_SUBTITLE, riskApprovals, riskDisclaimers } from "@/lib/risk-survey";
 import { RISK_SURVEY_HEADER_BANNER } from "@/lib/risk-survey-banner";
 import { BUS_STOP_DIAGRAM, BUS_STOP_HEADER_BANNER } from "@/lib/bus-stop-assets";
-import { BUS_STOP_STATUS, busStopRegulation, busStopTypeLabel, isBusStopTemplateRow } from "@/lib/bus-stop";
+import { BUS_STOP_STATUS, BusStopView, busStopRegulation, busStopTypeLabel, busStops, busStopViewTypeLabel, isBusStopTemplateRow } from "@/lib/bus-stop";
 import React, { forwardRef } from "react";
 
 interface Props {
@@ -911,6 +911,8 @@ export const PrintableReport = forwardRef<HTMLDivElement, Props>(({ report, sett
     // the page margins. The finding gets the most room: it holds the photos.
     // סעיף is wide enough for "13." on one line, and its heading.
     const cols = "42px 72px 96px 124px 1fr 144px";
+    // The list of stops on the first page: תחנה | מס׳ | סוג | כתובת.
+    const stopCols = "56px 110px 130px 1fr";
     // The element-stability report's two colours, and a grey for the third.
     const statusStyle: Record<keyof typeof BUS_STOP_STATUS, string> = {
       compliant: accent,
@@ -953,6 +955,72 @@ export const PrintableReport = forwardRef<HTMLDivElement, Props>(({ report, sett
     const th: React.CSSProperties = { padding: "8px 4px", textAlign: "center" };
     const td: React.CSSProperties = { padding: "8px 6px", lineHeight: 1.55, whiteSpace: "pre-wrap", unicodeBidi: "plaintext", overflowWrap: "anywhere" };
 
+    // "חוות הדעת של מורשה הנגישות" for one stop's rows, numbered from 1.
+    const OpinionTable = ({ items }: { items: BusStopView["items"] }) => (
+        <div style={{ borderRight: rule, borderLeft: rule, borderBottom: rule, direction: "rtl", fontSize: 12 }}>
+          <div data-pdf-no-break="" style={{ display: "grid", gridTemplateColumns: cols, background: "#eff6ff", fontWeight: 800, fontSize: 13, borderTop: rule }}>
+            <div style={{ ...th, borderLeft: rule, whiteSpace: "nowrap" }}>סעיף</div>
+            <div style={{ ...th, gridColumn: "2 / 5", borderLeft: rule }}>הדרישה מהחוק</div>
+            <div style={{ ...th, borderLeft: rule }}>ממצא/תמונה</div>
+            <div style={th}>פתרון מוצע</div>
+          </div>
+          {items.map((item, i) => {
+            const photos = itemPhotos(item);
+            const status = item.status in BUS_STOP_STATUS ? (item.status as keyof typeof BUS_STOP_STATUS) : undefined;
+            const st = status && statusStyle[status];
+            return (
+              <div key={item.id} data-pdf-no-break="" style={{ display: "grid", gridTemplateColumns: cols, borderTop: rule }}>
+                <div style={{ ...td, borderLeft: rule, textAlign: "center", fontWeight: 700, color: accent, whiteSpace: "nowrap" }}>{i + 1}.</div>
+                <div style={{ ...td, borderLeft: rule, fontWeight: 700 }}>{item.title}</div>
+                {/* A row the inspector added has no check of its own, so its
+                    requirement takes both columns rather than leaving one
+                    standing empty beside a squeezed one. */}
+                {isBusStopTemplateRow(item) && (
+                  <div style={{ ...td, borderLeft: rule, color: "#334155" }}>{item.checkMethod}</div>
+                )}
+                <div style={{ ...td, borderLeft: rule, gridColumn: isBusStopTemplateRow(item) ? undefined : "3 / 5" }}>{item.notes}</div>
+                <div style={{ ...td, borderLeft: rule }}>
+                  {/* The verdict in words, bold and in its colour — as the
+                      element-stability report prints תקין / לא תקין. */}
+                  {st && (
+                    <div style={{ marginBottom: item.fieldNotes || photos.length ? 4 : 0, fontWeight: 800, fontSize: 13, color: st }}>
+                      {BUS_STOP_STATUS[status!]}
+                    </div>
+                  )}
+                  {item.fieldNotes && (
+                    <div style={{ marginBottom: photos.length ? 8 : 0 }}>{item.fieldNotes}</div>
+                  )}
+                  {photos.length > 0 && (
+                    // As large as the cell allows. One photograph takes the
+                    // whole width of the column; more are laid two to a row,
+                    // each taking the whole width of its half. The width of
+                    // the cell is the bound — a photograph never reaches past
+                    // the table's rules — and the height follows the photo's
+                    // own shape, so nothing is cropped or stretched. They
+                    // used to sit in tiles of a fixed height, 170 and 100px,
+                    // which held a photo taken upright to a third of the
+                    // width it had room for. A cap on the height keeps one
+                    // very tall photo from stretching its row down the page.
+                    <div style={{ display: "grid", gridTemplateColumns: photos.length === 1 ? "1fr" : "1fr 1fr", gap: 4, alignItems: "center" }}>
+                      {photos.map((p, j) => (
+                        <div key={j} style={{ minWidth: 0, display: "flex", justifyContent: "center" }}>
+                          <img src={p} alt={`${item.title || "סעיף"} ${j + 1}`} crossOrigin="anonymous"
+                            style={{ maxWidth: "100%", maxHeight: photos.length === 1 ? 300 : 200, width: "auto", height: "auto", display: "block", borderRadius: 4, border: "1px solid #e2e8f0", boxSizing: "border-box" }} />
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+                <div style={{ ...td, color: "#1e40af" }}>{item.suggestedCorrection}</div>
+              </div>
+            );
+          })}
+        </div>
+    );
+
+    const stops = busStops(report);
+    const many = stops.length > 1;
+
     return (
       <div ref={ref} dir="rtl" lang="he"
         style={{ width: "794px", background: "#ffffff", color: "#0f172a", fontFamily: "Heebo, Assistant, sans-serif" }}>
@@ -964,13 +1032,45 @@ export const PrintableReport = forwardRef<HTMLDivElement, Props>(({ report, sett
             {busStopRegulation(fmt)}
           </div>
 
-          <Heading>פרטי התחנה</Heading>
-          <DetailsTable>
-            <Pair a={["מס׳ התחנה", report.busStopNumber]} b={["סוג התחנה", busStopTypeLabel(report)]} />
-            <Cell span label="כתובת התחנה" value={report.address} />
-            <Pair a={["שם המלווים", report.busStopEscorts]} b={["תאריך הסקר", dateText]} />
-            {report.clientName?.trim() && <Cell span label="המזמין" value={report.clientName} />}
-          </DetailsTable>
+          {many ? (
+            <>
+              {/* Several stops: what the tour shares, then every stop in
+                  one list, so the first page says what the report covers. */}
+              <Heading>פרטי הסקר</Heading>
+              <DetailsTable>
+                <Pair a={["שם המלווים", report.busStopEscorts]} b={["תאריך הסקר", dateText]} />
+                {report.clientName?.trim() && <Cell span label="המזמין" value={report.clientName} />}
+              </DetailsTable>
+
+              <Heading>התחנות שנבדקו</Heading>
+              <div style={{ borderRight: rule, borderLeft: rule, borderBottom: rule, direction: "rtl", fontSize: 13 }}>
+                <div data-pdf-no-break="" style={{ display: "grid", gridTemplateColumns: stopCols, background: "#eff6ff", fontWeight: 800, borderTop: rule }}>
+                  <div style={{ ...th, borderLeft: rule }}>תחנה</div>
+                  <div style={{ ...th, borderLeft: rule }}>מס׳ התחנה</div>
+                  <div style={{ ...th, borderLeft: rule }}>סוג התחנה</div>
+                  <div style={th}>כתובת התחנה</div>
+                </div>
+                {stops.map((stop, si) => (
+                  <div key={stop.id ?? "first"} data-pdf-no-break="" style={{ display: "grid", gridTemplateColumns: stopCols, borderTop: rule }}>
+                    <div style={{ ...td, borderLeft: rule, textAlign: "center", fontWeight: 700, color: accent }}>{si + 1}</div>
+                    <div style={{ ...td, borderLeft: rule, textAlign: "center" }}>{stop.number}</div>
+                    <div style={{ ...td, borderLeft: rule, textAlign: "center" }}>{busStopViewTypeLabel(stop)}</div>
+                    <div style={td}>{stop.address}</div>
+                  </div>
+                ))}
+              </div>
+            </>
+          ) : (
+            <>
+              <Heading>פרטי התחנה</Heading>
+              <DetailsTable>
+                <Pair a={["מס׳ התחנה", report.busStopNumber]} b={["סוג התחנה", busStopTypeLabel(report)]} />
+                <Cell span label="כתובת התחנה" value={report.address} />
+                <Pair a={["שם המלווים", report.busStopEscorts]} b={["תאריך הסקר", dateText]} />
+                {report.clientName?.trim() && <Cell span label="המזמין" value={report.clientName} />}
+              </DetailsTable>
+            </>
+          )}
 
           <Heading>פרטי מורשה נגישות</Heading>
           <div style={{ fontSize: 14, fontWeight: 700, marginBottom: 6 }}>1. פרטי מורשה הנגישות-מתו״ס</div>
@@ -986,68 +1086,27 @@ export const PrintableReport = forwardRef<HTMLDivElement, Props>(({ report, sett
             <img src={BUS_STOP_DIAGRAM} alt="חתך תחנת אוטובוס" style={{ width: 460, height: "auto", display: "block" }} />
           </div>
 
-          {/* The opinion starts a page of its own, as in the template. */}
-          <div data-pdf-page-break="" />
-          <Heading>חוות הדעת של מורשה הנגישות</Heading>
-          <div style={{ borderRight: rule, borderLeft: rule, borderBottom: rule, direction: "rtl", fontSize: 12 }}>
-            <div data-pdf-no-break="" style={{ display: "grid", gridTemplateColumns: cols, background: "#eff6ff", fontWeight: 800, fontSize: 13, borderTop: rule }}>
-              <div style={{ ...th, borderLeft: rule, whiteSpace: "nowrap" }}>סעיף</div>
-              <div style={{ ...th, gridColumn: "2 / 5", borderLeft: rule }}>הדרישה מהחוק</div>
-              <div style={{ ...th, borderLeft: rule }}>ממצא/תמונה</div>
-              <div style={th}>פתרון מוצע</div>
-            </div>
-            {report.items.map((item, i) => {
-              const photos = itemPhotos(item);
-              const status = item.status in BUS_STOP_STATUS ? (item.status as keyof typeof BUS_STOP_STATUS) : undefined;
-              const st = status && statusStyle[status];
-              return (
-                <div key={item.id} data-pdf-no-break="" style={{ display: "grid", gridTemplateColumns: cols, borderTop: rule }}>
-                  <div style={{ ...td, borderLeft: rule, textAlign: "center", fontWeight: 700, color: accent, whiteSpace: "nowrap" }}>{i + 1}.</div>
-                  <div style={{ ...td, borderLeft: rule, fontWeight: 700 }}>{item.title}</div>
-                  {/* A row the inspector added has no check of its own, so its
-                      requirement takes both columns rather than leaving one
-                      standing empty beside a squeezed one. */}
-                  {isBusStopTemplateRow(item) && (
-                    <div style={{ ...td, borderLeft: rule, color: "#334155" }}>{item.checkMethod}</div>
-                  )}
-                  <div style={{ ...td, borderLeft: rule, gridColumn: isBusStopTemplateRow(item) ? undefined : "3 / 5" }}>{item.notes}</div>
-                  <div style={{ ...td, borderLeft: rule }}>
-                    {/* The verdict in words, bold and in its colour — as the
-                        element-stability report prints תקין / לא תקין. */}
-                    {st && (
-                      <div style={{ marginBottom: item.fieldNotes || photos.length ? 4 : 0, fontWeight: 800, fontSize: 13, color: st }}>
-                        {BUS_STOP_STATUS[status!]}
-                      </div>
-                    )}
-                    {item.fieldNotes && (
-                      <div style={{ marginBottom: photos.length ? 8 : 0 }}>{item.fieldNotes}</div>
-                    )}
-                    {photos.length > 0 && (
-                      // As large as the cell allows. One photograph takes the
-                      // whole width of the column; more are laid two to a row,
-                      // each taking the whole width of its half. The width of
-                      // the cell is the bound — a photograph never reaches past
-                      // the table's rules — and the height follows the photo's
-                      // own shape, so nothing is cropped or stretched. They
-                      // used to sit in tiles of a fixed height, 170 and 100px,
-                      // which held a photo taken upright to a third of the
-                      // width it had room for. A cap on the height keeps one
-                      // very tall photo from stretching its row down the page.
-                      <div style={{ display: "grid", gridTemplateColumns: photos.length === 1 ? "1fr" : "1fr 1fr", gap: 4, alignItems: "center" }}>
-                        {photos.map((p, j) => (
-                          <div key={j} style={{ minWidth: 0, display: "flex", justifyContent: "center" }}>
-                            <img src={p} alt={`${item.title || "סעיף"} ${j + 1}`} crossOrigin="anonymous"
-                              style={{ maxWidth: "100%", maxHeight: photos.length === 1 ? 300 : 200, width: "auto", height: "auto", display: "block", borderRadius: 4, border: "1px solid #e2e8f0", boxSizing: "border-box" }} />
-                          </div>
-                        ))}
-                      </div>
-                    )}
-                  </div>
-                  <div style={{ ...td, color: "#1e40af" }}>{item.suggestedCorrection}</div>
-                </div>
-              );
-            })}
-          </div>
+          {/* The opinion starts a page of its own, as in the template — and
+              with several stops, each stop's does: its details over its
+              table, so a page handed on about one stop says which stop. */}
+          {many ? stops.map((stop, si) => (
+            <React.Fragment key={stop.id ?? "first"}>
+              <div data-pdf-page-break="" />
+              <Heading>חוות הדעת של מורשה הנגישות — תחנה {si + 1}</Heading>
+              <DetailsTable>
+                <Pair a={["מס׳ התחנה", stop.number]} b={["סוג התחנה", busStopViewTypeLabel(stop)]} />
+                <Cell span label="כתובת התחנה" value={stop.address} />
+              </DetailsTable>
+              <div style={{ height: 14 }} />
+              <OpinionTable items={stop.items} />
+            </React.Fragment>
+          )) : (
+            <>
+              <div data-pdf-page-break="" />
+              <Heading>חוות הדעת של מורשה הנגישות</Heading>
+              <OpinionTable items={report.items} />
+            </>
+          )}
 
           {report.generalNotes?.trim() && (
             <div data-pdf-no-break="" style={{ marginTop: 20 }}>
