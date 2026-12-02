@@ -126,6 +126,11 @@ export interface ChecklistItem {
    *  (title is the subject, notes the requirement). Set only on the rows a
    *  report starts with — see lib/bus-stop. */
   checkMethod?: string;
+  /** סקר נגישות תחנות אוטובוס: which stop of the report the row belongs to
+   *  — the id of one of report.busStopsMore. Unset on the first stop's rows,
+   *  which is every row of a report written before a report could hold more
+   *  than one stop. */
+  busStopId?: string;
 }
 
 export interface ChecklistTemplate {
@@ -303,13 +308,17 @@ export interface SurveyReport {
   form8ServiceRegistrationNumber?: string;  // מס' רישום בפנקס — שירות
   form8ServiceRegistryName?: string;        // שם הפנקס — שירות
   form8ExpertSignature?: string;            // dataURL, snapshot
-  // ── סקר נגישות תחנות אוטובוס — one report per stop. The rows checked are
-  // report.items (see lib/bus-stop); address is כתובת התחנה, surveyDate the
-  // date signed beside the stamp, generalNotes the closing remarks. ──────────
-  busStopNumber?: string;                   // מס' התחנה
-  busStopType?: "shelter" | "pole" | "other"; // סוג התחנה
+  // ── סקר נגישות תחנות אוטובוס — one or more stops. The rows checked are
+  // report.items (see lib/bus-stop); address is the first stop's כתובת
+  // התחנה, surveyDate the date signed beside the stamp, generalNotes the
+  // closing remarks. ─────────────────────────────────────────────────────────
+  busStopNumber?: string;                   // מס' התחנה — the first stop's
+  busStopType?: "shelter" | "pole" | "other"; // סוג התחנה — the first stop's
   busStopTypeOther?: string;
-  busStopEscorts?: string;                  // שם המלווים
+  /** The stops after the first, in order. Their rows are report.items
+   *  carrying their id in busStopId. */
+  busStopsMore?: BusStopEntry[];
+  busStopEscorts?: string;                  // שם המלווים — the whole tour's
   // פרטי מורשה הנגישות — copied from הגדרות, never typed: lib/report-identity.
   busStopExpertName?: string;
   busStopExpertId?: string;
@@ -318,6 +327,15 @@ export interface SurveyReport {
   busStopExpertAddress?: string;
   busStopExpertPhone?: string;
   busStopExpertEmail?: string;
+}
+
+/** One stop of a bus-stop survey after the first — see lib/bus-stop. */
+export interface BusStopEntry {
+  id: string;
+  number?: string;
+  type?: "shelter" | "pole" | "other";
+  typeOther?: string;
+  address?: string;
 }
 
 export interface ReferencePhotoEntry {
