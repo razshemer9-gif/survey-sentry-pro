@@ -4,6 +4,7 @@ import { AppShell } from "@/components/AppShell";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
+import { AutoTextarea } from "@/components/AutoTextarea";
 import { PhotoPicker } from "@/components/PhotoPicker";
 import { Row, RowInput } from "@/components/settings/Rows";
 import { ChoiceGroup, Hint, PageHeader, Section, SectionAction } from "@/components/ds";
@@ -161,17 +162,17 @@ export default function SettingsType() {
                       <button type="button" aria-label="מחק סעיף" onClick={() => setReqs(reqs.filter((_, j) => j !== i))}
                         className="px-1 text-xs text-muted-foreground hover:text-destructive">✕</button>
                     </div>
-                    <Textarea
+                    <AutoTextarea
                       value={r.check}
                       onChange={(e) => setReq(i, { check: e.target.value })}
                       placeholder="אופן הבדיקה"
                       rows={2} className="text-sm" dir="rtl" style={{ unicodeBidi: "plaintext" }}
                     />
-                    <Textarea
+                    <AutoTextarea
                       value={r.requirement}
                       onChange={(e) => setReq(i, { requirement: e.target.value })}
                       placeholder="הדרישה מהחוק"
-                      rows={3} className="text-sm" dir="rtl" style={{ unicodeBidi: "plaintext" }}
+                      rows={2} className="text-sm" dir="rtl" style={{ unicodeBidi: "plaintext" }}
                     />
                   </div>
                 ))}

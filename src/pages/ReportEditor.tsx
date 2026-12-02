@@ -2191,8 +2191,11 @@ export default function ReportEditor() {
         </div>
       </div>
 
-      {/* Bottom action bar */}
-      <div className="editor-actionbar fixed inset-x-0 z-30 mx-auto max-w-lg px-4" style={{ bottom: 'calc(3.5rem + env(safe-area-inset-bottom, 0px))' }}>
+      {/* Bottom action bar — above the bottom navigation, not under it.
+          It sat 3.5rem up while the navigation stands 85px tall, so the nav
+          covered half of "הפק PDF" and "תצוגה" on every screen size. 5.5rem
+          is the room AppShell already keeps for the navigation. */}
+      <div className="editor-actionbar fixed inset-x-0 z-30 mx-auto max-w-lg px-4" style={{ bottom: 'calc(5.5rem + env(safe-area-inset-bottom, 0px))' }}>
         <div className={cn(
           "grid gap-2 rounded-2xl bg-card/95 p-2 shadow-pop backdrop-blur-md border border-border",
           CAN_SHARE_FILES && madePdf ? "grid-cols-3" : "grid-cols-2",

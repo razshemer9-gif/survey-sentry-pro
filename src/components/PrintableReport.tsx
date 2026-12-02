@@ -19,7 +19,7 @@ import { formatValidUntil, safetyClauses, splitItems } from "@/lib/general-safet
 import { printableHazards, RISK_SURVEY_DEFAULT_FENCING_NOTE, RISK_SURVEY_SUBTITLE, riskApprovals, riskDisclaimers } from "@/lib/risk-survey";
 import { RISK_SURVEY_HEADER_BANNER } from "@/lib/risk-survey-banner";
 import { BUS_STOP_DIAGRAM, BUS_STOP_HEADER_BANNER } from "@/lib/bus-stop-assets";
-import { BUS_STOP_STATUS, busStopRegulation, busStopTypeLabel } from "@/lib/bus-stop";
+import { BUS_STOP_STATUS, busStopRegulation, busStopTypeLabel, isBusStopTemplateRow } from "@/lib/bus-stop";
 import React, { forwardRef } from "react";
 
 interface Props {
@@ -909,11 +909,13 @@ export const PrintableReport = forwardRef<HTMLDivElement, Props>(({ report, sett
     const expertName = report.busStopExpertName || sigName;
     // סעיף | נושא | בדיקה | דרישה | ממצא/תמונה | פתרון מוצע — 698px between
     // the page margins. The finding gets the most room: it holds the photos.
-    const cols = "30px 72px 98px 128px 1fr 148px";
-    const statusStyle: Record<keyof typeof BUS_STOP_STATUS, { color: string; bg: string; border: string }> = {
-      compliant:      { color: "#15803d", bg: "#f0fdf4", border: "#bbf7d0" },
-      non_compliant:  { color: "#b91c1c", bg: "#fef2f2", border: "#fecaca" },
-      not_applicable: { color: "#475569", bg: "#f1f5f9", border: "#cbd5e1" },
+    // סעיף is wide enough for "13." on one line, and its heading.
+    const cols = "42px 72px 96px 124px 1fr 144px";
+    // The element-stability report's two colours, and a grey for the third.
+    const statusStyle: Record<keyof typeof BUS_STOP_STATUS, string> = {
+      compliant: accent,
+      non_compliant: "#b91c1c",
+      not_applicable: "#475569",
     };
     const dateText = report.surveyDate ? formatHebrewDate(report.surveyDate) : "";
 
@@ -989,7 +991,7 @@ export const PrintableReport = forwardRef<HTMLDivElement, Props>(({ report, sett
           <Heading>חוות הדעת של מורשה הנגישות</Heading>
           <div style={{ borderRight: rule, borderLeft: rule, borderBottom: rule, direction: "rtl", fontSize: 12 }}>
             <div data-pdf-no-break="" style={{ display: "grid", gridTemplateColumns: cols, background: "#eff6ff", fontWeight: 800, fontSize: 13, borderTop: rule }}>
-              <div style={{ ...th, borderLeft: rule }}>סעיף</div>
+              <div style={{ ...th, borderLeft: rule, whiteSpace: "nowrap" }}>סעיף</div>
               <div style={{ ...th, gridColumn: "2 / 5", borderLeft: rule }}>הדרישה מהחוק</div>
               <div style={{ ...th, borderLeft: rule }}>ממצא/תמונה</div>
               <div style={th}>פתרון מוצע</div>
@@ -1000,16 +1002,21 @@ export const PrintableReport = forwardRef<HTMLDivElement, Props>(({ report, sett
               const st = status && statusStyle[status];
               return (
                 <div key={item.id} data-pdf-no-break="" style={{ display: "grid", gridTemplateColumns: cols, borderTop: rule }}>
-                  <div style={{ ...td, borderLeft: rule, textAlign: "center", fontWeight: 700, color: accent }}>{i + 1}.</div>
+                  <div style={{ ...td, borderLeft: rule, textAlign: "center", fontWeight: 700, color: accent, whiteSpace: "nowrap" }}>{i + 1}.</div>
                   <div style={{ ...td, borderLeft: rule, fontWeight: 700 }}>{item.title}</div>
-                  <div style={{ ...td, borderLeft: rule, color: "#334155" }}>{item.checkMethod}</div>
-                  <div style={{ ...td, borderLeft: rule }}>{item.notes}</div>
+                  {/* A row the inspector added has no check of its own, so its
+                      requirement takes both columns rather than leaving one
+                      standing empty beside a squeezed one. */}
+                  {isBusStopTemplateRow(item) && (
+                    <div style={{ ...td, borderLeft: rule, color: "#334155" }}>{item.checkMethod}</div>
+                  )}
+                  <div style={{ ...td, borderLeft: rule, gridColumn: isBusStopTemplateRow(item) ? undefined : "3 / 5" }}>{item.notes}</div>
                   <div style={{ ...td, borderLeft: rule }}>
+                    {/* The verdict in words, bold and in its colour — as the
+                        element-stability report prints תקין / לא תקין. */}
                     {st && (
-                      <div style={{ marginBottom: item.fieldNotes || photos.length ? 6 : 0 }}>
-                        <span style={{ display: "inline-block", background: st.bg, color: st.color, border: `1px solid ${st.border}`, borderRadius: 999, padding: "2px 10px", fontSize: 11.5, fontWeight: 700, lineHeight: 1.4 }}>
-                          {BUS_STOP_STATUS[status!]}
-                        </span>
+                      <div style={{ marginBottom: item.fieldNotes || photos.length ? 4 : 0, fontWeight: 800, fontSize: 13, color: st }}>
+                        {BUS_STOP_STATUS[status!]}
                       </div>
                     )}
                     {item.fieldNotes && (

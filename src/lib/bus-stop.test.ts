@@ -136,3 +136,14 @@ describe("the template's seven rows, word for word", () => {
     ]);
   });
 });
+
+describe("the PDF's file name", () => {
+  it("names the survey, the stop and the date", async () => {
+    const { buildPdfFileName } = await import("./pdf");
+    const r = { ...newReport("bus_stop_accessibility"), surveyDate: "2026-12-02", placeName: busStopPlaceName("21458", "הרצל 112, רמלה") };
+    const name = buildPdfFileName(r);
+    expect(name.startsWith("סקר-נגישות-תחנת-אוטובוס-")).toBe(true);
+    expect(name).toContain("21458");
+    expect(name.endsWith("2026-12-02.pdf")).toBe(true);
+  });
+});
