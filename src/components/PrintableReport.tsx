@@ -909,8 +909,11 @@ export const PrintableReport = forwardRef<HTMLDivElement, Props>(({ report, sett
     const expertName = report.busStopExpertName || sigName;
     // סעיף | נושא | בדיקה | דרישה | ממצא/תמונה | פתרון מוצע — 698px between
     // the page margins. The finding gets the most room: it holds the photos.
-    // סעיף is wide enough for "13." on one line, and its heading.
-    const cols = "42px 72px 96px 124px 1fr 144px";
+    // סעיף is wide enough for "13." on one line, and its heading. פתרון
+    // מוצע was 144px and stood mostly empty, while the photos beside it had
+    // 220px; at 84px it still holds its heading on one line and a few words
+    // to a line, and the photos have 280px.
+    const cols = "42px 72px 96px 124px 1fr 84px";
     // The list of stops on the first page: תחנה | מס׳ | סוג | כתובת.
     const stopCols = "56px 110px 130px 1fr";
     // The element-stability report's two colours, and a grey for the third.
