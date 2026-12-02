@@ -3,7 +3,7 @@ import { formatCurrency, formatHebrewDate } from "@/lib/pdf";
 import { accessibilityBanner, accessibilityScopeLabel, accessibilityScopeOf, accessibilityTitle } from "@/lib/accessibility-scope";
 import { EDU_INSPECTION_TABLE } from "@/lib/edu-inspection-table";
 import { FORM8_REQUIREMENTS } from "@/lib/form8-data";
-import { itemPhotos } from "@/lib/item-photos";
+import { itemPhotoNotes, itemPhotos } from "@/lib/item-photos";
 import { anySignature } from "@/lib/report-signature";
 import { ISRAEL_STATE_EMBLEM, MOLSA_HEADER_LOGO } from "@/lib/welfare-logos";
 import {
@@ -966,6 +966,7 @@ export const PrintableReport = forwardRef<HTMLDivElement, Props>(({ report, sett
           </div>
           {items.map((item, i) => {
             const photos = itemPhotos(item);
+            const notes = itemPhotoNotes(item);
             const status = item.status in BUS_STOP_STATUS ? (item.status as keyof typeof BUS_STOP_STATUS) : undefined;
             const st = status && statusStyle[status];
             return (
@@ -1001,11 +1002,19 @@ export const PrintableReport = forwardRef<HTMLDivElement, Props>(({ report, sett
                     // which held a photo taken upright to a third of the
                     // width it had room for. A cap on the height keeps one
                     // very tall photo from stretching its row down the page.
-                    <div style={{ display: "grid", gridTemplateColumns: photos.length === 1 ? "1fr" : "1fr 1fr", gap: 4, alignItems: "center" }}>
+                    // The note written for a photo prints under it, the
+                    // width of the photo's own column — so with two photos
+                    // side by side, each says what it shows.
+                    <div style={{ display: "grid", gridTemplateColumns: photos.length === 1 ? "1fr" : "1fr 1fr", gap: 4, alignItems: "start" }}>
                       {photos.map((p, j) => (
-                        <div key={j} style={{ minWidth: 0, display: "flex", justifyContent: "center" }}>
+                        <div key={j} style={{ minWidth: 0, display: "flex", flexDirection: "column", alignItems: "center" }}>
                           <img src={p} alt={`${item.title || "סעיף"} ${j + 1}`} crossOrigin="anonymous"
                             style={{ maxWidth: "100%", maxHeight: photos.length === 1 ? 300 : 200, width: "auto", height: "auto", display: "block", borderRadius: 4, border: "1px solid #e2e8f0", boxSizing: "border-box" }} />
+                          {notes[j]?.trim() && (
+                            <div style={{ alignSelf: "stretch", marginTop: 3, fontSize: 11, lineHeight: 1.45, color: "#334155", whiteSpace: "pre-wrap", unicodeBidi: "plaintext", overflowWrap: "anywhere" }}>
+                              {notes[j].trim()}
+                            </div>
+                          )}
                         </div>
                       ))}
                     </div>

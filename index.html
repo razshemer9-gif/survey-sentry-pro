@@ -2,13 +2,10 @@
 <html lang="he" dir="rtl" class="eng-ui">
   <head>
     <meta charset="UTF-8" />
-    <!-- Pinch-to-zoom stays on. It was switched off here (maximum-scale=1,
-         user-scalable=no), on every screen of the app, so a surveyor who
-         could not read small print in a report had no way to enlarge it.
-         What that setting was buying — an iPhone not jumping in on a text
-         box as it is tapped — is kept by giving text boxes 16px on iPhone
-         instead: see "iPhone text boxes" in src/index.css. -->
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <!-- No pinch-to-zoom, except on the report editor, which opens it while
+         it is on screen and closes it again on the way out — see
+         src/lib/pinch-zoom.ts. -->
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
     <!-- Dark by default, and kept in step with the chosen theme at runtime
          (lib/theme.ts). On a phone this is the colour of the strip behind
          the clock, which was a pale band above a dark app. -->
