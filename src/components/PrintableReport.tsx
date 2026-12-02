@@ -969,49 +969,55 @@ export const PrintableReport = forwardRef<HTMLDivElement, Props>(({ report, sett
             const notes = itemPhotoNotes(item);
             const status = item.status in BUS_STOP_STATUS ? (item.status as keyof typeof BUS_STOP_STATUS) : undefined;
             const st = status && statusStyle[status];
+            // A row is kept on one page — unless it holds two photos or
+            // more. Stacked one under another, those can run taller than a
+            // page, and a row that will not split then overflows its page
+            // instead. So such a row may break between two photos, and only
+            // there: each photo with its note, and the text of every cell,
+            // is kept whole.
+            const splittable = photos.length >= 2;
+            const keep = (content: React.ReactNode) =>
+              splittable ? <div data-pdf-no-break="">{content}</div> : content;
             return (
-              <div key={item.id} data-pdf-no-break="" style={{ display: "grid", gridTemplateColumns: cols, borderTop: rule }}>
-                <div style={{ ...td, borderLeft: rule, textAlign: "center", fontWeight: 700, color: accent, whiteSpace: "nowrap" }}>{i + 1}.</div>
-                <div style={{ ...td, borderLeft: rule, fontWeight: 700 }}>{item.title}</div>
+              <div key={item.id} data-pdf-no-break={splittable ? undefined : ""} style={{ display: "grid", gridTemplateColumns: cols, borderTop: rule }}>
+                <div style={{ ...td, borderLeft: rule, textAlign: "center", fontWeight: 700, color: accent, whiteSpace: "nowrap" }}>{keep(`${i + 1}.`)}</div>
+                <div style={{ ...td, borderLeft: rule, fontWeight: 700 }}>{keep(item.title)}</div>
                 {/* A row the inspector added has no check of its own, so its
                     requirement takes both columns rather than leaving one
                     standing empty beside a squeezed one. */}
                 {isBusStopTemplateRow(item) && (
-                  <div style={{ ...td, borderLeft: rule, color: "#334155" }}>{item.checkMethod}</div>
+                  <div style={{ ...td, borderLeft: rule, color: "#334155" }}>{keep(item.checkMethod)}</div>
                 )}
-                <div style={{ ...td, borderLeft: rule, gridColumn: isBusStopTemplateRow(item) ? undefined : "3 / 5" }}>{item.notes}</div>
+                <div style={{ ...td, borderLeft: rule, gridColumn: isBusStopTemplateRow(item) ? undefined : "3 / 5" }}>{keep(item.notes)}</div>
                 <div style={{ ...td, borderLeft: rule }}>
-                  {/* The verdict in words, bold and in its colour — as the
-                      element-stability report prints תקין / לא תקין. */}
-                  {st && (
-                    <div style={{ marginBottom: item.fieldNotes || photos.length ? 4 : 0, fontWeight: 800, fontSize: 13, color: st }}>
-                      {BUS_STOP_STATUS[status!]}
-                    </div>
-                  )}
-                  {item.fieldNotes && (
-                    <div style={{ marginBottom: photos.length ? 8 : 0 }}>{item.fieldNotes}</div>
-                  )}
+                  {keep(<>
+                    {/* The verdict in words, bold and in its colour — as the
+                        element-stability report prints תקין / לא תקין. */}
+                    {st && (
+                      <div style={{ marginBottom: item.fieldNotes || photos.length ? 4 : 0, fontWeight: 800, fontSize: 13, color: st }}>
+                        {BUS_STOP_STATUS[status!]}
+                      </div>
+                    )}
+                    {item.fieldNotes && (
+                      <div style={{ marginBottom: photos.length ? 8 : 0 }}>{item.fieldNotes}</div>
+                    )}
+                  </>)}
                   {photos.length > 0 && (
-                    // As large as the cell allows. One photograph takes the
-                    // whole width of the column; more are laid two to a row,
-                    // each taking the whole width of its half. The width of
-                    // the cell is the bound — a photograph never reaches past
-                    // the table's rules — and the height follows the photo's
-                    // own shape, so nothing is cropped or stretched. They
-                    // used to sit in tiles of a fixed height, 170 and 100px,
-                    // which held a photo taken upright to a third of the
-                    // width it had room for. A cap on the height keeps one
-                    // very tall photo from stretching its row down the page.
-                    // The note written for a photo prints under it, the
-                    // width of the photo's own column — so with two photos
-                    // side by side, each says what it shows.
-                    <div style={{ display: "grid", gridTemplateColumns: photos.length === 1 ? "1fr" : "1fr 1fr", gap: 4, alignItems: "start" }}>
+                    // One under another, each as wide as the column — never
+                    // two side by side, which held each to half of it — and
+                    // under each photo the note written for it, so a photo
+                    // and what is said about it are read together. The width
+                    // of the cell is the bound, so a photo never reaches past
+                    // the table's rules; the height follows the photo's own
+                    // shape, capped so one very tall photo cannot stretch its
+                    // row down the page.
+                    <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
                       {photos.map((p, j) => (
-                        <div key={j} style={{ minWidth: 0, display: "flex", flexDirection: "column", alignItems: "center" }}>
+                        <div key={j} data-pdf-no-break={splittable ? "" : undefined} style={{ display: "flex", flexDirection: "column", alignItems: "center" }}>
                           <img src={p} alt={`${item.title || "סעיף"} ${j + 1}`} crossOrigin="anonymous"
-                            style={{ maxWidth: "100%", maxHeight: photos.length === 1 ? 300 : 200, width: "auto", height: "auto", display: "block", borderRadius: 4, border: "1px solid #e2e8f0", boxSizing: "border-box" }} />
+                            style={{ maxWidth: "100%", maxHeight: 300, width: "auto", height: "auto", display: "block", borderRadius: 4, border: "1px solid #e2e8f0", boxSizing: "border-box" }} />
                           {notes[j]?.trim() && (
-                            <div style={{ alignSelf: "stretch", marginTop: 3, fontSize: 11, lineHeight: 1.45, color: "#334155", whiteSpace: "pre-wrap", unicodeBidi: "plaintext", overflowWrap: "anywhere" }}>
+                            <div style={{ alignSelf: "stretch", marginTop: 4, fontSize: 11.5, lineHeight: 1.5, color: "#334155", whiteSpace: "pre-wrap", unicodeBidi: "plaintext", overflowWrap: "anywhere" }}>
                               {notes[j].trim()}
                             </div>
                           )}
@@ -1020,7 +1026,7 @@ export const PrintableReport = forwardRef<HTMLDivElement, Props>(({ report, sett
                     </div>
                   )}
                 </div>
-                <div style={{ ...td, color: "#1e40af" }}>{item.suggestedCorrection}</div>
+                <div style={{ ...td, color: "#1e40af" }}>{keep(item.suggestedCorrection)}</div>
               </div>
             );
           })}
