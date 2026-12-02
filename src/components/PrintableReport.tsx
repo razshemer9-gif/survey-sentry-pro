@@ -1023,13 +1023,21 @@ export const PrintableReport = forwardRef<HTMLDivElement, Props>(({ report, sett
                       <div style={{ marginBottom: photos.length ? 8 : 0 }}>{item.fieldNotes}</div>
                     )}
                     {photos.length > 0 && (
-                      // One photograph takes the column; more are laid two to
-                      // a row in tiles of one height, each at its own shape.
-                      <div style={{ display: "grid", gridTemplateColumns: photos.length === 1 ? "1fr" : "1fr 1fr", gap: 6 }}>
+                      // As large as the cell allows. One photograph takes the
+                      // whole width of the column; more are laid two to a row,
+                      // each taking the whole width of its half. The width of
+                      // the cell is the bound — a photograph never reaches past
+                      // the table's rules — and the height follows the photo's
+                      // own shape, so nothing is cropped or stretched. They
+                      // used to sit in tiles of a fixed height, 170 and 100px,
+                      // which held a photo taken upright to a third of the
+                      // width it had room for. A cap on the height keeps one
+                      // very tall photo from stretching its row down the page.
+                      <div style={{ display: "grid", gridTemplateColumns: photos.length === 1 ? "1fr" : "1fr 1fr", gap: 4, alignItems: "center" }}>
                         {photos.map((p, j) => (
-                          <div key={j} style={{ height: photos.length === 1 ? 170 : 100, display: "flex", alignItems: "center", justifyContent: "center" }}>
+                          <div key={j} style={{ minWidth: 0, display: "flex", justifyContent: "center" }}>
                             <img src={p} alt={`${item.title || "סעיף"} ${j + 1}`} crossOrigin="anonymous"
-                              style={{ maxWidth: "100%", maxHeight: "100%", width: "auto", height: "auto", display: "block", borderRadius: 4, border: "1px solid #e2e8f0" }} />
+                              style={{ maxWidth: "100%", maxHeight: photos.length === 1 ? 300 : 200, width: "auto", height: "auto", display: "block", borderRadius: 4, border: "1px solid #e2e8f0", boxSizing: "border-box" }} />
                           </div>
                         ))}
                       </div>
