@@ -18,6 +18,8 @@ import { GENERAL_SAFETY_HEADER_BANNER_APPROVAL, GENERAL_SAFETY_HEADER_BANNER_SUR
 import { formatValidUntil, safetyClauses, splitItems } from "@/lib/general-safety";
 import { printableHazards, RISK_SURVEY_DEFAULT_FENCING_NOTE, RISK_SURVEY_SUBTITLE, riskApprovals, riskDisclaimers } from "@/lib/risk-survey";
 import { RISK_SURVEY_HEADER_BANNER } from "@/lib/risk-survey-banner";
+import { BUS_STOP_DIAGRAM, BUS_STOP_HEADER_BANNER } from "@/lib/bus-stop-assets";
+import { BUS_STOP_STATUS, busStopRegulation, busStopTypeLabel, isBusStopTemplateRow } from "@/lib/bus-stop";
 import React, { forwardRef } from "react";
 
 interface Props {
@@ -886,6 +888,202 @@ export const PrintableReport = forwardRef<HTMLDivElement, Props>(({ report, sett
             can span the full page width instead of stopping at the
             section's side padding. */}
         {showFooter && <ElementFooter />}
+      </div>
+    );
+  }
+
+  // ── סקר נגישות תחנות אוטובוס ─────────────────────────────────────────────
+  //
+  // The office's Word template of this survey, in the house style of the
+  // other surveys: the company banner, the regulations, the stop's details
+  // and the inspector's, the cross-section of a stop, and on a page of its
+  // own the template's table "חוות הדעת של מורשה הנגישות" — סעיף, הדרישה מהחוק
+  // (subject, what is checked, what is required), ממצא/תמונה and פתרון מוצע —
+  // closed by the stamp and the date. Its words are the template's; see
+  // lib/bus-stop.
+  if (report.surveyType === "bus_stop_accessibility") {
+    const accent = "#1e3a8a";
+    const rule = `1px solid ${accent}`;
+    const footer = ELEMENT_STABILITY_FOOTER;
+    const stamp = report.signatureDataUrl || settingsSignature;
+    const expertName = report.busStopExpertName || sigName;
+    // סעיף | נושא | בדיקה | דרישה | ממצא/תמונה | פתרון מוצע — 698px between
+    // the page margins. The finding gets the most room: it holds the photos.
+    // סעיף is wide enough for "13." on one line, and its heading.
+    const cols = "42px 72px 96px 124px 1fr 144px";
+    // The element-stability report's two colours, and a grey for the third.
+    const statusStyle: Record<keyof typeof BUS_STOP_STATUS, string> = {
+      compliant: accent,
+      non_compliant: "#b91c1c",
+      not_applicable: "#475569",
+    };
+    const dateText = report.surveyDate ? formatHebrewDate(report.surveyDate) : "";
+
+    // One cell of the two details tables. The table draws the outer frame;
+    // a cell draws only the rule above it and, when it is the right-hand
+    // one of a pair, the rule between the pair — so no line is drawn twice.
+    const Cell = ({ label, value, span, divider }: { label: string; value?: string; span?: boolean; divider?: boolean }) => (
+      <div style={{
+        gridColumn: span ? "1 / -1" : undefined,
+        padding: "8px 12px",
+        borderTop: rule,
+        borderLeft: divider ? rule : undefined,
+        fontSize: 13.5,
+        lineHeight: 1.6,
+      }}>
+        <span style={{ fontWeight: 700 }}>{label}: </span>
+        <span style={{ unicodeBidi: "plaintext" }}>{value || ""}</span>
+      </div>
+    );
+    const Pair = ({ a, b }: { a: [string, string | undefined]; b: [string, string | undefined] }) => (
+      <>
+        <Cell label={a[0]} value={a[1]} divider />
+        <Cell label={b[0]} value={b[1]} />
+      </>
+    );
+    const DetailsTable = ({ children }: { children: React.ReactNode }) => (
+      // No top border of its own: the first row's rule is the top of the frame.
+      <div data-pdf-no-break="" style={{ display: "grid", gridTemplateColumns: "1fr 1fr", borderRight: rule, borderLeft: rule, borderBottom: rule, direction: "rtl" }}>
+        {children}
+      </div>
+    );
+    const Heading = ({ children }: { children: React.ReactNode }) => (
+      <h2 data-pdf-no-break="" style={{ fontSize: 18, fontWeight: 800, color: accent, margin: "26px 0 10px", textAlign: "center" }}>{children}</h2>
+    );
+    const th: React.CSSProperties = { padding: "8px 4px", textAlign: "center" };
+    const td: React.CSSProperties = { padding: "8px 6px", lineHeight: 1.55, whiteSpace: "pre-wrap", unicodeBidi: "plaintext", overflowWrap: "anywhere" };
+
+    return (
+      <div ref={ref} dir="rtl" lang="he"
+        style={{ width: "794px", background: "#ffffff", color: "#0f172a", fontFamily: "Heebo, Assistant, sans-serif" }}>
+        <HeaderBanner src={BUS_STOP_HEADER_BANNER} alt="סקר נגישות תחנות אוטובוס" />
+
+        <section style={{ padding: "20px 48px 28px" }}>
+          {/* The regulations, as the template sets them under its title. */}
+          <div style={{ textAlign: "center", fontSize: 15, fontWeight: 700, color: "#0f172a", lineHeight: 1.6, whiteSpace: "pre-line" }}>
+            {busStopRegulation(fmt)}
+          </div>
+
+          <Heading>פרטי התחנה</Heading>
+          <DetailsTable>
+            <Pair a={["מס׳ התחנה", report.busStopNumber]} b={["סוג התחנה", busStopTypeLabel(report)]} />
+            <Cell span label="כתובת התחנה" value={report.address} />
+            <Pair a={["שם המלווים", report.busStopEscorts]} b={["תאריך הסקר", dateText]} />
+            {report.clientName?.trim() && <Cell span label="המזמין" value={report.clientName} />}
+          </DetailsTable>
+
+          <Heading>פרטי מורשה נגישות</Heading>
+          <div style={{ fontSize: 14, fontWeight: 700, marginBottom: 6 }}>1. פרטי מורשה הנגישות-מתו״ס</div>
+          <DetailsTable>
+            <Pair a={["שם המורשה", expertName]} b={["מספר ת.ז.", report.busStopExpertId]} />
+            <Pair a={["מס׳ רישום בפנקס הרשם", report.busStopExpertRegistration]} b={["שם הפנקס", report.busStopExpertRegistry]} />
+            <Cell span label="כתובת" value={report.busStopExpertAddress} />
+            <Pair a={["מספר טלפון", report.busStopExpertPhone]} b={["כתובת דואר אלקטרוני", report.busStopExpertEmail]} />
+          </DetailsTable>
+
+          {/* What a stop is measured against — the template's own drawing. */}
+          <div data-pdf-no-break="" style={{ marginTop: 32, display: "flex", justifyContent: "center" }}>
+            <img src={BUS_STOP_DIAGRAM} alt="חתך תחנת אוטובוס" style={{ width: 460, height: "auto", display: "block" }} />
+          </div>
+
+          {/* The opinion starts a page of its own, as in the template. */}
+          <div data-pdf-page-break="" />
+          <Heading>חוות הדעת של מורשה הנגישות</Heading>
+          <div style={{ borderRight: rule, borderLeft: rule, borderBottom: rule, direction: "rtl", fontSize: 12 }}>
+            <div data-pdf-no-break="" style={{ display: "grid", gridTemplateColumns: cols, background: "#eff6ff", fontWeight: 800, fontSize: 13, borderTop: rule }}>
+              <div style={{ ...th, borderLeft: rule, whiteSpace: "nowrap" }}>סעיף</div>
+              <div style={{ ...th, gridColumn: "2 / 5", borderLeft: rule }}>הדרישה מהחוק</div>
+              <div style={{ ...th, borderLeft: rule }}>ממצא/תמונה</div>
+              <div style={th}>פתרון מוצע</div>
+            </div>
+            {report.items.map((item, i) => {
+              const photos = itemPhotos(item);
+              const status = item.status in BUS_STOP_STATUS ? (item.status as keyof typeof BUS_STOP_STATUS) : undefined;
+              const st = status && statusStyle[status];
+              return (
+                <div key={item.id} data-pdf-no-break="" style={{ display: "grid", gridTemplateColumns: cols, borderTop: rule }}>
+                  <div style={{ ...td, borderLeft: rule, textAlign: "center", fontWeight: 700, color: accent, whiteSpace: "nowrap" }}>{i + 1}.</div>
+                  <div style={{ ...td, borderLeft: rule, fontWeight: 700 }}>{item.title}</div>
+                  {/* A row the inspector added has no check of its own, so its
+                      requirement takes both columns rather than leaving one
+                      standing empty beside a squeezed one. */}
+                  {isBusStopTemplateRow(item) && (
+                    <div style={{ ...td, borderLeft: rule, color: "#334155" }}>{item.checkMethod}</div>
+                  )}
+                  <div style={{ ...td, borderLeft: rule, gridColumn: isBusStopTemplateRow(item) ? undefined : "3 / 5" }}>{item.notes}</div>
+                  <div style={{ ...td, borderLeft: rule }}>
+                    {/* The verdict in words, bold and in its colour — as the
+                        element-stability report prints תקין / לא תקין. */}
+                    {st && (
+                      <div style={{ marginBottom: item.fieldNotes || photos.length ? 4 : 0, fontWeight: 800, fontSize: 13, color: st }}>
+                        {BUS_STOP_STATUS[status!]}
+                      </div>
+                    )}
+                    {item.fieldNotes && (
+                      <div style={{ marginBottom: photos.length ? 8 : 0 }}>{item.fieldNotes}</div>
+                    )}
+                    {photos.length > 0 && (
+                      // One photograph takes the column; more are laid two to
+                      // a row in tiles of one height, each at its own shape.
+                      <div style={{ display: "grid", gridTemplateColumns: photos.length === 1 ? "1fr" : "1fr 1fr", gap: 6 }}>
+                        {photos.map((p, j) => (
+                          <div key={j} style={{ height: photos.length === 1 ? 170 : 100, display: "flex", alignItems: "center", justifyContent: "center" }}>
+                            <img src={p} alt={`${item.title || "סעיף"} ${j + 1}`} crossOrigin="anonymous"
+                              style={{ maxWidth: "100%", maxHeight: "100%", width: "auto", height: "auto", display: "block", borderRadius: 4, border: "1px solid #e2e8f0" }} />
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                  <div style={{ ...td, color: "#1e40af" }}>{item.suggestedCorrection}</div>
+                </div>
+              );
+            })}
+          </div>
+
+          {report.generalNotes?.trim() && (
+            <div data-pdf-no-break="" style={{ marginTop: 20 }}>
+              <h3 style={{ fontSize: 15, fontWeight: 800, color: accent, margin: "0 0 6px" }}>הערות:</h3>
+              <div style={{ fontSize: 13.5, lineHeight: 1.8, whiteSpace: "pre-wrap", unicodeBidi: "plaintext" }}>{report.generalNotes}</div>
+            </div>
+          )}
+
+          {/* Stamp and date, as the template closes. */}
+          <div data-pdf-no-break="" style={{ marginTop: 36, display: "flex", justifyContent: "space-between", alignItems: "flex-end", direction: "rtl", fontSize: 13.5 }}>
+            <div style={{ textAlign: "center", minWidth: 220 }}>
+              {stamp ? (
+                <img src={stamp} alt="חתימה" crossOrigin="anonymous" style={{ maxHeight: 90, maxWidth: 240, height: "auto", display: "block", margin: "0 auto" }} />
+              ) : (
+                <div style={{ height: 60 }} />
+              )}
+              <div style={{ borderTop: "1px solid #0f172a", marginTop: 4, paddingTop: 4, color: "#334155" }}>
+                חתימת מורשה הנגישות{expertName ? ` — ${expertName}` : ""}
+              </div>
+            </div>
+            <div style={{ color: "#334155", paddingBottom: 4 }}>
+              <span style={{ fontWeight: 700 }}>תאריך: </span>{dateText}
+            </div>
+          </div>
+        </section>
+
+        {/* The company's details, stamped at the foot of the last page — the
+            same footer, in the same words, as the element-stability report. */}
+        <div data-pdf-page-footer="" style={{ direction: "rtl", padding: "14px 0 12px", boxSizing: "border-box" }}>
+          <div style={{ height: 3, background: "#2f5eb3", borderRadius: 2, marginBottom: 8 }} />
+          <div style={{ textAlign: "center", fontSize: 12, color: "#0f172a", lineHeight: 1.9 }}>
+            <div style={{ fontWeight: 700 }}>{footer.company}{footer.phone ? `, נייד : ${footer.phone}` : ""}</div>
+            <div>
+              <span style={{ fontWeight: 700 }}>דוא"ל: </span>
+              <span style={{ color: "#1d4ed8", textDecoration: "underline" }}>{footer.email}</span>
+              {footer.website ? (
+                <>
+                  {"   אתר : "}
+                  <span style={{ color: "#1d4ed8", textDecoration: "underline" }}>{footer.website}</span>
+                </>
+              ) : null}
+            </div>
+          </div>
+        </div>
       </div>
     );
   }

@@ -1,4 +1,5 @@
 import { anySignature } from "./report-signature";
+import { busStopIdentity } from "./bus-stop";
 import { splitName, welfareInspectorPrefill } from "./welfare-prefill";
 import { resolveOwnerId } from "./reports-remote";
 import { ConsultantSettings, SurveyReport, SurveyType } from "./types";
@@ -44,6 +45,8 @@ function identityForType(type: SurveyType, settings: ConsultantSettings): Partia
     case "accessibility_form_8":
     case "accessibility_form_8_event":
       return form8Identity(settings);
+    case "bus_stop_accessibility":
+      return busStopIdentity(settings);
     default:
       return {};
   }

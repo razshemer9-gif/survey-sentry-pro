@@ -2,13 +2,16 @@ import { useNavigate, useParams } from "react-router-dom";
 import { RotateCcw, Save } from "lucide-react";
 import { AppShell } from "@/components/AppShell";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
+import { AutoTextarea } from "@/components/AutoTextarea";
 import { PhotoPicker } from "@/components/PhotoPicker";
 import { Row, RowInput } from "@/components/settings/Rows";
 import { ChoiceGroup, Hint, PageHeader, Section, SectionAction } from "@/components/ds";
 import { useSettings } from "@/hooks/use-settings";
 import { LICENSE_TYPES, SETTINGS_TYPES, WELFARE_QUALIFICATIONS, labelForType } from "@/lib/settings-types";
 import { ELEMENT_STABILITY_DEFAULT_TERMS } from "@/lib/element-stability";
+import { BUS_STOP_DEFAULT_REGULATION, BUS_STOP_DEFAULT_REQUIREMENTS, BusStopRequirement } from "@/lib/bus-stop";
 import { SurveyReportFormat, SurveyType } from "@/lib/types";
 
 /**
@@ -91,7 +94,96 @@ export default function SettingsType() {
           </>
         )}
 
-        {id !== "accessibility_form_8" && (
+        {/* סקר נגישות תחנות אוטובוס: everything the stops' reports share.
+            The inspector's name, identity number, telephone and e-mail are
+            the person's own and come from הגדרות; only what this survey adds
+            to them is here. */}
+        {id === "bus_stop_accessibility" && (() => {
+          const reqs: BusStopRequirement[] = fmt.busStopRequirementsDefault ?? BUS_STOP_DEFAULT_REQUIREMENTS.map((r) => ({ ...r }));
+          const setReqs = (n: BusStopRequirement[]) => upd({ busStopRequirementsDefault: n });
+          const setReq = (i: number, patch: Partial<BusStopRequirement>) =>
+            setReqs(reqs.map((r, j) => (j === i ? { ...r, ...patch } : r)));
+          const move = (i: number, d: -1 | 1) => {
+            const n = [...reqs];
+            [n[i], n[i + d]] = [n[i + d], n[i]];
+            setReqs(n);
+          };
+          return (
+            <>
+              <Section title='מורשה נגישות מתו"ס' flush>
+                {/* One value on the account — טופס 8 prints the same. */}
+                <Row label="מס׳ רישום בפנקס הרשם">
+                  <RowInput value={settings.accessibilityMatosRegistration ?? ""}
+                    onChange={(v) => setAccount({ accessibilityMatosRegistration: v || undefined })} dir="ltr" />
+                </Row>
+                <Row label="שם הפנקס">
+                  <RowInput value={settings.accessibilityMatosRegistry ?? ""}
+                    onChange={(v) => setAccount({ accessibilityMatosRegistry: v || undefined })}
+                    placeholder='מורשה נגישות מתו"ס ושירות' />
+                </Row>
+              </Section>
+              <Hint>
+                השם, תעודת הזהות, הטלפון והדוא״ל נלקחים מ״הפרטים שלי״ בהגדרות, והכתובת מפרטי החברה.
+              </Hint>
+
+              <Section
+                title="נוסח התקנות (מתחת לכותרת)"
+                actions={fmt.busStopRegulation
+                  ? <SectionAction icon={RotateCcw} onClick={() => upd({ busStopRegulation: undefined })}>שחזר מקורי</SectionAction>
+                  : undefined}
+              >
+                <Textarea
+                  value={fmt.busStopRegulation ?? BUS_STOP_DEFAULT_REGULATION}
+                  onChange={(e) => upd({ busStopRegulation: e.target.value })}
+                  rows={2} className="text-sm" dir="rtl"
+                />
+              </Section>
+
+              <Section
+                title="סעיפי הבדיקה לדוחות חדשים"
+                bodyClassName="space-y-2"
+                actions={<SectionAction icon={RotateCcw} onClick={() => upd({ busStopRequirementsDefault: undefined })}>שחזר מקורי</SectionAction>}
+              >
+                <Hint>כל תחנה נבדקת מול הסעיפים האלה. שינוי כאן חל על דוחות שייפתחו מעכשיו — דוח קיים שומר את הסעיפים שאיתם נפתח.</Hint>
+                {reqs.map((r, i) => (
+                  <div key={i} className="space-y-1.5 rounded-xl border border-border bg-background p-2.5">
+                    <div className="flex items-center gap-1.5">
+                      <span className="w-5 shrink-0 text-xs font-bold text-muted-foreground">{i + 1}.</span>
+                      <Input
+                        value={r.title}
+                        onChange={(e) => setReq(i, { title: e.target.value })}
+                        placeholder="נושא"
+                        className="h-9 flex-1 text-sm font-semibold"
+                      />
+                      <button type="button" aria-label="העבר למעלה" disabled={i === 0} onClick={() => move(i, -1)}
+                        className="px-1 text-xs text-muted-foreground hover:text-foreground disabled:opacity-30">▲</button>
+                      <button type="button" aria-label="העבר למטה" disabled={i === reqs.length - 1} onClick={() => move(i, 1)}
+                        className="px-1 text-xs text-muted-foreground hover:text-foreground disabled:opacity-30">▼</button>
+                      <button type="button" aria-label="מחק סעיף" onClick={() => setReqs(reqs.filter((_, j) => j !== i))}
+                        className="px-1 text-xs text-muted-foreground hover:text-destructive">✕</button>
+                    </div>
+                    <AutoTextarea
+                      value={r.check}
+                      onChange={(e) => setReq(i, { check: e.target.value })}
+                      placeholder="אופן הבדיקה"
+                      rows={2} className="text-sm" dir="rtl" style={{ unicodeBidi: "plaintext" }}
+                    />
+                    <AutoTextarea
+                      value={r.requirement}
+                      onChange={(e) => setReq(i, { requirement: e.target.value })}
+                      placeholder="הדרישה מהחוק"
+                      rows={2} className="text-sm" dir="rtl" style={{ unicodeBidi: "plaintext" }}
+                    />
+                  </div>
+                ))}
+                <button type="button" onClick={() => setReqs([...reqs, { title: "", check: "", requirement: "" }])}
+                  className="w-full rounded-md border border-dashed border-border py-2 text-xs font-semibold text-muted-foreground hover:border-primary/50 hover:text-primary">+ הוסף סעיף</button>
+              </Section>
+            </>
+          );
+        })()}
+
+        {id !== "accessibility_form_8" && id !== "bus_stop_accessibility" && (
           <>
             <Section title="בדוח" flush>
               <Row label="תפקיד / הסמכה">
