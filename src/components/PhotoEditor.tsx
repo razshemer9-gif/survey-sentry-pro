@@ -111,7 +111,7 @@ export function PhotoEditor({
   const unit = img ? markUnit(img.naturalWidth, img.naturalHeight) : 1;
   const fit = img && stage && stage.w > 0 && stage.h > 0
     ? (() => {
-        const pad = 12;
+        const pad = 6;
         const scale = Math.min((stage.w - pad * 2) / img.naturalWidth, (stage.h - pad * 2) / img.naturalHeight);
         return { scale, w: img.naturalWidth * scale, h: img.naturalHeight * scale };
       })()
@@ -576,13 +576,13 @@ export function PhotoEditor({
     >
       {/* ── Top: leave on one side, finish on the other ── */}
       {crop ? (
-        <div className="flex h-16 items-center gap-2 px-3">
+        <div className="flex h-14 items-center gap-2 px-3">
           <PillButton onClick={cancelCrop}>ביטול</PillButton>
           <span className="flex-1 text-center text-[15px] font-bold">חיתוך וסיבוב</span>
           <DoneButton onClick={applyCrop} busy={busy} label="אישור" />
         </div>
       ) : (
-        <div className="flex h-16 items-center gap-2 px-3">
+        <div className="flex h-14 items-center gap-2 px-3">
           <RoundButton label={mode === "capture" ? "ביטול" : "סגור"} onClick={close}>
             <X className="h-5 w-5" />
           </RoundButton>
@@ -689,7 +689,7 @@ export function PhotoEditor({
       </div>
 
       {crop ? (
-        <div className="flex h-[148px] items-center justify-center gap-3 px-3">
+        <div className="flex h-[186px] items-center justify-center gap-3 px-3">
           <PillButton onClick={rotate} disabled={busy}>
             <RotateCcw className="h-4 w-4" />
             סיבוב
@@ -703,7 +703,7 @@ export function PhotoEditor({
           {/* ── Between the photo and the tools: what the tool in hand needs.
               The same height always, so the photo never shifts under a
               finger about to draw. ── */}
-          <div className="flex h-[100px] flex-col justify-center gap-2.5 px-3">
+          <div className="flex h-[92px] flex-col justify-center gap-2.5 px-3">
             {tool === "shape" && !sel && (
               <div className="flex justify-center gap-4">
                 {(Object.keys(SHAPE_LABELS) as ShapeKind[]).map((k) => {
@@ -717,11 +717,11 @@ export function PhotoEditor({
                       aria-label={SHAPE_LABELS[k]}
                       title={SHAPE_LABELS[k]}
                       className={cn(
-                        "grid h-12 w-12 place-items-center rounded-full transition-colors",
+                        "grid h-11 w-11 place-items-center rounded-full transition-colors",
                         shape === k ? "bg-white text-black" : "bg-white/10 text-white hover:bg-white/20",
                       )}
                     >
-                      <Icon className="h-6 w-6" strokeWidth={2.25} />
+                      <Icon className="h-[22px] w-[22px]" strokeWidth={2.25} />
                     </button>
                   );
                 })}
@@ -743,21 +743,21 @@ export function PhotoEditor({
           </div>
 
           {/* ── The tools, each with its name ── */}
-          <div className="grid grid-cols-5 gap-1 border-t border-white/10 px-2 pb-2 pt-2">
+          <div className="grid grid-cols-5 gap-1 px-2 pb-2 pt-1.5">
             <ToolTab label="ציור" active={tool === "pen"} onClick={() => chooseTool("pen")}>
-              <Pencil className="h-5 w-5" />
+              <Pencil className="h-6 w-6" />
             </ToolTab>
             <ToolTab label="צורות" active={tool === "shape"} onClick={() => chooseTool("shape")}>
-              <Shapes className="h-5 w-5" />
+              <Shapes className="h-6 w-6" />
             </ToolTab>
             <ToolTab label="טקסט" active={tool === "text"} onClick={() => chooseTool("text")}>
-              <Type className="h-5 w-5" />
+              <Type className="h-6 w-6" />
             </ToolTab>
             <ToolTab label="חיתוך" onClick={() => chooseTool("crop")}>
-              <Crop className="h-5 w-5" />
+              <Crop className="h-6 w-6" />
             </ToolTab>
             <ToolTab label="לגלריה" onClick={saveToGallery}>
-              <Download className="h-5 w-5" />
+              <Download className="h-6 w-6" />
             </ToolTab>
           </div>
         </>
@@ -944,17 +944,17 @@ function ToolTab({
       type="button"
       onClick={onClick}
       aria-pressed={active}
-      className="flex flex-col items-center gap-1 rounded-2xl py-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/70"
+      className="flex flex-col items-center gap-1.5 rounded-2xl py-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/70"
     >
       <span
         className={cn(
-          "grid h-11 w-11 place-items-center rounded-full transition-colors",
+          "grid h-[54px] w-[54px] place-items-center rounded-full transition-colors",
           active ? "bg-white text-black" : "bg-white/10 text-white",
         )}
       >
         {children}
       </span>
-      <span className={cn("text-[12px] leading-none", active ? "font-bold text-white" : "text-white/70")}>{label}</span>
+      <span className={cn("text-[12.5px] leading-none", active ? "font-bold text-white" : "text-white/70")}>{label}</span>
     </button>
   );
 }
