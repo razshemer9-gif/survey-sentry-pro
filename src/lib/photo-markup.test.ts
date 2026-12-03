@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { hitMark, Mark, markBounds, moveMark, scaleMark } from "./photo-markup";
+import { hitMark, isNegligible, Mark, markBounds, moveMark, scaleMark } from "./photo-markup";
 
 // Only text measures; the shapes never touch the context.
 const ctx = { save() {}, restore() {}, measureText: (s: string) => ({ width: s.length * 10 }), font: "" } as unknown as CanvasRenderingContext2D;
@@ -47,5 +47,17 @@ describe("moving and scaling", () => {
     const b = markBounds(ctx, ring);
     expect(b.x).toBeLessThan(100);
     expect(b.x + b.w).toBeGreaterThan(200);
+  });
+});
+
+describe("isNegligible", () => {
+  it("drops a tap with the pen but keeps a stroke", () => {
+    expect(isNegligible({ kind: "pen", color: "#f00", width: 4, points: [10, 10, 11, 11] }, 3)).toBe(true);
+    expect(isNegligible({ kind: "pen", color: "#f00", width: 4, points: [10, 10, 30, 12] }, 3)).toBe(false);
+  });
+
+  it("drops a shape that was tapped rather than dragged", () => {
+    expect(isNegligible({ ...ring, x2: 102, y2: 101 }, 3)).toBe(true);
+    expect(isNegligible(ring, 3)).toBe(false);
   });
 });

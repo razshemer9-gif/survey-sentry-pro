@@ -260,6 +260,9 @@ export function PhotoEditor({
     if (hit >= 0) {
       const wasSelected = hit === selected;
       if (!wasSelected) select(hit);
+      // Reaching for a mark that is already there means adjusting it, not
+      // drawing another: the shape tool is put down.
+      if (tool === "shape") setTool(null);
       gesture.current = { type: "move", index: hit, last: p, start: p, moved: false, wasSelected };
       return;
     }
@@ -347,8 +350,13 @@ export function PhotoEditor({
         pushHistory();
         setMarks((ms) => [...ms, d]);
         // A shape is usually placed roughly, then put right: leave it
-        // picked up, with its handles showing.
-        if (d.kind !== "pen") setSelected(marks.length);
+        // picked up, with its handles showing — and put the tool down, as
+        // "טקסט" does, so the next tap adjusts it instead of starting
+        // another. "צורות" again draws the next one, same shape as last.
+        if (d.kind !== "pen") {
+          setSelected(marks.length);
+          setTool(null);
+        }
       }
       return;
     }
@@ -551,7 +559,7 @@ export function PhotoEditor({
 
   const hint = sel
     ? null
-    : tool === "pen" ? null
+    : tool === "pen" ? "pen"
     : tool === "shape" ? null
     : tool === "text" ? "לחץ על התמונה כדי להוסיף טקסט"
     : marks.length ? "לחץ על סימון כדי להזיז, לשנות גודל או למחוק"
@@ -728,7 +736,9 @@ export function PhotoEditor({
                   : "גרור להזזה · משוך בפינה או בשתי אצבעות לשינוי גודל"}
               </p>
             )}
-            {hint && <p className="text-center text-[13px] text-white/60">{hint}</p>}
+            {hint === "pen" ? (
+              <p className="text-center text-[12px] text-white/55">מצב ציור פעיל · לסיום לחץ שוב על ״ציור״</p>
+            ) : hint && <p className="text-center text-[13px] text-white/60">{hint}</p>}
           </div>
 
           {/* ── The tools, each with its name ── */}

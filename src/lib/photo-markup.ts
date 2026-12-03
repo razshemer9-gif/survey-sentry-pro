@@ -181,7 +181,11 @@ export function hitText(ctx: CanvasRenderingContext2D, marks: Mark[], x: number,
 /** Too small to have been meant: a shape from a tap rather than a drag. */
 export function isNegligible(m: Mark, unit: number): boolean {
   if (m.kind === "text") return !m.text.trim();
-  if (m.kind === "pen") return false;
+  // A tap with the pen is nearly always a finger that meant something else.
+  if (m.kind === "pen") {
+    const xs = m.points.filter((_, i) => i % 2 === 0), ys = m.points.filter((_, i) => i % 2 === 1);
+    return Math.max(...xs) - Math.min(...xs) < unit * 3 && Math.max(...ys) - Math.min(...ys) < unit * 3;
+  }
   return Math.hypot(m.x2 - m.x1, m.y2 - m.y1) < unit * 4;
 }
 
