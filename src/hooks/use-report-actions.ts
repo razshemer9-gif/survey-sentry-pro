@@ -91,6 +91,57 @@ export function useReportActions(
   }, [setReports]);
 
   /**
+   * Delete several at once, from the list's select mode — with one toast and
+   * one undo for the lot, the same six seconds as a single row.
+   */
+  const removeMany = useCallback((ids: string[]) => {
+    if (ids.length === 0) return;
+    if (ids.length === 1) { remove(ids[0]); return; }
+    const unhide = (which: string[]) => setHiddenIds((prev) => {
+      const next = new Set(prev);
+      which.forEach((id) => next.delete(id));
+      return next;
+    });
+
+    setHiddenIds((prev) => {
+      const next = new Set(prev);
+      ids.forEach((id) => next.add(id));
+      return next;
+    });
+    for (const id of ids) {
+      scheduleDelete(
+        id,
+        async () => {
+          await deleteReport(id);
+          setReports((prev) => prev.filter((r) => r.id !== id));
+        },
+        (err) => {
+          console.error("[delete] failed", id, err);
+          unhide([id]);
+          // One message however many failed, not a stack of them.
+          toast.error("שגיאה במחיקת חלק מהדוחות", { id: "bulk-delete-error" });
+        },
+      );
+    }
+
+    toast(`${ids.length} דוחות נמחקו`, {
+      duration: UNDO_WINDOW_MS,
+      action: {
+        label: "ביטול",
+        onClick: () => {
+          const back = ids.filter((id) => undoDelete(id));
+          if (back.length > 0) {
+            unhide(back);
+            toast.success("המחיקה בוטלה");
+          } else {
+            toast.error("המחיקה כבר בוצעה");
+          }
+        },
+      },
+    });
+  }, [remove, setReports]);
+
+  /**
    * The coloured mark on a report. Written straight through to the report,
    * and shown at once — a mark that waits for the network is a mark pressed
    * twice.
@@ -110,5 +161,5 @@ export function useReportActions(
     }
   }, [setReports]);
 
-  return { duplicate, remove, setMark, duplicatingId, hiddenIds };
+  return { duplicate, remove, removeMany, setMark, duplicatingId, hiddenIds };
 }

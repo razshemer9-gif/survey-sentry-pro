@@ -1,6 +1,6 @@
 import { reportDisplayNameOr } from "@/lib/report-name";
 import { Link } from "react-router-dom";
-import { Circle, Copy, FileText, Loader2, MoreHorizontal, Pencil, Trash2, User } from "lucide-react";
+import { Check, Circle, Copy, FileText, Loader2, MoreHorizontal, Pencil, Trash2, User } from "lucide-react";
 import { markColor, markLabel, nextMark } from "@/lib/report-mark";
 import {
   DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger,
@@ -20,6 +20,7 @@ import { getSurveyType, SurveyReport } from "@/lib/types";
  */
 export function ReportRow({
   report, isDark, authorName, pendingSync, onDelete, onDuplicate, duplicating, onMark,
+  selecting, selected, onToggleSelect,
 }: {
   report: SurveyReport;
   isDark: boolean;
@@ -32,67 +33,111 @@ export function ReportRow({
   duplicating?: boolean;
   /** Pressing the mark asks for the next one; undefined hides the control. */
   onMark?: (id: string, mark: SurveyReport["mark"]) => void;
+  /** The list's select mode: a tap picks the row rather than opening it. */
+  selecting?: boolean;
+  selected?: boolean;
+  onToggleSelect?: (id: string) => void;
 }) {
   const config = getSurveyType(report.surveyType);
   const color = surveyColor(report.surveyType, isDark);
+  const picking = !!selecting && !!onToggleSelect;
+
+  const body = (
+    <>
+      {picking && <SelectCircle selected={!!selected} />}
+      <Thumbnail report={report} color={color} />
+
+      <span className="min-w-0 flex-1">
+        <span className="block truncate text-[15px] font-bold leading-snug">
+          {reportDisplayNameOr(report, "דוח ללא שם")}
+        </span>
+        <span className="mt-1 block truncate text-[11px] text-[var(--home-muted)] tabular-nums">
+          נוצר {dayMonth(report.createdAt)} · עודכן {shortDate(report.updatedAt)}
+        </span>
+        {(authorName || pendingSync) && (
+          <span className="mt-1 flex items-center gap-2 text-[11px] text-[var(--home-muted)]">
+            {authorName && (
+              <span className="inline-flex min-w-0 items-center gap-1">
+                <User className="h-3 w-3 shrink-0" />
+                <span className="truncate">{authorName}</span>
+              </span>
+            )}
+            {pendingSync && <span className="shrink-0 text-amber-500">ממתין לסנכרון</span>}
+          </span>
+        )}
+      </span>
+
+      {/* A narrow column, so the site and its dates keep the width. The
+          label wraps rather than truncates: "יציבות אלמנטים" over two
+          lines still reads; "יציבות אל…" does not. */}
+      <span className="flex shrink-0 items-center gap-2">
+        <span className="h-9 w-px bg-[var(--home-surface-border)]" aria-hidden />
+        <span className="flex w-[4rem] items-start gap-1.5 text-[12px] font-semibold leading-tight" style={{ color }}>
+          <span className="mt-[0.3em] h-2 w-2 shrink-0 rounded-full" style={{ background: color }} aria-hidden />
+          <span className="min-w-0">{config.shortLabel}</span>
+        </span>
+      </span>
+    </>
+  );
+
+  const areaClass = cn(
+    "flex min-w-0 flex-1 items-center gap-3 rounded-2xl p-2.5 ps-3.5 text-start transition-colors",
+    "hover:bg-[var(--home-field)] active:bg-[var(--home-field)]",
+    "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--home-cta-top)]",
+  );
 
   return (
     <li
       className={cn(
         "relative flex items-stretch gap-1 overflow-hidden rounded-2xl border",
         "border-[var(--home-surface-border)] bg-[var(--home-surface)]",
+        picking && selected && "border-[var(--home-cta-top)]",
       )}
     >
       {/* The type, as a rule down the leading edge. */}
       <span aria-hidden className="absolute inset-y-0 start-0 w-[3px]" style={{ background: color }} />
 
-      <Link
-        to={`/report/${report.id}`}
-        className={cn(
-          "flex min-w-0 flex-1 items-center gap-3 rounded-2xl p-2.5 ps-3.5 transition-colors",
-          "hover:bg-[var(--home-field)] active:bg-[var(--home-field)]",
-          "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--home-cta-top)]",
-        )}
-      >
-        <Thumbnail report={report} color={color} />
+      {picking ? (
+        <button
+          type="button"
+          onClick={() => onToggleSelect?.(report.id)}
+          aria-pressed={!!selected}
+          className={areaClass}
+        >
+          {body}
+        </button>
+      ) : (
+        <Link to={`/report/${report.id}`} className={areaClass}>
+          {body}
+        </Link>
+      )}
 
-        <span className="min-w-0 flex-1">
-          <span className="block truncate text-[15px] font-bold leading-snug">
-            {reportDisplayNameOr(report, "דוח ללא שם")}
-          </span>
-          <span className="mt-1 block truncate text-[11px] text-[var(--home-muted)] tabular-nums">
-            נוצר {dayMonth(report.createdAt)} · עודכן {shortDate(report.updatedAt)}
-          </span>
-          {(authorName || pendingSync) && (
-            <span className="mt-1 flex items-center gap-2 text-[11px] text-[var(--home-muted)]">
-              {authorName && (
-                <span className="inline-flex min-w-0 items-center gap-1">
-                  <User className="h-3 w-3 shrink-0" />
-                  <span className="truncate">{authorName}</span>
-                </span>
-              )}
-              {pendingSync && <span className="shrink-0 text-amber-500">ממתין לסנכרון</span>}
-            </span>
-          )}
+      {/* While picking, the row does one thing; the mark and the menu
+          would only be something else to hit by mistake. */}
+      {!picking && (
+        <span className="flex shrink-0 flex-col items-center justify-center gap-0.5 pe-0.5">
+          {onMark && <MarkButton report={report} isDark={isDark} onMark={onMark} />}
+          <RowMenu reportId={report.id} onDelete={onDelete} onDuplicate={onDuplicate} duplicating={duplicating} />
         </span>
-
-        {/* A narrow column, so the site and its dates keep the width. The
-            label wraps rather than truncates: "יציבות אלמנטים" over two
-            lines still reads; "יציבות אל…" does not. */}
-        <span className="flex shrink-0 items-center gap-2">
-          <span className="h-9 w-px bg-[var(--home-surface-border)]" aria-hidden />
-          <span className="flex w-[4rem] items-start gap-1.5 text-[12px] font-semibold leading-tight" style={{ color }}>
-            <span className="mt-[0.3em] h-2 w-2 shrink-0 rounded-full" style={{ background: color }} aria-hidden />
-            <span className="min-w-0">{config.shortLabel}</span>
-          </span>
-        </span>
-      </Link>
-
-      <span className="flex shrink-0 flex-col items-center justify-center gap-0.5 pe-0.5">
-        {onMark && <MarkButton report={report} isDark={isDark} onMark={onMark} />}
-        <RowMenu reportId={report.id} onDelete={onDelete} onDuplicate={onDuplicate} duplicating={duplicating} />
-      </span>
+      )}
     </li>
+  );
+}
+
+/** Empty until picked, then the app's blue with a white tick. */
+function SelectCircle({ selected }: { selected: boolean }) {
+  return (
+    <span
+      aria-hidden
+      className={cn(
+        "grid h-6 w-6 shrink-0 place-items-center rounded-full border-2 transition-colors",
+        selected
+          ? "border-[var(--home-cta-top)] bg-[var(--home-cta-top)] text-white"
+          : "border-[var(--home-muted)] opacity-60",
+      )}
+    >
+      {selected && <Check className="h-4 w-4" strokeWidth={3} />}
+    </span>
   );
 }
 

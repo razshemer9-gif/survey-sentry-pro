@@ -1,19 +1,28 @@
 import { reportDisplayName } from "@/lib/report-name";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useSearchParams } from "react-router-dom";
-import { Loader2, Search, X } from "lucide-react";
+import { Loader2, Search, Share2, Trash2, X } from "lucide-react";
+import { toast } from "sonner";
 import { AppShell } from "@/components/AppShell";
 import { ReportRow } from "@/components/ReportRow";
 import { useResolvedTheme } from "@/hooks/use-theme";
 import { useAuth } from "@/contexts/AuthContext";
 import { isDirty } from "@/lib/offline-db";
-import { cachedReports, listReportAuthors, refreshReports } from "@/lib/storage";
+import { cachedReports, getReport, listReportAuthors, loadUserSettings, refreshReports } from "@/lib/storage";
+import { importWithReload } from "@/lib/dynamic-import";
+import { canShareFiles } from "@/lib/pdf";
+import { reportIdentitySync } from "@/lib/report-identity";
+import { Button } from "@/components/ui/button";
+import {
+  Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle,
+} from "@/components/ui/dialog";
 import { useReportActions } from "@/hooks/use-report-actions";
 import { ReportListControls } from "@/components/ReportListControls";
 import { arrangeReports, SortKey } from "@/lib/report-sort";
 import { MarkFilter } from "@/lib/report-mark";
 import { subscribeSyncStatus } from "@/lib/sync-engine";
-import { getSurveyType, SurveyReport, SurveyType } from "@/lib/types";
+import { cn } from "@/lib/utils";
+import { DEFAULT_SETTINGS, getSurveyType, SurveyReport, SurveyType } from "@/lib/types";
 
 /**
  * The full list, used by both "הדוחות שלי" and "דוחות החברה". One screen with
@@ -45,7 +54,16 @@ export function ReportListScreen({
   const [sort, setSort] = useState<SortKey>("updated");
   const [typeFilter, setTypeFilter] = useState<SurveyType | undefined>(undefined);
   const [markFilter, setMarkFilter] = useState<MarkFilter>("all");
-  const { duplicate, remove, setMark, duplicatingId, hiddenIds } = useReportActions(setReports);
+  const { duplicate, remove, removeMany, setMark, duplicatingId, hiddenIds } = useReportActions(setReports);
+  // Select mode: "בחר" puts a circle beside every row, and what is picked can
+  // be deleted or sent together rather than one at a time.
+  const [selecting, setSelecting] = useState(false);
+  const [selected, setSelected] = useState<Set<string>>(new Set());
+  /** While the PDFs are being drawn: how many are done of how many. */
+  const [making, setMaking] = useState<{ done: number; total: number } | null>(null);
+  /** The PDFs, made and waiting for the tap that sends them. */
+  const [readyFiles, setReadyFiles] = useState<File[] | null>(null);
+  const [sharing, setSharing] = useState(false);
 
   useEffect(() => {
     let cancelled = false;
@@ -95,6 +113,121 @@ export function ReportListScreen({
     });
   }, [scoped, query, sort, typeFilter, markFilter, showAuthor, authorName]);
 
+  /** What is picked and still on this screen — a row deleted meanwhile drops out. */
+  const picked = useMemo(() => scoped.filter((r) => selected.has(r.id)), [scoped, selected]);
+  const allVisiblePicked = visible.length > 0 && visible.every((r) => selected.has(r.id));
+
+  function startSelecting() {
+    setSelected(new Set());
+    setSelecting(true);
+  }
+
+  function stopSelecting() {
+    setSelecting(false);
+    setSelected(new Set());
+  }
+
+  const toggleSelect = useCallback((id: string) => {
+    setSelected((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  }, []);
+
+  /** Everything the search and filters leave on screen — or, if that is all
+   *  picked already, none of it. */
+  function toggleSelectAll() {
+    setSelected((prev) => {
+      const next = new Set(prev);
+      if (allVisiblePicked) visible.forEach((r) => next.delete(r.id));
+      else visible.forEach((r) => next.add(r.id));
+      return next;
+    });
+  }
+
+  function deletePicked() {
+    if (picked.length === 0) return;
+    removeMany(picked.map((r) => r.id));
+    stopSelecting();
+  }
+
+  /**
+   * Draw each picked report as a PDF, the same one the editor makes.
+   *
+   * On a phone the files then wait for a second tap that sends them: drawing
+   * takes seconds per report, and by then the share sheet will no longer open
+   * for the first tap — the editor's own "שלח" is a separate tap for the same
+   * reason. A computer simply downloads them.
+   */
+  async function sendPicked() {
+    if (picked.length === 0 || making) return;
+    const share = canShareFiles();
+    setMaking({ done: 0, total: picked.length });
+    try {
+      const [{ makeReportPdfs }, settings] = await Promise.all([
+        importWithReload(() => import("@/lib/bulk-pdf")),
+        user ? loadUserSettings(user.id).catch(() => ({ ...DEFAULT_SETTINGS })) : Promise.resolve({ ...DEFAULT_SETTINGS }),
+      ]);
+      // The list carries no photographs; the report itself does.
+      const full: SurveyReport[] = [];
+      const missing: SurveyReport[] = [];
+      for (const r of picked) {
+        const report = await getReport(r.id).catch(() => undefined);
+        if (!report) { missing.push(r); continue; }
+        // The signer's details, refreshed from הגדרות as the editor does
+        // before it prints.
+        const patch = user ? reportIdentitySync(report, settings, user.id) : null;
+        full.push(patch ? { ...report, ...patch } : report);
+      }
+      const { files, failed } = await makeReportPdfs(full, settings, {
+        download: !share,
+        onProgress: (done, total) => setMaking({ done, total }),
+      });
+      const notMade = missing.length + failed.length;
+      if (files.length === 0) {
+        toast.error("לא הצלחתי להפיק את הדוחות");
+        return;
+      }
+      if (notMade > 0) {
+        toast.error(`${notMade} דוחות לא הופקו`, {
+          description: [...missing, ...failed].map((r) => reportDisplayName(r) || "דוח ללא שם").join(", "),
+        });
+      }
+      if (share) {
+        setReadyFiles(files);
+      } else {
+        toast.success(files.length === 1 ? "הדוח הופק" : `${files.length} דוחות הופקו`);
+        stopSelecting();
+      }
+    } catch (err) {
+      console.error("[bulk send]", err);
+      toast.error("שגיאה בהפקת הדוחות");
+    } finally {
+      setMaking(null);
+    }
+  }
+
+  async function shareReady() {
+    if (!readyFiles) return;
+    setSharing(true);
+    try {
+      await navigator.share({ files: readyFiles });
+      setReadyFiles(null);
+      stopSelecting();
+    } catch (err) {
+      if ((err as DOMException)?.name !== "AbortError") {
+        console.error("[bulk send] share", err);
+        toast.error("שגיאה בשליחת הקבצים", {
+          description: readyFiles.length > 1 ? "ייתכן שהם גדולים מדי לשליחה יחד — נסה פחות דוחות." : undefined,
+        });
+      }
+    } finally {
+      setSharing(false);
+    }
+  }
+
   const narrowed = !!typeFilter || markFilter !== "all" || query.trim() !== "";
 
   function onQuery(next: string) {
@@ -108,14 +241,44 @@ export function ReportListScreen({
   return (
     <AppShell>
       <div className="home-surface px-4 pb-4 safe-top">
-        <header className="flex items-baseline justify-between gap-3 pt-5">
-          <h1 className="text-[22px] font-extrabold tracking-[-0.01em]">{title}</h1>
-          {!loading && (
-            <span className="text-[13px] tabular-nums text-[var(--home-muted)]">
-              {narrowed && visible.length !== scoped.length
-                ? `${visible.length} מתוך ${scoped.length}`
-                : `${visible.length}`}
-            </span>
+        <header className="flex items-center justify-between gap-3 pt-5">
+          <span className="flex min-w-0 items-baseline gap-3">
+            <h1 className="truncate text-[22px] font-extrabold tracking-[-0.01em]">{title}</h1>
+            {!loading && (
+              <span className="shrink-0 text-[13px] tabular-nums text-[var(--home-muted)]">
+                {selecting
+                  ? `${picked.length} נבחרו`
+                  : narrowed && visible.length !== scoped.length
+                  ? `${visible.length} מתוך ${scoped.length}`
+                  : `${visible.length}`}
+              </span>
+            )}
+          </span>
+          {!loading && (selecting || visible.length > 0) && (
+            selecting ? (
+              <span className="flex shrink-0 items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={toggleSelectAll}
+                  disabled={visible.length === 0}
+                  className={selectButtonClass}
+                >
+                  {allVisiblePicked ? "בטל הכל" : "בחר הכל"}
+                </button>
+                <button
+                  type="button"
+                  onClick={stopSelecting}
+                  aria-label="סיום בחירה"
+                  className="grid h-9 w-9 place-items-center rounded-full bg-[var(--home-field)] text-foreground transition-colors hover:brightness-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--home-cta-top)]"
+                >
+                  <X className="h-[18px] w-[18px]" />
+                </button>
+              </span>
+            ) : (
+              <button type="button" onClick={startSelecting} className={selectButtonClass}>
+                בחר
+              </button>
+            )
           )}
         </header>
 
@@ -151,7 +314,7 @@ export function ReportListScreen({
           isDark={isDark}
         />
 
-        <div className="mt-3">
+        <div className={cn("mt-3", selecting && "pb-24")}>
           {loading ? (
             <p className="flex items-center justify-center gap-2 py-12 text-sm text-[var(--home-muted)]">
               <Loader2 className="h-4 w-4 animate-spin" />
@@ -174,12 +337,68 @@ export function ReportListScreen({
                   onDuplicate={duplicate}
                   duplicating={duplicatingId === r.id}
                   onMark={setMark}
+                  selecting={selecting}
+                  selected={selected.has(r.id)}
+                  onToggleSelect={toggleSelect}
                 />
               ))}
             </ul>
           )}
         </div>
       </div>
+
+      {/* What can be done with the picked reports, above the bottom
+          navigation — the same 5.5rem the editor's action bar keeps. */}
+      {selecting && (
+        <div
+          className="fixed inset-x-0 z-30 mx-auto max-w-lg px-4"
+          style={{ bottom: "calc(5.5rem + env(safe-area-inset-bottom, 0px))" }}
+        >
+          <div className="grid grid-cols-2 gap-2 rounded-2xl border border-border bg-card/95 p-2 shadow-pop backdrop-blur-md">
+            <Button
+              variant="outline"
+              onClick={deletePicked}
+              disabled={picked.length === 0 || !!making}
+              className="gap-1.5 rounded-xl text-destructive hover:text-destructive"
+            >
+              <Trash2 className="h-4 w-4" />
+              מחיקה{picked.length > 0 ? ` (${picked.length})` : ""}
+            </Button>
+            <Button
+              onClick={sendPicked}
+              disabled={picked.length === 0 || !!making}
+              className="gap-1.5 rounded-xl"
+            >
+              {making ? <Loader2 className="h-4 w-4 animate-spin" /> : <Share2 className="h-4 w-4" />}
+              {making
+                ? `מפיק ${Math.min(making.done + 1, making.total)} מתוך ${making.total}…`
+                : `שליחה${picked.length > 0 ? ` (${picked.length})` : ""}`}
+            </Button>
+          </div>
+        </div>
+      )}
+
+      <Dialog open={!!readyFiles} onOpenChange={(o) => { if (!o && !sharing) setReadyFiles(null); }}>
+        <DialogContent className="w-[92vw] max-w-sm rounded-[28px] p-5 sm:rounded-[28px]" dir="rtl">
+          <DialogHeader>
+            <DialogTitle className="text-center text-[19px] font-extrabold">
+              {readyFiles?.length === 1 ? "הדוח מוכן לשליחה" : `${readyFiles?.length ?? 0} דוחות מוכנים לשליחה`}
+            </DialogTitle>
+            <DialogDescription className="text-center">
+              הקבצים יישלחו יחד, בבת אחת.
+            </DialogDescription>
+          </DialogHeader>
+          <Button onClick={shareReady} disabled={sharing} className="mt-2 h-12 gap-2 rounded-2xl text-[16px] font-bold">
+            {sharing ? <Loader2 className="h-5 w-5 animate-spin" /> : <Share2 className="h-5 w-5" />}
+            שלח
+          </Button>
+        </DialogContent>
+      </Dialog>
     </AppShell>
   );
 }
+
+/** The pill for "בחר" / "בחר הכל", in the app's blue. */
+const selectButtonClass =
+  "h-9 rounded-full bg-[var(--home-field)] px-4 text-[14px] font-bold text-[var(--home-cta-top)] transition-colors " +
+  "hover:brightness-95 disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--home-cta-top)]";
