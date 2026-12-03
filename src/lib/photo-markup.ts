@@ -195,3 +195,89 @@ export function renderMarked(img: HTMLImageElement, marks: Mark[], quality = 0.8
   for (const m of marks) drawMark(ctx, m);
   return canvas.toDataURL("image/jpeg", quality);
 }
+
+// ── Picking a mark up again ─────────────────────────────────────────────────
+//
+// Until "סיום" the marks are still a list, so any of them can be selected,
+// moved, resized, recoloured or deleted. All in the photograph's pixels.
+
+export type Box = { x: number; y: number; w: number; h: number };
+
+/** The box a mark covers, its line weight included. */
+export function markBounds(ctx: CanvasRenderingContext2D, m: Mark): Box {
+  if (m.kind === "text") return textBounds(ctx, m);
+  const xs: number[] = [];
+  const ys: number[] = [];
+  if (m.kind === "pen") {
+    for (let i = 0; i < m.points.length; i += 2) { xs.push(m.points[i]); ys.push(m.points[i + 1]); }
+  } else {
+    xs.push(m.x1, m.x2); ys.push(m.y1, m.y2);
+  }
+  const pad = m.kind === "arrow" ? Math.max(m.width * 3, 8) : m.width / 2 + 2;
+  const x0 = Math.min(...xs) - pad, y0 = Math.min(...ys) - pad;
+  return { x: x0, y: y0, w: Math.max(...xs) + pad - x0, h: Math.max(...ys) + pad - y0 };
+}
+
+function distToSegment(px: number, py: number, ax: number, ay: number, bx: number, by: number): number {
+  const dx = bx - ax, dy = by - ay;
+  const len2 = dx * dx + dy * dy;
+  const t = len2 ? Math.max(0, Math.min(1, ((px - ax) * dx + (py - ay) * dy) / len2)) : 0;
+  return Math.hypot(px - (ax + t * dx), py - (ay + t * dy));
+}
+
+/**
+ * The topmost mark under a point, within `tol` pixels of it. A line or a
+ * stroke is hit near the line itself; a ring or a frame anywhere inside it,
+ * which is where a finger lands when it means "that circle".
+ */
+export function hitMark(ctx: CanvasRenderingContext2D, marks: Mark[], x: number, y: number, tol: number): number {
+  for (let i = marks.length - 1; i >= 0; i--) {
+    const m = marks[i];
+    if (m.kind === "pen") {
+      const p = m.points;
+      if (p.length <= 2) {
+        if (Math.hypot(x - p[0], y - p[1]) <= m.width / 2 + tol) return i;
+        continue;
+      }
+      for (let j = 0; j + 3 < p.length; j += 2) {
+        if (distToSegment(x, y, p[j], p[j + 1], p[j + 2], p[j + 3]) <= m.width / 2 + tol) return i;
+      }
+      continue;
+    }
+    if (m.kind === "line" || m.kind === "arrow") {
+      if (distToSegment(x, y, m.x1, m.y1, m.x2, m.y2) <= m.width / 2 + tol) return i;
+      continue;
+    }
+    const b = markBounds(ctx, m);
+    if (x >= b.x - tol && x <= b.x + b.w + tol && y >= b.y - tol && y <= b.y + b.h + tol) return i;
+  }
+  return -1;
+}
+
+export function moveMark(m: Mark, dx: number, dy: number): Mark {
+  switch (m.kind) {
+    case "pen": return { ...m, points: m.points.map((v, i) => v + (i % 2 ? dy : dx)) };
+    case "text": return { ...m, x: m.x + dx, y: m.y + dy };
+    default: return { ...m, x1: m.x1 + dx, y1: m.y1 + dy, x2: m.x2 + dx, y2: m.y2 + dy };
+  }
+}
+
+/**
+ * Stretch a mark about a fixed point. The line keeps its weight — a circle
+ * drawn bigger is a bigger circle, not a heavier one — but text grows with
+ * its box, since for text the size is the point.
+ */
+export function scaleMark(m: Mark, sx: number, sy: number, ox: number, oy: number): Mark {
+  const X = (v: number) => ox + (v - ox) * sx;
+  const Y = (v: number) => oy + (v - oy) * sy;
+  switch (m.kind) {
+    case "pen": return { ...m, points: m.points.map((v, i) => (i % 2 ? Y(v) : X(v))) };
+    case "text": return { ...m, x: X(m.x), y: Y(m.y), size: Math.max(4, m.size * sx) };
+    default: return { ...m, x1: X(m.x1), y1: Y(m.y1), x2: X(m.x2), y2: Y(m.y2) };
+  }
+}
+
+/** Shapes that stretch freely; the rest keep their proportions. */
+export function stretchesFreely(m: Mark): boolean {
+  return m.kind === "rect" || m.kind === "ellipse";
+}

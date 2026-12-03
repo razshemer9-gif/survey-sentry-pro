@@ -1,14 +1,14 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import {
-  Check, Circle, Crop, Download, Loader2, Maximize2, Minus, MoveUpLeft, Pencil, RotateCcw, Shapes, Square, Type, Undo2, X,
+  Check, Circle, Crop, Download, Loader2, Maximize2, Minus, MoveUpLeft, Pencil, RotateCcw, Shapes, Square, Trash2, Type, Undo2, X,
 } from "lucide-react";
 import { toast } from "sonner";
 import { cropToRect, loadImage, rotateImageDataUrl } from "@/lib/image";
 import { isMobileDevice } from "@/lib/pdf";
 import {
-  drawMark, hitText, isNegligible, Mark, MARK_COLORS, MARK_FONT, MARK_WIDTHS, markUnit, renderMarked,
-  SHAPE_LABELS, ShapeKind, TEXT_SIZES,
+  Box, drawMark, hitMark, isNegligible, Mark, MARK_COLORS, MARK_FONT, MARK_WIDTHS, markBounds, markUnit, moveMark,
+  renderMarked, scaleMark, SHAPE_LABELS, ShapeKind, stretchesFreely, TEXT_SIZES,
 } from "@/lib/photo-markup";
 import { cn } from "@/lib/utils";
 
@@ -17,9 +17,19 @@ type Snapshot = { base: string; marks: Mark[] };
 /** A crop rectangle, as fractions of the photograph: 0..1 on each axis. */
 type Rect = { x: number; y: number; w: number; h: number };
 type Corner = "nw" | "ne" | "sw" | "se";
+type Pt = { x: number; y: number };
+
+type Gesture =
+  | { type: "draw" }
+  | { type: "move"; index: number; last: Pt; start: Pt; moved: boolean }
+  | { type: "corner"; index: number; start: Mark; anchor: Pt; corner: Pt; pushed: boolean }
+  | { type: "end"; index: number; start: Mark; which: 1 | 2; pushed: boolean }
+  | { type: "pinch"; index: number; start: Mark; center: Pt; dist: number; mid: Pt; pushed: boolean }
+  | { type: "crop"; mode: "move" | Corner; start: Rect; sx: number; sy: number };
 
 const FULL: Rect = { x: 0, y: 0, w: 1, h: 1 };
 const MIN_CROP = 0.08;
+const BLUE = "#1D7AE8";
 
 const SHAPE_ICONS: Record<ShapeKind, typeof Circle> = {
   arrow: MoveUpLeft,
@@ -31,12 +41,11 @@ const SHAPE_ICONS: Record<ShapeKind, typeof Circle> = {
 /**
  * A photograph, opened to be marked up before it goes into the report.
  *
- * Laid out the way the messaging apps on the same phone lay theirs out —
- * close at the corner, the tools in a row across the top, done at the
- * bottom — so there is nothing new to learn: draw, an arrow or a ring around
- * the fault, a word or two, crop away what does not matter, save a copy to
- * the phone. Plus the one thing that is this app's own: whether the photo
- * prints enlarged in the report.
+ * The layout is the phone's own photo editor: cancel and done along the top,
+ * the tools along the bottom, each with its name under it, and between them
+ * whatever the tool in hand needs — colours, sizes, which shape — or a line
+ * saying what to do next. Anything drawn stays a separate mark until "סיום":
+ * tap it to move it, resize it, recolour it or throw it away.
  */
 export function PhotoEditor({
   src, onDone, onCancel, large, allowLarge, mode = "edit",
@@ -56,6 +65,7 @@ export function PhotoEditor({
   const [marks, setMarks] = useState<Mark[]>([]);
   const [history, setHistory] = useState<Snapshot[]>([]);
   const [tool, setTool] = useState<Tool>(null);
+  const [selected, setSelected] = useState<number | null>(null);
   const [color, setColor] = useState<string>(MARK_COLORS[0]);
   const [weight, setWeight] = useState(1);
   const [shape, setShape] = useState<ShapeKind>("arrow");
@@ -69,12 +79,10 @@ export function PhotoEditor({
 
   const stageRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
+  const surfaceRef = useRef<HTMLDivElement>(null);
   const draftRef = useRef<Mark | null>(null);
-  const gesture = useRef<
-    | { type: "drag"; index: number; dx: number; dy: number; moved: boolean; sx: number; sy: number }
-    | { type: "crop"; mode: "move" | Corner; start: Rect; sx: number; sy: number }
-    | null
-  >(null);
+  const gesture = useRef<Gesture | null>(null);
+  const pointers = useRef(new Map<number, Pt>());
 
   useEffect(() => {
     let cancelled = false;
@@ -123,13 +131,14 @@ export function PhotoEditor({
   }, [img, fit?.w, fit?.h, marks, draft, textEdit?.index]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const changed = marks.length > 0 || base !== src || isLarge !== !!large;
+  const sel = selected !== null && selected < marks.length ? marks[selected] : null;
 
-  function snapshot(): Snapshot {
-    return { base, marks };
+  function measureCtx(): CanvasRenderingContext2D {
+    return canvasRef.current!.getContext("2d")!;
   }
 
   function pushHistory() {
-    setHistory((h) => [...h, snapshot()]);
+    setHistory((h) => [...h, { base, marks }]);
   }
 
   function undo() {
@@ -138,90 +147,217 @@ export function PhotoEditor({
     setHistory((h) => h.slice(0, -1));
     setBase(last.base);
     setMarks(last.marks);
+    setSelected(null);
   }
 
-  function toImage(e: React.PointerEvent) {
-    const r = canvasRef.current!.getBoundingClientRect();
-    return { x: (e.clientX - r.left) / fit!.scale, y: (e.clientY - r.top) / fit!.scale };
+  function replaceMark(index: number, m: Mark) {
+    setMarks((ms) => ms.map((x, i) => (i === index ? m : x)));
   }
 
-  function onPointerDown(e: React.PointerEvent<HTMLCanvasElement>) {
+  function deleteSelected() {
+    if (selected === null) return;
+    pushHistory();
+    setMarks((ms) => ms.filter((_, i) => i !== selected));
+    setSelected(null);
+  }
+
+  // ── Style: for the next mark, or for the one selected ────────────────────
+
+  function weightOf(m: Mark): number {
+    const target = m.kind === "text" ? m.size / unit : m.width / unit;
+    const scale: readonly number[] = m.kind === "text" ? TEXT_SIZES : MARK_WIDTHS;
+    let best = 0;
+    scale.forEach((v, i) => { if (Math.abs(v - target) < Math.abs(scale[best] - target)) best = i; });
+    return best;
+  }
+
+  function pickColor(c: string) {
+    setColor(c);
+    if (sel && selected !== null && sel.color !== c) {
+      pushHistory();
+      replaceMark(selected, { ...sel, color: c });
+    }
+  }
+
+  function pickWeight(w: number) {
+    setWeight(w);
+    if (sel && selected !== null && weightOf(sel) !== w) {
+      pushHistory();
+      replaceMark(selected, sel.kind === "text" ? { ...sel, size: TEXT_SIZES[w] * unit } : { ...sel, width: MARK_WIDTHS[w] * unit });
+    }
+  }
+
+  // ── Touch ─────────────────────────────────────────────────────────────────
+
+  function toImage(clientX: number, clientY: number): Pt {
+    const r = surfaceRef.current!.getBoundingClientRect();
+    return { x: (clientX - r.left) / fit!.scale, y: (clientY - r.top) / fit!.scale };
+  }
+
+  function select(index: number) {
+    setSelected(index);
+    const m = marks[index];
+    if (m) { setColor(m.color); setWeight(weightOf(m)); }
+  }
+
+  function onPointerDown(e: React.PointerEvent<HTMLDivElement>) {
     if (!fit || !img || tool === "crop") return;
-    const { x, y } = toImage(e);
+    e.currentTarget.setPointerCapture(e.pointerId);
+    pointers.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    const p = toImage(e.clientX, e.clientY);
+
+    // A second finger: pinch the selected mark to resize it.
+    if (pointers.current.size === 2) {
+      if (draftRef.current) { draftRef.current = null; setDraft(null); }
+      if (sel && selected !== null) {
+        const [a, b] = [...pointers.current.values()].map((q) => toImage(q.x, q.y));
+        const box = markBounds(measureCtx(), sel);
+        gesture.current = {
+          type: "pinch", index: selected, start: sel, pushed: false,
+          center: { x: box.x + box.w / 2, y: box.y + box.h / 2 },
+          dist: Math.max(1, Math.hypot(a.x - b.x, a.y - b.y)),
+          mid: { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 },
+        };
+      } else {
+        gesture.current = null;
+      }
+      return;
+    }
+    if (pointers.current.size > 2) return;
+
+    // A handle of the selected mark.
+    const handle = (e.target as HTMLElement).closest<HTMLElement>("[data-handle]")?.dataset.handle;
+    if (handle && sel && selected !== null) {
+      if (handle === "end1" || handle === "end2") {
+        gesture.current = { type: "end", index: selected, start: sel, which: handle === "end1" ? 1 : 2, pushed: false };
+      } else {
+        const box = markBounds(measureCtx(), sel);
+        const corner = cornerPoint(box, handle as Corner);
+        const anchor = cornerPoint(box, opposite(handle as Corner));
+        gesture.current = { type: "corner", index: selected, start: sel, anchor, corner, pushed: false };
+      }
+      return;
+    }
+
     const width = MARK_WIDTHS[weight] * unit;
     if (tool === "pen") {
-      e.currentTarget.setPointerCapture(e.pointerId);
-      draftRef.current = { kind: "pen", color, width, points: [x, y] };
+      setSelected(null);
+      draftRef.current = { kind: "pen", color, width, points: [p.x, p.y] };
       setDraft(draftRef.current);
+      gesture.current = { type: "draw" };
       return;
     }
-    if (tool === "shape") {
-      e.currentTarget.setPointerCapture(e.pointerId);
-      draftRef.current = { kind: shape, color, width, x1: x, y1: y, x2: x, y2: y };
-      setDraft(draftRef.current);
-      return;
+
+    // Pick up a mark — the selected one first, then whatever is on top.
+    const tol = 14 / fit.scale;
+    const ctx = measureCtx();
+    let hit = -1;
+    if (sel && selected !== null) {
+      const b = markBounds(ctx, sel);
+      if (p.x >= b.x - tol && p.x <= b.x + b.w + tol && p.y >= b.y - tol && p.y <= b.y + b.h + tol) hit = selected;
     }
-    // No drawing tool, or the text tool: text can be picked up and moved.
-    const ctx = canvasRef.current!.getContext("2d")!;
-    const hit = hitText(ctx, marks, x, y);
+    if (hit < 0) hit = hitMark(ctx, marks, p.x, p.y, tol);
     if (hit >= 0) {
-      const m = marks[hit] as Extract<Mark, { kind: "text" }>;
-      e.currentTarget.setPointerCapture(e.pointerId);
-      gesture.current = { type: "drag", index: hit, dx: m.x - x, dy: m.y - y, moved: false, sx: x, sy: y };
+      if (hit !== selected) select(hit);
+      gesture.current = { type: "move", index: hit, last: p, start: p, moved: false };
       return;
     }
-    if (tool === "text") openText(null, x, y, "");
+
+    setSelected(null);
+    if (tool === "shape") {
+      draftRef.current = { kind: shape, color, width, x1: p.x, y1: p.y, x2: p.x, y2: p.y };
+      setDraft(draftRef.current);
+      gesture.current = { type: "draw" };
+    } else if (tool === "text") {
+      setTextEdit({ index: null, x: p.x, y: p.y, text: "" });
+    }
   }
 
-  function onPointerMove(e: React.PointerEvent<HTMLCanvasElement>) {
-    if (!fit) return;
-    const { x, y } = toImage(e);
-    const d = draftRef.current;
-    if (d) {
-      if (d.kind === "pen") {
-        draftRef.current = { ...d, points: [...d.points, x, y] };
-      } else if (d.kind !== "text") {
-        draftRef.current = { ...d, x2: x, y2: y };
-      }
+  function onPointerMove(e: React.PointerEvent<HTMLDivElement>) {
+    if (!fit || !pointers.current.has(e.pointerId)) return;
+    pointers.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    const p = toImage(e.clientX, e.clientY);
+    const g = gesture.current;
+    if (!g) return;
+
+    if (g.type === "draw") {
+      const d = draftRef.current;
+      if (!d) return;
+      draftRef.current = d.kind === "pen"
+        ? { ...d, points: [...d.points, p.x, p.y] }
+        : d.kind === "text" ? d : { ...d, x2: p.x, y2: p.y };
       setDraft(draftRef.current);
       return;
     }
-    const g = gesture.current;
-    if (g?.type === "drag") {
-      if (!g.moved && Math.hypot(x - g.sx, y - g.sy) < unit * 3) return;
+    if (g.type === "move") {
+      if (!g.moved && Math.hypot(p.x - g.start.x, p.y - g.start.y) < 4 / fit.scale) return;
       if (!g.moved) { pushHistory(); g.moved = true; }
-      setMarks((ms) => ms.map((m, i) => (i === g.index && m.kind === "text" ? { ...m, x: x + g.dx, y: y + g.dy } : m)));
+      const dx = p.x - g.last.x, dy = p.y - g.last.y;
+      g.last = p;
+      setMarks((ms) => ms.map((m, i) => (i === g.index ? moveMark(m, dx, dy) : m)));
+      return;
+    }
+    if (g.type === "corner") {
+      if (!g.pushed) { pushHistory(); g.pushed = true; }
+      const cx = g.corner.x - g.anchor.x, cy = g.corner.y - g.anchor.y;
+      let sx: number, sy: number;
+      if (stretchesFreely(g.start)) {
+        sx = Math.max(0.08, cx ? (p.x - g.anchor.x) / cx : 1);
+        sy = Math.max(0.08, cy ? (p.y - g.anchor.y) / cy : 1);
+      } else {
+        const len2 = cx * cx + cy * cy || 1;
+        sx = sy = Math.max(0.1, ((p.x - g.anchor.x) * cx + (p.y - g.anchor.y) * cy) / len2);
+      }
+      replaceMark(g.index, scaleMark(g.start, sx, sy, g.anchor.x, g.anchor.y));
+      return;
+    }
+    if (g.type === "end") {
+      if (!g.pushed) { pushHistory(); g.pushed = true; }
+      const s = g.start;
+      if (s.kind === "line" || s.kind === "arrow") {
+        replaceMark(g.index, g.which === 1 ? { ...s, x1: p.x, y1: p.y } : { ...s, x2: p.x, y2: p.y });
+      }
+      return;
+    }
+    if (g.type === "pinch" && pointers.current.size === 2) {
+      if (!g.pushed) { pushHistory(); g.pushed = true; }
+      const [a, b] = [...pointers.current.values()].map((q) => toImage(q.x, q.y));
+      const s = Math.max(0.1, Math.hypot(a.x - b.x, a.y - b.y) / g.dist);
+      const mid = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
+      replaceMark(g.index, moveMark(scaleMark(g.start, s, s, g.center.x, g.center.y), mid.x - g.mid.x, mid.y - g.mid.y));
     }
   }
 
-  function onPointerUp() {
+  function onPointerUp(e: React.PointerEvent<HTMLDivElement>) {
+    pointers.current.delete(e.pointerId);
+    const g = gesture.current;
+    if (g?.type === "pinch") {
+      // Lifting one finger of two ends the pinch; nothing else starts.
+      if (pointers.current.size === 0) gesture.current = null;
+      return;
+    }
+    gesture.current = null;
+
     const d = draftRef.current;
-    if (d) {
+    if (g?.type === "draw" && d) {
       draftRef.current = null;
       setDraft(null);
       if (!isNegligible(d, unit)) {
         pushHistory();
         setMarks((ms) => [...ms, d]);
+        // A shape is usually placed roughly, then put right: leave it
+        // picked up, with its handles showing.
+        if (d.kind !== "pen") setSelected(marks.length);
       }
       return;
     }
-    const g = gesture.current;
-    gesture.current = null;
-    if (g?.type === "drag" && !g.moved) {
-      // A tap on a text, rather than a drag: open it to be changed.
+    if (g?.type === "move" && !g.moved) {
       const m = marks[g.index];
       if (m?.kind === "text") {
-        setColor(m.color);
-        const sizeIdx = TEXT_SIZES.findIndex((s) => Math.abs(s * unit - m.size) < 0.5);
-        if (sizeIdx >= 0) setWeight(sizeIdx);
         setTool("text");
-        openText(g.index, m.x, m.y, m.text);
+        setTextEdit({ index: g.index, x: m.x, y: m.y, text: m.text });
       }
     }
-  }
-
-  function openText(index: number | null, x: number, y: number, text: string) {
-    setTextEdit({ index, x, y, text });
   }
 
   function commitText() {
@@ -234,6 +370,7 @@ export function PhotoEditor({
       if (!text.trim()) return;
       pushHistory();
       setMarks((ms) => [...ms, { kind: "text", color, size, x: t.x, y: t.y, text }]);
+      setSelected(marks.length);
       return;
     }
     const before = marks[t.index];
@@ -242,20 +379,22 @@ export function PhotoEditor({
       // Emptying a text takes it off the photo.
       pushHistory();
       setMarks((ms) => ms.filter((_, i) => i !== t.index));
+      setSelected(null);
       return;
     }
     if (before.text === text && before.color === color && before.size === size) return;
     pushHistory();
-    setMarks((ms) => ms.map((m, i) => (i === t.index ? { ...before, text, color, size } : m)));
+    replaceMark(t.index, { ...before, text, color, size });
   }
 
-  function chooseTool(next: Tool) {
+  function chooseTool(next: Exclude<Tool, null>) {
     if (next === "crop") { startCrop(); return; }
+    setSelected(null);
     if (next === "text") {
       // Straight to typing, in the middle of the photo; it can be dragged
       // to its place afterwards.
       setTool("text");
-      if (img) openText(null, img.naturalWidth / 2, img.naturalHeight / 2, "");
+      if (img) setTextEdit({ index: null, x: img.naturalWidth / 2, y: img.naturalHeight / 2, text: "" });
       return;
     }
     setTool((t) => (t === next ? null : next));
@@ -268,11 +407,12 @@ export function PhotoEditor({
 
   function startCrop() {
     if (!img) return;
-    const start = snapshot();
+    const start = { base, marks };
     if (marks.length) {
       setBase(renderMarked(img, marks));
       setMarks([]);
     }
+    setSelected(null);
     setTool("crop");
     setCrop({ start, rect: FULL, changed: false });
   }
@@ -315,12 +455,12 @@ export function PhotoEditor({
     }
   }
 
-  function onCropDown(mode: "move" | Corner) {
+  function onCropDown(m: "move" | Corner) {
     return (e: React.PointerEvent) => {
       if (!crop) return;
       e.stopPropagation();
       (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
-      gesture.current = { type: "crop", mode, start: crop.rect, sx: e.clientX, sy: e.clientY };
+      gesture.current = { type: "crop", mode: m, start: crop.rect, sx: e.clientX, sy: e.clientY };
     };
   }
 
@@ -373,6 +513,7 @@ export function PhotoEditor({
    */
   async function saveToGallery() {
     if (!img) return;
+    setSelected(null);
     const url = current();
     const file = dataUrlToFile(url, `photo-${stamp()}.jpg`);
     try {
@@ -392,7 +533,15 @@ export function PhotoEditor({
     }
   }
 
-  const drawing = tool === "pen" || tool === "shape" || tool === "text";
+  // ── What the strip above the tools says or offers ─────────────────────────
+
+  const hint = sel
+    ? null
+    : tool === "pen" ? null
+    : tool === "shape" ? null
+    : tool === "text" ? "לחץ על התמונה כדי להוסיף טקסט"
+    : marks.length ? "לחץ על סימון כדי להזיז, לשנות גודל או למחוק"
+    : "בחר כלי למטה כדי לסמן על התמונה";
 
   return createPortal(
     <div
@@ -403,54 +552,58 @@ export function PhotoEditor({
       className="fixed inset-0 z-[100] flex select-none flex-col bg-black text-white"
       style={{ paddingTop: "env(safe-area-inset-top, 0px)", paddingBottom: "env(safe-area-inset-bottom, 0px)" }}
     >
-      {/* ── Top: close at the corner, the tools in one row ── */}
-      <div className="flex items-center gap-2 px-3 pt-3">
-        <ToolButton label={mode === "capture" ? "ביטול" : "סגור"} onClick={close}>
-          <X className="h-5 w-5" />
-        </ToolButton>
-        {history.length > 0 && !crop && (
-          <ToolButton label="בטל פעולה אחרונה" onClick={undo}>
+      {/* ── Top: leave on one side, finish on the other ── */}
+      {crop ? (
+        <div className="flex h-16 items-center gap-2 px-3">
+          <PillButton onClick={cancelCrop}>ביטול</PillButton>
+          <span className="flex-1 text-center text-[15px] font-bold">חיתוך וסיבוב</span>
+          <DoneButton onClick={applyCrop} busy={busy} label="אישור" />
+        </div>
+      ) : (
+        <div className="flex h-16 items-center gap-2 px-3">
+          <RoundButton label={mode === "capture" ? "ביטול" : "סגור"} onClick={close}>
+            <X className="h-5 w-5" />
+          </RoundButton>
+          <RoundButton label="בטל פעולה אחרונה" onClick={undo} disabled={history.length === 0}>
             <Undo2 className="h-5 w-5" />
-          </ToolButton>
-        )}
-        <span className="flex-1" />
-        {!crop && (
-          <div className="flex items-center gap-1.5">
-            <ToolButton label="שמירה לגלריה" onClick={saveToGallery}>
-              <Download className="h-5 w-5" />
-            </ToolButton>
-            <ToolButton label="חיתוך וסיבוב" onClick={() => chooseTool("crop")}>
-              <Crop className="h-5 w-5" />
-            </ToolButton>
-            <ToolButton label="צורות" active={tool === "shape"} onClick={() => chooseTool("shape")}>
-              <Shapes className="h-5 w-5" />
-            </ToolButton>
-            <ToolButton label="טקסט" active={tool === "text"} onClick={() => chooseTool("text")}>
-              <Type className="h-5 w-5" />
-            </ToolButton>
-            <ToolButton label="ציור" active={tool === "pen"} onClick={() => chooseTool("pen")}>
-              <Pencil className="h-5 w-5" />
-            </ToolButton>
-          </div>
-        )}
-      </div>
+          </RoundButton>
+          <span className="flex-1" />
+          {allowLarge && (
+            <button
+              type="button"
+              onClick={() => setIsLarge((v) => !v)}
+              aria-pressed={isLarge}
+              className={cn(
+                "flex h-10 items-center gap-1.5 rounded-full px-3.5 text-[13px] font-semibold transition-colors",
+                isLarge ? "bg-white text-black" : "bg-white/10 text-white hover:bg-white/20",
+              )}
+            >
+              {isLarge ? <Check className="h-4 w-4" strokeWidth={3} /> : <Maximize2 className="h-4 w-4" />}
+              {isLarge ? "מוגדלת בדוח" : "הגדלה בדוח"}
+            </button>
+          )}
+          <DoneButton onClick={finish} disabled={!img} label="סיום" />
+        </div>
+      )}
 
       {/* ── The photo ── */}
       <div ref={stageRef} className="relative min-h-0 flex-1 overflow-hidden">
         {fit ? (
           <div
+            ref={surfaceRef}
             className="absolute left-1/2 top-1/2"
-            style={{ width: fit.w, height: fit.h, transform: "translate(-50%, -50%)" }}
+            style={{ width: fit.w, height: fit.h, transform: "translate(-50%, -50%)", touchAction: "none" }}
+            onPointerDown={onPointerDown}
+            onPointerMove={onPointerMove}
+            onPointerUp={onPointerUp}
+            onPointerCancel={onPointerUp}
           >
-            <canvas
-              ref={canvasRef}
-              className="block h-full w-full"
-              style={{ touchAction: "none", cursor: drawing ? "crosshair" : "default" }}
-              onPointerDown={onPointerDown}
-              onPointerMove={onPointerMove}
-              onPointerUp={onPointerUp}
-              onPointerCancel={onPointerUp}
-            />
+            <canvas ref={canvasRef} className="block h-full w-full" />
+
+            {sel && selected !== null && !textEdit && (
+              <Selection mark={sel} box={markBounds(measureCtx(), sel)} scale={fit.scale} onDelete={deleteSelected} />
+            )}
+
             {crop && (
               <div
                 className="absolute"
@@ -507,111 +660,83 @@ export function PhotoEditor({
         )}
       </div>
 
-      {/* ── Bottom: the choices for the tool in hand, then done ── */}
-      <div className="space-y-3 px-3 pb-3 pt-2">
-        {/* Room for the tool's choices is kept whether or not a tool is in
-            hand, so picking one up does not shift the photo under the
-            finger that is about to draw on it. */}
-        {!crop && (
-        <div className="flex h-[84px] flex-col justify-end gap-3">
-        {tool === "shape" && (
-          <div className="flex justify-center gap-1.5">
-            {(Object.keys(SHAPE_LABELS) as ShapeKind[]).map((k) => {
-              const Icon = SHAPE_ICONS[k];
-              return (
-                <button
-                  key={k}
-                  type="button"
-                  onClick={() => setShape(k)}
-                  aria-pressed={shape === k}
-                  className={cn(
-                    "flex h-9 items-center gap-1.5 rounded-full px-3.5 text-[13px] font-semibold transition-colors",
-                    shape === k ? "bg-white text-black" : "bg-white/10 text-white hover:bg-white/20",
-                  )}
-                >
-                  <Icon className="h-4 w-4" strokeWidth={2.5} />
-                  {SHAPE_LABELS[k]}
-                </button>
-              );
-            })}
-          </div>
-        )}
-
-        {(tool === "pen" || tool === "shape") && (
-          <StyleRow color={color} onColor={setColor} weight={weight} onWeight={setWeight} />
-        )}
+      {crop ? (
+        <div className="flex h-[148px] items-center justify-center gap-3 px-3">
+          <PillButton onClick={rotate} disabled={busy}>
+            <RotateCcw className="h-4 w-4" />
+            סיבוב
+          </PillButton>
+          {crop.rect !== FULL && (
+            <PillButton onClick={() => setCrop({ ...crop, rect: FULL })}>איפוס</PillButton>
+          )}
         </div>
-        )}
+      ) : (
+        <>
+          {/* ── Between the photo and the tools: what the tool in hand needs.
+              The same height always, so the photo never shifts under a
+              finger about to draw. ── */}
+          <div className="flex h-[92px] flex-col justify-center gap-2.5 px-3">
+            {tool === "shape" && !sel && (
+              <div className="flex justify-center gap-1.5">
+                {(Object.keys(SHAPE_LABELS) as ShapeKind[]).map((k) => {
+                  const Icon = SHAPE_ICONS[k];
+                  return (
+                    <button
+                      key={k}
+                      type="button"
+                      onClick={() => setShape(k)}
+                      aria-pressed={shape === k}
+                      className={cn(
+                        "flex h-9 items-center gap-1.5 rounded-full px-3.5 text-[13px] font-semibold transition-colors",
+                        shape === k ? "bg-white text-black" : "bg-white/10 text-white hover:bg-white/20",
+                      )}
+                    >
+                      <Icon className="h-4 w-4" strokeWidth={2.5} />
+                      {SHAPE_LABELS[k]}
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+            {(sel || tool === "pen" || tool === "shape") && (
+              <StyleRow color={color} onColor={pickColor} weight={weight} onWeight={pickWeight} text={sel?.kind === "text"} />
+            )}
+            {sel && (
+              <p className="text-center text-[12px] text-white/55">גרור להזזה · משוך בפינה או בשתי אצבעות לשינוי גודל</p>
+            )}
+            {hint && <p className="text-center text-[13px] text-white/60">{hint}</p>}
+          </div>
 
-        {crop ? (
-          <div className="flex items-center gap-2">
-            <PillButton onClick={rotate} disabled={busy}>
-              <RotateCcw className="h-4 w-4" />
-              סיבוב
-            </PillButton>
-            {(crop.rect !== FULL) && (
-              <PillButton onClick={() => setCrop({ ...crop, rect: FULL })}>איפוס</PillButton>
-            )}
-            <span className="flex-1" />
-            <PillButton onClick={cancelCrop}>ביטול</PillButton>
-            <button
-              type="button"
-              onClick={applyCrop}
-              disabled={busy}
-              className="flex h-11 items-center gap-1.5 rounded-full bg-[#1D7AE8] px-5 text-[15px] font-bold text-white disabled:opacity-60"
-            >
-              {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Check className="h-4 w-4" strokeWidth={3} />}
-              אישור
-            </button>
+          {/* ── The tools, each with its name ── */}
+          <div className="grid grid-cols-5 gap-1 border-t border-white/10 px-2 pb-2 pt-2">
+            <ToolTab label="ציור" active={tool === "pen"} onClick={() => chooseTool("pen")}>
+              <Pencil className="h-5 w-5" />
+            </ToolTab>
+            <ToolTab label="צורות" active={tool === "shape"} onClick={() => chooseTool("shape")}>
+              <Shapes className="h-5 w-5" />
+            </ToolTab>
+            <ToolTab label="טקסט" active={tool === "text"} onClick={() => chooseTool("text")}>
+              <Type className="h-5 w-5" />
+            </ToolTab>
+            <ToolTab label="חיתוך" onClick={() => chooseTool("crop")}>
+              <Crop className="h-5 w-5" />
+            </ToolTab>
+            <ToolTab label="לגלריה" onClick={saveToGallery}>
+              <Download className="h-5 w-5" />
+            </ToolTab>
           </div>
-        ) : (
-          <div className="flex items-center gap-2">
-            {allowLarge && (
-              <button
-                type="button"
-                onClick={() => setIsLarge((v) => !v)}
-                aria-pressed={isLarge}
-                className={cn(
-                  "flex h-11 items-center gap-2 rounded-full px-4 text-[14px] font-semibold transition-colors",
-                  isLarge ? "bg-white text-black" : "bg-white/10 text-white hover:bg-white/20",
-                )}
-              >
-                <Maximize2 className="h-4 w-4" />
-                {isLarge ? "תמונה מוגדלת בדוח" : "הגדלה בדוח"}
-              </button>
-            )}
-            <span className="flex-1" />
-            <button
-              type="button"
-              onClick={finish}
-              disabled={!img}
-              className="flex h-12 items-center gap-2 rounded-full bg-[#1D7AE8] px-6 text-[16px] font-bold text-white shadow-lg transition-transform active:scale-95 disabled:opacity-60"
-            >
-              <Check className="h-5 w-5" strokeWidth={3} />
-              סיום
-            </button>
-          </div>
-        )}
-      </div>
+        </>
+      )}
 
       {/* ── Typing a text ── */}
       {textEdit && (
-        <div className="absolute inset-0 z-10 flex flex-col bg-black/70" style={{ paddingTop: "env(safe-area-inset-top, 0px)" }}>
-          <div className="flex items-center gap-2 px-3 pt-3">
-            <ToolButton label="ביטול" onClick={() => setTextEdit(null)}>
-              <X className="h-5 w-5" />
-            </ToolButton>
+        <div className="absolute inset-0 z-10 flex flex-col bg-black/75" style={{ paddingTop: "env(safe-area-inset-top, 0px)" }}>
+          <div className="flex h-16 items-center gap-2 px-3">
+            <PillButton onClick={() => setTextEdit(null)}>ביטול</PillButton>
             <span className="flex-1" />
-            <button
-              type="button"
-              onClick={commitText}
-              className="flex h-10 items-center gap-1.5 rounded-full bg-[#1D7AE8] px-5 text-[15px] font-bold text-white"
-            >
-              <Check className="h-4 w-4" strokeWidth={3} />
-              אישור
-            </button>
+            <DoneButton onClick={commitText} label="אישור" />
           </div>
-          <div className="px-3 pt-3">
+          <div className="px-3">
             <StyleRow color={color} onColor={setColor} weight={weight} onWeight={setWeight} text />
           </div>
           <div className="grid flex-1 place-items-center px-6">
@@ -665,23 +790,115 @@ export function PhotoEditor({
   );
 }
 
-function ToolButton({
+/**
+ * The selected mark: a dashed frame, handles to resize it — the two ends of
+ * a line or an arrow, the corners of anything else — and a bin above it.
+ * Touches on the handles are read by the surface underneath, which knows
+ * them by data-handle.
+ */
+function Selection({ mark, box, scale, onDelete }: { mark: Mark; box: Box; scale: number; onDelete: () => void }) {
+  const pad = 6;
+  const left = box.x * scale - pad, top = box.y * scale - pad;
+  const w = box.w * scale + pad * 2, h = box.h * scale + pad * 2;
+  const ends = mark.kind === "line" || mark.kind === "arrow";
+  const handles: { id: string; x: number; y: number }[] = ends
+    ? [{ id: "end1", x: mark.x1 * scale, y: mark.y1 * scale }, { id: "end2", x: mark.x2 * scale, y: mark.y2 * scale }]
+    : [
+        { id: "nw", x: left, y: top }, { id: "ne", x: left + w, y: top },
+        { id: "sw", x: left, y: top + h }, { id: "se", x: left + w, y: top + h },
+      ];
+  // The bin sits above the frame, or below it when the frame is at the top.
+  const binTop = top > 52 ? top - 46 : top + h + 8;
+  return (
+    <>
+      <div
+        aria-hidden
+        className="pointer-events-none absolute rounded-md"
+        style={{ left, top, width: w, height: h, border: "1.5px dashed rgba(255,255,255,0.95)", boxShadow: "0 0 0 1px rgba(0,0,0,0.35)" }}
+      />
+      {handles.map((hd) => (
+        <span
+          key={hd.id}
+          data-handle={hd.id}
+          className="absolute grid h-10 w-10 -translate-x-1/2 -translate-y-1/2 place-items-center"
+          style={{ left: hd.x, top: hd.y, touchAction: "none" }}
+        >
+          <span className="h-4 w-4 rounded-full border-2 border-white shadow" style={{ background: BLUE }} />
+        </span>
+      ))}
+      <button
+        type="button"
+        onPointerDown={(e) => e.stopPropagation()}
+        onClick={onDelete}
+        aria-label="מחיקת הסימון"
+        className="absolute grid h-9 w-9 -translate-x-1/2 place-items-center rounded-full bg-white text-red-600 shadow-lg"
+        style={{ left: left + w / 2, top: binTop }}
+      >
+        <Trash2 className="h-4 w-4" />
+      </button>
+    </>
+  );
+}
+
+function cornerPoint(b: Box, c: Corner): Pt {
+  return { x: c.includes("w") ? b.x : b.x + b.w, y: c.includes("n") ? b.y : b.y + b.h };
+}
+
+function opposite(c: Corner): Corner {
+  return ({ nw: "se", ne: "sw", sw: "ne", se: "nw" } as const)[c];
+}
+
+function RoundButton({
+  label, onClick, disabled, children,
+}: { label: string; onClick: () => void; disabled?: boolean; children: React.ReactNode }) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      disabled={disabled}
+      aria-label={label}
+      title={label}
+      className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-white/10 text-white transition-colors hover:bg-white/20 disabled:opacity-30 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/70"
+    >
+      {children}
+    </button>
+  );
+}
+
+function DoneButton({ onClick, disabled, busy, label }: { onClick: () => void; disabled?: boolean; busy?: boolean; label: string }) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      disabled={disabled || busy}
+      className="flex h-10 shrink-0 items-center gap-1.5 rounded-full px-5 text-[15px] font-bold text-white shadow-lg transition-transform active:scale-95 disabled:opacity-60"
+      style={{ background: BLUE }}
+    >
+      {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Check className="h-4 w-4" strokeWidth={3} />}
+      {label}
+    </button>
+  );
+}
+
+function ToolTab({
   label, active, onClick, children,
 }: { label: string; active?: boolean; onClick: () => void; children: React.ReactNode }) {
   return (
     <button
       type="button"
       onClick={onClick}
-      aria-label={label}
-      title={label}
       aria-pressed={active}
-      className={cn(
-        "grid h-10 w-10 shrink-0 place-items-center rounded-full transition-colors",
-        "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/70",
-        active ? "bg-white text-black" : "bg-white/10 text-white hover:bg-white/20",
-      )}
+      className="flex flex-col items-center gap-1 rounded-2xl py-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/70"
     >
-      {children}
+      <span
+        className={cn(
+          "grid h-11 w-11 place-items-center rounded-full transition-colors",
+          active ? "bg-white text-black" : "bg-white/10 text-white",
+        )}
+      >
+        {children}
+      </span>
+      <span className={cn("text-[12px] leading-none", active ? "font-bold text-white" : "text-white/70")}>{label}</span>
     </button>
   );
 }
@@ -694,7 +911,7 @@ function PillButton({
       type="button"
       onClick={onClick}
       disabled={disabled}
-      className="flex h-11 items-center gap-1.5 rounded-full bg-white/10 px-4 text-[14px] font-semibold text-white hover:bg-white/20 disabled:opacity-60"
+      className="flex h-10 items-center gap-1.5 rounded-full bg-white/10 px-4 text-[14px] font-semibold text-white hover:bg-white/20 disabled:opacity-60"
     >
       {children}
     </button>
