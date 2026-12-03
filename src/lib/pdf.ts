@@ -18,6 +18,20 @@ export function isMobileDevice(): boolean {
 }
 
 /**
+ * Whether this phone can hand PDF files to the OS share sheet — the send
+ * step. Asked once, since the answer cannot change mid-session.
+ */
+let shareFilesProbe: boolean | undefined;
+export function canShareFiles(): boolean {
+  if (shareFilesProbe === undefined) {
+    shareFilesProbe = isMobileDevice()
+      && typeof File !== "undefined"
+      && !!navigator.canShare?.({ files: [new File([new Blob([])], "x.pdf", { type: "application/pdf" })] });
+  }
+  return shareFilesProbe;
+}
+
+/**
  * Reduce arbitrary user text to characters that survive a file name intact.
  *
  * The previous filter kept the whole Hebrew Unicode block (U+0590–U+05FF),

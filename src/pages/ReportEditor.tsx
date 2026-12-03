@@ -46,7 +46,7 @@ import { isDirty } from "@/lib/offline-db";
 import { subscribeSyncStatus } from "@/lib/sync-engine";
 import { importWithReload } from "@/lib/dynamic-import";
 import { useAuth } from "@/contexts/AuthContext";
-import { buildPdfFileName, isMobileDevice, sanitizeFileNamePart } from "@/lib/pdf";
+import { buildPdfFileName, canShareFiles, isMobileDevice, sanitizeFileNamePart } from "@/lib/pdf";
 import { cropImageDataUrl, fileToCompressedDataUrl, formatCurrency, rotateImageDataUrl } from "@/lib/image";
 import { itemPhotoNotePatch, itemPhotoNotes, itemPhotos, itemPhotosPatch, removeItemPhotoPatch } from "@/lib/item-photos";
 import { allowPinchZoom } from "@/lib/pinch-zoom";
@@ -59,8 +59,7 @@ import { SignaturePad } from "@/components/SignaturePad";
 
 // A phone that can hand a file to the OS share sheet gets the send step;
 // probed once, since the answer cannot change mid-session.
-const CAN_SHARE_FILES = isMobileDevice()
-  && !!navigator.canShare?.({ files: [new File([new Blob([])], "x.pdf", { type: "application/pdf" })] });
+const CAN_SHARE_FILES = canShareFiles();
 
 /** Lower-cased, with Hebrew quote marks and hyphens folded, so "מתו״ס",
  *  "מתו"ס" and "מתוס" — or "ת״י 1918" and "תי 1918" — all find each other. */
