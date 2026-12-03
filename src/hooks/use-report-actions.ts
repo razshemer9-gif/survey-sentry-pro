@@ -141,25 +141,5 @@ export function useReportActions(
     });
   }, [remove, setReports]);
 
-  /**
-   * The coloured mark on a report. Written straight through to the report,
-   * and shown at once — a mark that waits for the network is a mark pressed
-   * twice.
-   */
-  const setMark = useCallback(async (id: string, mark: SurveyReport["mark"]) => {
-    setReports((prev) => prev.map((r) => (r.id === id ? { ...r, mark } : r)));
-    let previous: SurveyReport["mark"];
-    try {
-      const full = await getReport(id);
-      if (!full) throw new Error("הדוח לא נמצא");
-      previous = full.mark;   // what to put back, from the report itself
-      await saveReport({ ...full, mark });
-    } catch (err) {
-      console.error("[mark] failed", err);
-      setReports((prev) => prev.map((r) => (r.id === id ? { ...r, mark: previous } : r)));
-      toast.error("לא הצלחתי לשמור את הסימון");
-    }
-  }, [setReports]);
-
-  return { duplicate, remove, removeMany, setMark, duplicatingId, hiddenIds };
+  return { duplicate, remove, removeMany, duplicatingId, hiddenIds };
 }

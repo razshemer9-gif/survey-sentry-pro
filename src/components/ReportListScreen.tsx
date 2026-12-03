@@ -19,7 +19,6 @@ import {
 import { useReportActions } from "@/hooks/use-report-actions";
 import { ReportListControls } from "@/components/ReportListControls";
 import { arrangeReports, SortKey } from "@/lib/report-sort";
-import { MarkFilter } from "@/lib/report-mark";
 import { subscribeSyncStatus } from "@/lib/sync-engine";
 import { cn } from "@/lib/utils";
 import { DEFAULT_SETTINGS, getSurveyType, SurveyReport, SurveyType } from "@/lib/types";
@@ -53,8 +52,7 @@ export function ReportListScreen({
   const [query, setQuery] = useState(params.get("q") ?? "");
   const [sort, setSort] = useState<SortKey>("updated");
   const [typeFilter, setTypeFilter] = useState<SurveyType | undefined>(undefined);
-  const [markFilter, setMarkFilter] = useState<MarkFilter>("all");
-  const { duplicate, remove, removeMany, setMark, duplicatingId, hiddenIds } = useReportActions(setReports);
+  const { duplicate, remove, removeMany, duplicatingId, hiddenIds } = useReportActions(setReports);
   // Select mode: "בחר" puts a circle beside every row, and what is picked can
   // be deleted or sent together rather than one at a time.
   const [selecting, setSelecting] = useState(false);
@@ -103,7 +101,7 @@ export function ReportListScreen({
   }, [reports, hiddenIds, scope, user?.id]);
 
   const visible = useMemo(() => {
-    return arrangeReports(scoped, { query, sort, type: typeFilter, mark: markFilter }, (r) => {
+    return arrangeReports(scoped, { query, sort, type: typeFilter }, (r) => {
       const config = getSurveyType(r.surveyType);
       // The same name the row shows, so searching for what is on screen
       // finds it — a טופס 8 is named for its business, not its placeName.
@@ -111,7 +109,7 @@ export function ReportListScreen({
       if (showAuthor) fields.push(authorName(r));
       return fields;
     });
-  }, [scoped, query, sort, typeFilter, markFilter, showAuthor, authorName]);
+  }, [scoped, query, sort, typeFilter, showAuthor, authorName]);
 
   /** What is picked and still on this screen — a row deleted meanwhile drops out. */
   const picked = useMemo(() => scoped.filter((r) => selected.has(r.id)), [scoped, selected]);
@@ -228,7 +226,7 @@ export function ReportListScreen({
     }
   }
 
-  const narrowed = !!typeFilter || markFilter !== "all" || query.trim() !== "";
+  const narrowed = !!typeFilter || query.trim() !== "";
 
   function onQuery(next: string) {
     setQuery(next);
@@ -309,9 +307,6 @@ export function ReportListScreen({
           onSort={setSort}
           type={typeFilter}
           onType={setTypeFilter}
-          mark={markFilter}
-          onMark={setMarkFilter}
-          isDark={isDark}
         />
 
         <div className={cn("mt-3", selecting && "pb-24")}>
@@ -336,7 +331,6 @@ export function ReportListScreen({
                   onDelete={remove}
                   onDuplicate={duplicate}
                   duplicating={duplicatingId === r.id}
-                  onMark={setMark}
                   selecting={selecting}
                   selected={selected.has(r.id)}
                   onToggleSelect={toggleSelect}
