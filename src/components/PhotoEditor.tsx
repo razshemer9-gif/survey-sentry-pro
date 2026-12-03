@@ -703,9 +703,9 @@ export function PhotoEditor({
           {/* ── Between the photo and the tools: what the tool in hand needs.
               The same height always, so the photo never shifts under a
               finger about to draw. ── */}
-          <div className="flex h-[92px] flex-col justify-center gap-2.5 px-3">
+          <div className="flex h-[100px] flex-col justify-center gap-2.5 px-3">
             {tool === "shape" && !sel && (
-              <div className="flex justify-center gap-1.5">
+              <div className="flex justify-center gap-4">
                 {(Object.keys(SHAPE_LABELS) as ShapeKind[]).map((k) => {
                   const Icon = SHAPE_ICONS[k];
                   return (
@@ -714,13 +714,14 @@ export function PhotoEditor({
                       type="button"
                       onClick={() => setShape(k)}
                       aria-pressed={shape === k}
+                      aria-label={SHAPE_LABELS[k]}
+                      title={SHAPE_LABELS[k]}
                       className={cn(
-                        "flex h-9 items-center gap-1.5 rounded-full px-3.5 text-[13px] font-semibold transition-colors",
+                        "grid h-12 w-12 place-items-center rounded-full transition-colors",
                         shape === k ? "bg-white text-black" : "bg-white/10 text-white hover:bg-white/20",
                       )}
                     >
-                      <Icon className="h-4 w-4" strokeWidth={2.5} />
-                      {SHAPE_LABELS[k]}
+                      <Icon className="h-6 w-6" strokeWidth={2.25} />
                     </button>
                   );
                 })}
@@ -994,7 +995,7 @@ function StyleRow({
             aria-label={`צבע ${c}`}
             aria-pressed={color === c}
             className={cn(
-              "h-7 w-7 rounded-full border-2 transition-transform",
+              "h-8 w-8 rounded-full border-2 transition-transform",
               color === c ? "scale-110 border-white" : "border-white/30",
             )}
             style={{ background: c }}
