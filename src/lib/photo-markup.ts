@@ -11,7 +11,8 @@ export type ShapeKind = "arrow" | "ellipse" | "rect" | "line";
 export type Mark =
   | { kind: "pen"; color: string; width: number; points: number[] }
   | { kind: ShapeKind; color: string; width: number; x1: number; y1: number; x2: number; y2: number }
-  | { kind: "text"; color: string; size: number; x: number; y: number; text: string };
+  /** `x`, `y` is the text's centre; `angle` turns it about it, in radians. */
+  | { kind: "text"; color: string; size: number; x: number; y: number; text: string; angle?: number };
 
 /**
  * Colours that read on a photograph, red first: the one a fault is marked
@@ -146,17 +147,23 @@ function drawText(ctx: CanvasRenderingContext2D, m: Extract<Mark, { kind: "text"
   ctx.direction = "rtl";
   const lines = textLines(m);
   const lh = m.size * 1.25;
-  const top = m.y - ((lines.length - 1) * lh) / 2;
+  const top = -((lines.length - 1) * lh) / 2;
   ctx.lineWidth = m.size * 0.2;
   ctx.strokeStyle = isLight(m.color) ? "rgba(0,0,0,0.75)" : "rgba(255,255,255,0.9)";
+  ctx.translate(m.x, m.y);
+  if (m.angle) ctx.rotate(m.angle);
   lines.forEach((line, i) => {
-    ctx.strokeText(line, m.x, top + i * lh);
-    ctx.fillText(line, m.x, top + i * lh);
+    ctx.strokeText(line, 0, top + i * lh);
+    ctx.fillText(line, 0, top + i * lh);
   });
 }
 
-/** The box a text mark covers, in the photograph's pixels — for picking it up. */
-export function textBounds(ctx: CanvasRenderingContext2D, m: Extract<Mark, { kind: "text" }>) {
+/**
+ * The box a text mark covers before it is turned, centred on the text, in
+ * the photograph's pixels. Turned by `angle` about its centre, it is the
+ * frame the text is picked up by.
+ */
+export function textBox(ctx: CanvasRenderingContext2D, m: Extract<Mark, { kind: "text" }>): Box {
   ctx.save();
   ctx.font = `700 ${m.size}px ${MARK_FONT}`;
   const lines = textLines(m);
@@ -167,15 +174,28 @@ export function textBounds(ctx: CanvasRenderingContext2D, m: Extract<Mark, { kin
   return { x: m.x - w / 2 - pad, y: m.y - h / 2 - pad, w: w + pad * 2, h: h + pad * 2 };
 }
 
-/** The topmost text mark under a point, if any. */
-export function hitText(ctx: CanvasRenderingContext2D, marks: Mark[], x: number, y: number): number {
-  for (let i = marks.length - 1; i >= 0; i--) {
-    const m = marks[i];
-    if (m.kind !== "text") continue;
-    const b = textBounds(ctx, m);
-    if (x >= b.x && x <= b.x + b.w && y >= b.y && y <= b.y + b.h) return i;
-  }
-  return -1;
+/** The square box a turned text reaches into. */
+function textBounds(ctx: CanvasRenderingContext2D, m: Extract<Mark, { kind: "text" }>): Box {
+  const b = textBox(ctx, m);
+  if (!m.angle) return b;
+  const c = Math.abs(Math.cos(m.angle)), s = Math.abs(Math.sin(m.angle));
+  const w = b.w * c + b.h * s, h = b.w * s + b.h * c;
+  return { x: m.x - w / 2, y: m.y - h / 2, w, h };
+}
+
+/** A point in a text's own, unturned frame. */
+export function toTextFrame(m: Extract<Mark, { kind: "text" }>, x: number, y: number): { x: number; y: number } {
+  if (!m.angle) return { x, y };
+  const c = Math.cos(-m.angle), s = Math.sin(-m.angle);
+  const dx = x - m.x, dy = y - m.y;
+  return { x: m.x + dx * c - dy * s, y: m.y + dx * s + dy * c };
+}
+
+/** Whether a point is on a text, turned or not, within `tol`. */
+export function onText(ctx: CanvasRenderingContext2D, m: Extract<Mark, { kind: "text" }>, x: number, y: number, tol = 0): boolean {
+  const b = textBox(ctx, m);
+  const p = toTextFrame(m, x, y);
+  return p.x >= b.x - tol && p.x <= b.x + b.w + tol && p.y >= b.y - tol && p.y <= b.y + b.h + tol;
 }
 
 /** Too small to have been meant: a shape from a tap rather than a drag. */
@@ -250,6 +270,10 @@ export function hitMark(ctx: CanvasRenderingContext2D, marks: Mark[], x: number,
     }
     if (m.kind === "line" || m.kind === "arrow") {
       if (distToSegment(x, y, m.x1, m.y1, m.x2, m.y2) <= m.width / 2 + tol) return i;
+      continue;
+    }
+    if (m.kind === "text") {
+      if (onText(ctx, m, x, y, tol)) return i;
       continue;
     }
     const b = markBounds(ctx, m);
