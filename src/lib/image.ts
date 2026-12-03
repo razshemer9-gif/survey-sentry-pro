@@ -43,7 +43,7 @@ function readAsDataURL(file: File): Promise<string> {
   });
 }
 
-function loadImage(src: string): Promise<HTMLImageElement> {
+export function loadImage(src: string): Promise<HTMLImageElement> {
   return new Promise((resolve, reject) => {
     const img = new Image();
     img.onload = () => resolve(img);
@@ -79,6 +79,35 @@ export function rotateImageDataUrl(src: string, degrees: 90 | -90 | 180): Promis
     ctx.rotate((degrees * Math.PI) / 180);
     ctx.drawImage(img, -img.naturalWidth / 2, -img.naturalHeight / 2);
     return canvas.toDataURL("image/jpeg", 0.88);
+  });
+}
+
+/**
+ * Cut a rectangle out of an image, given in the image's own pixels.
+ *
+ * A close crop comes out small, and a report lays a photo out at its own
+ * size when it is enlarged — so the result is brought back up towards
+ * `minLong` on its long edge (at most threefold), or the crop that was
+ * meant to make a detail bigger would print it smaller.
+ */
+export function cropToRect(
+  src: string,
+  rect: { x: number; y: number; w: number; h: number },
+  quality = 0.88,
+  minLong = 1000,
+): Promise<string> {
+  return loadImage(src).then((img) => {
+    const x = Math.max(0, Math.round(rect.x));
+    const y = Math.max(0, Math.round(rect.y));
+    const w = Math.max(1, Math.min(img.naturalWidth - x, Math.round(rect.w)));
+    const h = Math.max(1, Math.min(img.naturalHeight - y, Math.round(rect.h)));
+    const up = Math.min(3, Math.max(1, minLong / Math.max(w, h)));
+    const canvas = document.createElement("canvas");
+    canvas.width = Math.round(w * up); canvas.height = Math.round(h * up);
+    const ctx = canvas.getContext("2d")!;
+    ctx.imageSmoothingQuality = "high";
+    ctx.drawImage(img, x, y, w, h, 0, 0, canvas.width, canvas.height);
+    return canvas.toDataURL("image/jpeg", quality);
   });
 }
 

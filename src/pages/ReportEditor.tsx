@@ -9,7 +9,8 @@ import { toast } from "sonner";
 import { AppShell } from "@/components/AppShell";
 import { Check as CheckOption, ChoiceGroup, DateInput, Field, FieldLabel, FieldPair, Hint, Section, SectionAction, SectionHeading } from "@/components/ds";
 import { GrowingTextarea } from "@/components/GrowingTextarea";
-import { PhotoPicker } from "@/components/PhotoPicker";
+import { LargePhotoBadge, PhotoPicker } from "@/components/PhotoPicker";
+import { PhotoEditor } from "@/components/PhotoEditor";
 import { GoAssistant } from "@/components/GoAssistant";
 import { PdfPageStack } from "@/components/PdfPageStack";
 import { PrintableReport } from "@/components/PrintableReport";
@@ -48,7 +49,7 @@ import { importWithReload } from "@/lib/dynamic-import";
 import { useAuth } from "@/contexts/AuthContext";
 import { buildPdfFileName, canShareFiles, isMobileDevice, sanitizeFileNamePart } from "@/lib/pdf";
 import { cropImageDataUrl, fileToCompressedDataUrl, formatCurrency, rotateImageDataUrl } from "@/lib/image";
-import { itemPhotoNotePatch, itemPhotoNotes, itemPhotos, itemPhotosPatch, removeItemPhotoPatch } from "@/lib/item-photos";
+import { appendItemPhotosPatch, itemPhotoLarge, itemPhotoLargePatch, itemPhotoNotePatch, itemPhotoNotes, itemPhotos, removeItemPhotoPatch, replaceItemPhotoPatch } from "@/lib/item-photos";
 import { allowPinchZoom } from "@/lib/pinch-zoom";
 import { AutoTextarea } from "@/components/AutoTextarea";
 import { BUS_STOP_STATUS, BUS_STOP_TYPES, BusStopPatch, addBusStop, addBusStopRow, busStopExtraItem, busStops, isBusStopTemplateRow, removeBusStop, updateBusStop } from "@/lib/bus-stop";
@@ -106,6 +107,8 @@ export default function ReportEditor() {
   const [croppedCoverPhoto, setCroppedCoverPhoto] = useState<string | null>(null);
   const [customApprovalInput, setCustomApprovalInput] = useState("");
   const [addingPhotos, setAddingPhotos] = useState(false);
+  // The finding photo open in the editor, if any.
+  const [photoEdit, setPhotoEdit] = useState<{ itemId: string; index: number } | null>(null);
   // Search over the findings of an accessibility survey, which runs to dozens
   // of them. It only hides cards on screen; the report itself is untouched.
   const [findingQuery, setFindingQuery] = useState("");
@@ -327,23 +330,33 @@ export default function ReportEditor() {
         : r,
     );
 
-  /** Replaces an element's photo list — the first photo stays in `photo`. */
-  const setItemPhotos = (itemId: string, list: string[]) =>
-    updateItem(itemId, itemPhotosPatch(list));
-
   /**
    * Adds photos to the ones an element already carries. It reads the list off
    * the item inside the update rather than from the render that drew the
    * button, so photos taken one after another each land on top of the last.
    */
-  const addItemPhotos = (itemId: string, urls: string[]) =>
+  const addItemPhotos = (itemId: string, urls: string[], large?: boolean[]) =>
     editReport((r) => {
       if (!r) return r;
       const items = r.items.map((it) =>
-        it.id === itemId ? { ...it, ...itemPhotosPatch([...itemPhotos(it), ...urls]) } : it,
+        it.id === itemId ? { ...it, ...appendItemPhotosPatch(it, urls, large) } : it,
       );
       return { ...r, items };
     });
+
+  /**
+   * An edited photo back in its place — same place, so its note stays with
+   * it — and whether it prints enlarged.
+   */
+  const saveEditedPhoto = (itemId: string, index: number, url: string, large: boolean) =>
+    editReport((r) => (r ? {
+      ...r,
+      items: r.items.map((it) => {
+        if (it.id !== itemId) return it;
+        const next = { ...it, ...replaceItemPhotoPatch(it, index, url) };
+        return { ...next, ...itemPhotoLargePatch(next, index, large) };
+      }),
+    } : r));
 
   /** Takes one photo off an element, with the note written under it. */
   const removeItemPhoto = (itemId: string, index: number) =>
@@ -847,7 +860,7 @@ export default function ReportEditor() {
                       <DateInput value={report.surveyDate} onChange={(v) => update({ surveyDate: v })} />
                     </Field>
                     <Field label="תמונת המסגרת">
-                      <PhotoPicker value={report.coverPhoto} onChange={(u) => update({ coverPhoto: u })} label="צרף תמונה" />
+                      <PhotoPicker editable value={report.coverPhoto} onChange={(u) => update({ coverPhoto: u })} label="צרף תמונה" />
                     </Field>
                     </Section>
                   </>
@@ -900,7 +913,7 @@ export default function ReportEditor() {
                       <DateInput value={report.surveyDate} onChange={(v) => update({ surveyDate: v })} />
                     </Field>
                     <Field label="תמונת המוסד">
-                      <PhotoPicker value={report.coverPhoto} onChange={(u) => update({ coverPhoto: u })} label="צרף תמונה" />
+                      <PhotoPicker editable value={report.coverPhoto} onChange={(u) => update({ coverPhoto: u })} label="צרף תמונה" />
                     </Field>
                     <Field label="הערות כלליות (אופציונלי)">
                       <Textarea value={report.generalNotes || ""} onChange={(e) => update({ generalNotes: e.target.value })} rows={3} placeholder="הערות שיופיעו לפני פירוט הממצאים" />
@@ -973,7 +986,7 @@ export default function ReportEditor() {
 
                     <Section title="שער והערות">
                     <Field label="תמונת שער">
-                      <PhotoPicker value={report.coverPhoto} onChange={(u) => update({ coverPhoto: u })} label="צרף תמונת חזית" />
+                      <PhotoPicker editable value={report.coverPhoto} onChange={(u) => update({ coverPhoto: u })} label="צרף תמונת חזית" />
                     </Field>
                     <Field label="הערות כלליות (אופציונלי)">
                       <Textarea value={report.generalNotes || ""} onChange={(e) => update({ generalNotes: e.target.value })} rows={4} placeholder="הערות שיופיעו בעמוד התקציר" />
@@ -1068,6 +1081,7 @@ export default function ReportEditor() {
               const fixed = isBusStopTemplateRow(item);
               const rowPhotos = itemPhotos(item);
               const rowPhotoNotes = itemPhotoNotes(item);
+              const rowPhotoLarge = itemPhotoLarge(item);
               return (
                 <div key={item.id} data-item-id={item.id} className="rounded-2xl border border-border border-r-4 border-r-[#a16207] bg-card shadow-soft animate-fade-in overflow-hidden">
                   {/* What the template says: read here, not retyped. A row
@@ -1150,11 +1164,14 @@ export default function ReportEditor() {
                             {rowPhotos.map((p, i) => (
                               <div key={i} data-photo-index={i} className="flex items-start gap-2 rounded-xl border border-border bg-muted/20 p-2">
                                 <div className="relative shrink-0">
-                                  <img
-                                    src={p}
-                                    alt={`${item.title || "סעיף"} ${i + 1}`}
-                                    className="h-24 w-24 rounded-lg border border-border bg-muted object-cover"
-                                  />
+                                  <button type="button" onClick={() => setPhotoEdit({ itemId: item.id, index: i })} aria-label="עריכת התמונה" className="block">
+                                    <img
+                                      src={p}
+                                      alt={`${item.title || "סעיף"} ${i + 1}`}
+                                      className="h-24 w-24 rounded-lg border border-border bg-muted object-cover"
+                                    />
+                                  </button>
+                                  {rowPhotoLarge[i] && <LargePhotoBadge />}
                                   <button
                                     type="button"
                                     onClick={() => removeItemPhoto(item.id, i)}
@@ -1177,7 +1194,9 @@ export default function ReportEditor() {
                           </div>
                         )}
                         <PhotoPicker
-                          onAdd={(urls) => addItemPhotos(item.id, urls)}
+                          editable
+                          allowLarge
+                          onAdd={(urls, large) => addItemPhotos(item.id, urls, large)}
                           label={rowPhotos.length ? "הוסף עוד תמונה" : "צרף תמונה מהשטח"}
                         />
                       </div>
@@ -1210,7 +1229,10 @@ export default function ReportEditor() {
                   <div className="px-4 py-3 space-y-3">
                     {item.photo ? (
                       <div className="relative">
-                        <img src={item.photo} alt="" className="w-full max-h-64 object-contain rounded-lg border border-border bg-muted" />
+                        <button type="button" onClick={() => setPhotoEdit({ itemId: item.id, index: 0 })} aria-label="עריכת התמונה" className="block w-full">
+                          <img src={item.photo} alt="" className="w-full max-h-64 object-contain rounded-lg border border-border bg-muted" />
+                        </button>
+                        {itemPhotoLarge(item)[0] && <LargePhotoBadge />}
                         <button
                           type="button"
                           onClick={async () => updateItem(item.id, { photo: await rotateImageDataUrl(item.photo!, 90) })}
@@ -1221,7 +1243,7 @@ export default function ReportEditor() {
                         </button>
                         <button
                           type="button"
-                          onClick={() => updateItem(item.id, { photo: undefined })}
+                          onClick={() => removeItemPhoto(item.id, 0)}
                           className="absolute top-2 left-14 grid h-9 w-9 place-items-center rounded-full bg-background/90 text-foreground shadow-elev hover:text-destructive"
                           aria-label="הסר תמונה"
                         >
@@ -1235,8 +1257,9 @@ export default function ReportEditor() {
                          this the "מפגע חדש" button below would add a card
                          that could never hold a photograph. */
                       <PhotoPicker
-                        value={undefined}
-                        onChange={(url) => updateItem(item.id, { photo: url })}
+                        editable
+                        allowLarge
+                        onAdd={(urls, large) => addItemPhotos(item.id, urls.slice(0, 1), large?.slice(0, 1))}
                         label="צרף תמונת המפגע"
                       />
                     )}
@@ -1256,6 +1279,7 @@ export default function ReportEditor() {
             // ── Element stability: dedicated element card ──
             if (report.surveyType === "element_stability") {
               const elementPhotos = itemPhotos(item);
+              const elementLarge = itemPhotoLarge(item);
               return (
                 <div key={item.id} data-item-id={item.id} className="rounded-2xl border border-border border-r-4 border-r-[#0f766e] bg-card shadow-soft animate-fade-in overflow-hidden">
                   <div className="px-4 pt-3 pb-2 bg-muted/30 border-b border-border/60 flex items-center justify-between gap-2">
@@ -1279,17 +1303,20 @@ export default function ReportEditor() {
                           <div className={cn("grid gap-1.5", elementPhotos.length === 1 ? "grid-cols-1" : "grid-cols-2")}>
                             {elementPhotos.map((p, i) => (
                               <div key={i} className="relative">
-                                <img
-                                  src={p}
-                                  alt={`${item.title || "אלמנט"} ${i + 1}`}
-                                  className={cn(
-                                    "w-full rounded-lg border border-border bg-muted",
-                                    elementPhotos.length === 1 ? "max-h-64 object-contain" : "aspect-square object-cover",
-                                  )}
-                                />
+                                <button type="button" onClick={() => setPhotoEdit({ itemId: item.id, index: i })} aria-label="עריכת התמונה" className="block w-full">
+                                  <img
+                                    src={p}
+                                    alt={`${item.title || "אלמנט"} ${i + 1}`}
+                                    className={cn(
+                                      "w-full rounded-lg border border-border bg-muted",
+                                      elementPhotos.length === 1 ? "max-h-64 object-contain" : "aspect-square object-cover",
+                                    )}
+                                  />
+                                </button>
+                                {elementLarge[i] && <LargePhotoBadge />}
                                 <button
                                   type="button"
-                                  onClick={() => setItemPhotos(item.id, elementPhotos.filter((_, j) => j !== i))}
+                                  onClick={() => removeItemPhoto(item.id, i)}
                                   className="absolute top-2 left-2 grid h-8 w-8 place-items-center rounded-full bg-background/90 text-foreground shadow-elev"
                                   aria-label="הסר תמונה"
                                 >
@@ -1302,7 +1329,9 @@ export default function ReportEditor() {
                         {/* Append mode: every photo joins the ones already on
                             this element instead of replacing them. */}
                         <PhotoPicker
-                          onAdd={(urls) => addItemPhotos(item.id, urls)}
+                          editable
+                          allowLarge
+                          onAdd={(urls, large) => addItemPhotos(item.id, urls, large)}
                           label={elementPhotos.length ? "הוסף עוד תמונה לאלמנט זה" : "צרף תמונת האלמנט"}
                         />
                       </div>
@@ -1328,6 +1357,7 @@ export default function ReportEditor() {
               );
             }
             const fieldPhotos = itemPhotos(item);
+            const fieldLarge = itemPhotoLarge(item);
             return (
               <div key={item.id} data-item-id={item.id} className="rounded-2xl border border-border border-r-4 border-r-destructive bg-card shadow-soft animate-fade-in overflow-hidden">
 
@@ -1392,17 +1422,20 @@ export default function ReportEditor() {
                         <div className={cn("grid gap-1.5", fieldPhotos.length === 1 ? "grid-cols-1" : "grid-cols-2")}>
                           {fieldPhotos.map((p, i) => (
                             <div key={i} className="relative">
-                              <img
-                                src={p}
-                                alt=""
-                                className={cn(
-                                  "w-full rounded-lg border border-border bg-muted",
-                                  fieldPhotos.length === 1 ? "max-h-64 object-contain" : "aspect-square object-cover",
-                                )}
-                              />
+                              <button type="button" onClick={() => setPhotoEdit({ itemId: item.id, index: i })} aria-label="עריכת התמונה" className="block w-full">
+                                <img
+                                  src={p}
+                                  alt=""
+                                  className={cn(
+                                    "w-full rounded-lg border border-border bg-muted",
+                                    fieldPhotos.length === 1 ? "max-h-64 object-contain" : "aspect-square object-cover",
+                                  )}
+                                />
+                              </button>
+                              {fieldLarge[i] && <LargePhotoBadge />}
                               <button
                                 type="button"
-                                onClick={() => setItemPhotos(item.id, fieldPhotos.filter((_, j) => j !== i))}
+                                onClick={() => removeItemPhoto(item.id, i)}
                                 className="absolute top-2 left-2 grid h-8 w-8 place-items-center rounded-full bg-background/90 text-foreground shadow-elev"
                                 aria-label="הסר תמונה"
                               >
@@ -1413,7 +1446,9 @@ export default function ReportEditor() {
                         </div>
                       )}
                       <PhotoPicker
-                        onAdd={(urls) => addItemPhotos(item.id, urls)}
+                        editable
+                        allowLarge
+                        onAdd={(urls, large) => addItemPhotos(item.id, urls, large)}
                         label={fieldPhotos.length ? "הוסף עוד תמונה לממצא זה" : "צרף תמונה מהשטח"}
                       />
                     </div>
@@ -2444,6 +2479,24 @@ export default function ReportEditor() {
         }}
       />
 
+      {photoEdit && (() => {
+        const it = report.items.find((x) => x.id === photoEdit.itemId);
+        const src = it ? itemPhotos(it)[photoEdit.index] : undefined;
+        if (!it || !src) return null;
+        return (
+          <PhotoEditor
+            key={`${photoEdit.itemId}:${photoEdit.index}`}
+            src={src}
+            large={itemPhotoLarge(it)[photoEdit.index]}
+            allowLarge
+            onCancel={() => setPhotoEdit(null)}
+            onDone={(url, large) => {
+              saveEditedPhoto(photoEdit.itemId, photoEdit.index, url, large);
+              setPhotoEdit(null);
+            }}
+          />
+        );
+      })()}
     </AppShell>
 
     {/* Dedicated print mount — id="pdf-print-mount" is the ONLY selector used

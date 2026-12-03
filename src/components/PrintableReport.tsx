@@ -3,7 +3,7 @@ import { formatCurrency, formatHebrewDate } from "@/lib/pdf";
 import { accessibilityBanner, accessibilityScopeLabel, accessibilityScopeOf, accessibilityTitle } from "@/lib/accessibility-scope";
 import { EDU_INSPECTION_TABLE } from "@/lib/edu-inspection-table";
 import { FORM8_REQUIREMENTS } from "@/lib/form8-data";
-import { itemPhotoNotes, itemPhotos } from "@/lib/item-photos";
+import { itemPhotoLarge, itemPhotoNotes, itemPhotos } from "@/lib/item-photos";
 import { anySignature } from "@/lib/report-signature";
 import { ISRAEL_STATE_EMBLEM, MOLSA_HEADER_LOGO } from "@/lib/welfare-logos";
 import {
@@ -53,6 +53,68 @@ function getFormat(settings: ConsultantSettings, report: SurveyReport): SurveyRe
  * reliably and object-fit inconsistently.
  */
 const BANNER_H = 123; // 794px page / 6.455
+
+/**
+ * A photo the consultant marked "הגדלה בדוח": the full width of its place in
+ * the report, at its own shape, and never taller than LARGE_PHOTO_MAX_H — a
+ * bit over half an A4 page, so it still sits on a page together with what is
+ * written about it. Kept at its own shape by letting it size itself inside
+ * those two limits; html2canvas does not draw object-fit.
+ */
+const LARGE_PHOTO_MAX_H = 600;
+const LargePhoto = ({ src, alt, radius = 8, maxHeight = LARGE_PHOTO_MAX_H }: { src: string; alt: string; radius?: number; maxHeight?: number }) => (
+  <img
+    src={src}
+    alt={alt}
+    crossOrigin="anonymous"
+    style={{ display: "block", maxWidth: "100%", maxHeight, width: "auto", height: "auto", margin: "0 auto", borderRadius: radius, border: "1px solid #e2e8f0", boxSizing: "border-box" }}
+  />
+);
+
+/**
+ * The enlarged photos of one table row, in a row of their own beneath it:
+ * from the second column to the last, so the number column still runs down
+ * beside them and the photo gets the width of the whole table instead of
+ * one narrow cell. Each photo, with its note, is kept whole on a page.
+ */
+const EnlargedBand = ({
+  photos, alt, border, fontSize = 12.5, cellBorder,
+}: {
+  photos: { src: string; note: string }[];
+  alt: string;
+  border: string;
+  fontSize?: number;
+  /** Tables drawn with a border on every cell, rather than rules between them. */
+  cellBorder?: boolean;
+}) => {
+  if (photos.length === 0) return null;
+  return (
+    <div style={{
+      gridColumn: "2 / -1", padding: 10, display: "flex", flexDirection: "column", gap: 10,
+      ...(cellBorder ? { border } : { borderTop: border }),
+    }}>
+      {photos.map((p, j) => (
+        <div key={j} data-pdf-no-break="">
+          <LargePhoto src={p.src} alt={`${alt} ${j + 1}`} radius={6} />
+          {p.note.trim() && (
+            <div style={{ marginTop: 4, fontSize, lineHeight: 1.5, color: "#334155", whiteSpace: "pre-wrap", unicodeBidi: "plaintext", textAlign: "center" }}>
+              {p.note.trim()}
+            </div>
+          )}
+        </div>
+      ))}
+    </div>
+  );
+};
+
+/** Which photos of an item print enlarged, and which in their usual place. */
+function splitLarge(item: Parameters<typeof itemPhotos>[0] & { photoLarge?: boolean[] }) {
+  const photos = itemPhotos(item);
+  const large = itemPhotoLarge(item);
+  const notes = itemPhotoNotes(item);
+  const all = photos.map((src, i) => ({ src, i, note: notes[i] ?? "", large: large[i] }));
+  return { regular: all.filter((p) => !p.large), enlarged: all.filter((p) => p.large) };
+}
 
 const HeaderBanner = ({ src, alt = "" }: { src: string; alt?: string }) => (
   <div style={{ width: "100%", height: BANNER_H, overflow: "hidden", display: "flex", alignItems: "center" }}>
@@ -121,9 +183,11 @@ export const PrintableReport = forwardRef<HTMLDivElement, Props>(({ report, sett
    */
   const renderDocumentation = (item: typeof report.items[0], idx: number) => {
     const photos = itemPhotos(item);
+    const large = itemPhotoLarge(item);
     const text = [item.fieldNotes, item.notes].filter((t) => t && t.trim()).join("\n");
-    // One photograph gets room to be read; three share the row.
-    const perRow = Math.min(photos.length, 3) || 1;
+    // One photograph gets room to be read; three share the row. An enlarged
+    // one takes a row of its own and is not counted among them.
+    const perRow = Math.min(photos.filter((_, i) => !large[i]).length, 3) || 1;
     const tileHeight = perRow === 1 ? 280 : perRow === 2 ? 210 : 150;
     return (
       <div
@@ -152,7 +216,11 @@ export const PrintableReport = forwardRef<HTMLDivElement, Props>(({ report, sett
           // sixth of a page instead of three times that. Anyone who wants a
           // closer look zooms, which is what a PDF on a screen is for.
           <div style={{ padding: 14, display: "flex", flexWrap: "wrap", justifyContent: "center", gap: 10 }}>
-            {photos.map((src, i) => (
+            {photos.map((src, i) => large[i] ? (
+              <div key={i} data-pdf-no-break="" style={{ flex: "0 0 100%" }}>
+                <LargePhoto src={src} alt={item.title || `תיעוד ${idx + 1}`} radius={10} />
+              </div>
+            ) : (
               <div
                 key={i}
                 data-pdf-no-break=""
@@ -191,6 +259,8 @@ export const PrintableReport = forwardRef<HTMLDivElement, Props>(({ report, sett
       : (item.referencePhoto ? [item.referencePhoto] : []);
     const priorityMeta = item.priority !== undefined ? PRIORITY_GROUPS.find(g => g.priority === item.priority) : undefined;
     const fieldPhotos = itemPhotos(item);
+    const fieldLarge = itemPhotoLarge(item);
+    const anyLarge = fieldLarge.some(Boolean);
     return (
       <div
         key={item.id}
@@ -242,14 +312,19 @@ export const PrintableReport = forwardRef<HTMLDivElement, Props>(({ report, sett
         {(fieldPhotos.length > 0 || item.fieldNotes || (item.estimatedCost || 0) > 0) && (
           <div data-pdf-no-break="" style={{ padding: "14px 20px" }}>
             {(fieldPhotos.length > 0 || item.fieldNotes) && (
-              <div style={{ display: "grid", gridTemplateColumns: fieldPhotos.length === 1 && item.fieldNotes ? "1fr 1fr" : "1fr", gap: 14, alignItems: "start" }}>
+              <div style={{ display: "grid", gridTemplateColumns: fieldPhotos.length === 1 && item.fieldNotes && !anyLarge ? "1fr 1fr" : "1fr", gap: 14, alignItems: "start" }}>
                 {fieldPhotos.length > 0 && (
                   <div data-pdf-no-break="">
                     <div style={{ fontSize: 13, color: "#64748b", marginBottom: 5, fontWeight: 600 }}>
                       {fieldPhotos.length > 1 ? "תמונות מצב קיים" : "מצב קיים"}
                     </div>
                     <div style={{ display: "grid", gridTemplateColumns: fieldPhotos.length > 1 ? "1fr 1fr" : "1fr", gap: 10 }}>
-                      {fieldPhotos.map((p, i) => (
+                      {fieldPhotos.map((p, i) => fieldLarge[i] ? (
+                        // Enlarged: across the whole card, above the notes.
+                        <div key={i} style={{ gridColumn: "1 / -1" }}>
+                          <LargePhoto src={p} alt="מצב קיים" />
+                        </div>
+                      ) : (
                         <img
                           key={i}
                           src={p}
@@ -808,10 +883,11 @@ export const PrintableReport = forwardRef<HTMLDivElement, Props>(({ report, sett
               // One photo fills the column; several are laid out two to a row,
               // which keeps a well-documented element from running down the
               // page as a column of full-width photos.
-              const photos = itemPhotos(item);
+              const { regular, enlarged } = splitLarge(item);
+              const photos = regular.map((p) => p.src);
               return (
-                <div key={item.id} data-pdf-no-break="" style={{ display: "grid", gridTemplateColumns: "60px 1.6fr 1fr", borderTop: `1px solid ${accent}` }}>
-                  <div style={{ padding: "10px 6px", borderLeft: `1px solid ${accent}`, textAlign: "center", fontWeight: 700, color: accent }}>{i + 1}</div>
+                <div key={item.id} data-pdf-no-break={enlarged.length > 1 ? undefined : ""} style={{ display: "grid", gridTemplateColumns: "60px 1.6fr 1fr", borderTop: `1px solid ${accent}` }}>
+                  <div style={{ padding: "10px 6px", borderLeft: `1px solid ${accent}`, textAlign: "center", fontWeight: 700, color: accent, gridRow: enlarged.length ? "span 2" : undefined }}>{i + 1}</div>
                   <div style={{ padding: "10px 10px", borderLeft: `1px solid ${accent}` }}>
                     {item.title && (
                       <div style={{ fontSize: 14, lineHeight: 1.7, whiteSpace: "pre-wrap", marginBottom: photos.length ? 8 : 0 }}>{item.title}</div>
@@ -839,6 +915,7 @@ export const PrintableReport = forwardRef<HTMLDivElement, Props>(({ report, sett
                       </div>
                     )}
                   </div>
+                  <EnlargedBand photos={enlarged} alt={item.title || `אלמנט ${i + 1}`} border={`1px solid ${accent}`} />
                 </div>
               );
             })}
@@ -968,8 +1045,9 @@ export const PrintableReport = forwardRef<HTMLDivElement, Props>(({ report, sett
             <div style={th}>פתרון מוצע</div>
           </div>
           {items.map((item, i) => {
-            const photos = itemPhotos(item);
-            const notes = itemPhotoNotes(item);
+            const { regular, enlarged } = splitLarge(item);
+            const photos = regular.map((p) => p.src);
+            const notes = regular.map((p) => p.note);
             const status = item.status in BUS_STOP_STATUS ? (item.status as keyof typeof BUS_STOP_STATUS) : undefined;
             const st = status && statusStyle[status];
             // A row is kept on one page — unless it holds two photos or
@@ -978,12 +1056,12 @@ export const PrintableReport = forwardRef<HTMLDivElement, Props>(({ report, sett
             // instead. So such a row may break between two photos, and only
             // there: each photo with its note, and the text of every cell,
             // is kept whole.
-            const splittable = photos.length >= 2;
+            const splittable = photos.length + enlarged.length >= 2;
             const keep = (content: React.ReactNode) =>
               splittable ? <div data-pdf-no-break="">{content}</div> : content;
             return (
               <div key={item.id} data-pdf-no-break={splittable ? undefined : ""} style={{ display: "grid", gridTemplateColumns: cols, borderTop: rule }}>
-                <div style={{ ...td, borderLeft: rule, textAlign: "center", fontWeight: 700, color: accent, whiteSpace: "nowrap" }}>{keep(`${i + 1}.`)}</div>
+                <div style={{ ...td, borderLeft: rule, textAlign: "center", fontWeight: 700, color: accent, whiteSpace: "nowrap", gridRow: enlarged.length ? "span 2" : undefined }}>{keep(`${i + 1}.`)}</div>
                 <div style={{ ...td, borderLeft: rule, fontWeight: 700 }}>{keep(item.title)}</div>
                 {/* A row the inspector added has no check of its own, so its
                     requirement takes both columns rather than leaving one
@@ -1030,6 +1108,7 @@ export const PrintableReport = forwardRef<HTMLDivElement, Props>(({ report, sett
                   )}
                 </div>
                 <div style={{ ...td, color: "#1e40af" }}>{keep(item.suggestedCorrection)}</div>
+                <EnlargedBand photos={enlarged} alt={item.title || "סעיף"} border={rule} fontSize={11.5} />
               </div>
             );
           })}
@@ -1234,9 +1313,14 @@ export const PrintableReport = forwardRef<HTMLDivElement, Props>(({ report, sett
                 <div style={{ padding: "8px 6px", borderLeft: `1px solid ${accent}`, textAlign: "center" }}>תמונה</div>
                 <div style={{ padding: "8px 6px", textAlign: "center" }}>תיאור המפגע</div>
               </div>
-              {riskHazards.map((item, i) => (
+              {riskHazards.map((item, i) => {
+                const big = !!item.photo && itemPhotoLarge(item)[0];
+                return (
                 <div key={item.id} data-pdf-no-break="" style={{ display: "grid", gridTemplateColumns: "56px 1fr 1fr", borderTop: `1px solid ${accent}` }}>
-                  <div style={{ padding: "10px 6px", borderLeft: `1px solid ${accent}`, textAlign: "center", fontWeight: 700, color: accent }}>{i + 1}</div>
+                  <div style={{ padding: "10px 6px", borderLeft: `1px solid ${accent}`, textAlign: "center", fontWeight: 700, color: accent, gridRow: big ? "span 2" : undefined }}>{i + 1}</div>
+                  {/* Enlarged, the photo leaves its column for a row of its
+                      own under the description, as wide as both. */}
+                  {!big && (
                   <div style={{ padding: 10, borderLeft: `1px solid ${accent}` }}>
                     {item.photo && (
                       /* Capped, and keeping its own shape. At the full width
@@ -1248,11 +1332,16 @@ export const PrintableReport = forwardRef<HTMLDivElement, Props>(({ report, sett
                         style={{ maxWidth: "100%", maxHeight: 220, width: "auto", height: "auto", display: "block", margin: "0 auto", borderRadius: 6, border: "1px solid #e2e8f0" }} />
                     )}
                   </div>
-                  <div style={{ padding: 10, fontSize: 13, lineHeight: 1.7, color: "#1e293b", whiteSpace: "pre-wrap", textAlign: "right", unicodeBidi: "plaintext" }}>
+                  )}
+                  <div style={{ padding: 10, fontSize: 13, lineHeight: 1.7, color: "#1e293b", whiteSpace: "pre-wrap", textAlign: "right", unicodeBidi: "plaintext", gridColumn: big ? "2 / -1" : undefined }}>
                     {item.fieldNotes}
                   </div>
+                  {big && (
+                    <EnlargedBand photos={[{ src: item.photo!, note: "" }]} alt={`מפגע ${i + 1}`} border={`1px solid ${accent}`} />
+                  )}
                 </div>
-              ))}
+                );
+              })}
             </div>
           ) : (
             <div style={{ fontSize: 14, color: "#94a3b8", textAlign: "center", padding: "40px 0" }}>לא נוספו מפגעים</div>
@@ -1684,11 +1773,16 @@ export const PrintableReport = forwardRef<HTMLDivElement, Props>(({ report, sett
 
               {itemsWithPhotos.map((item, idx) => {
                 const photos = itemPhotos(item);
+                const large = itemPhotoLarge(item);
                 return (
                   <div key={item.id} data-pdf-no-break="" style={{ marginBottom: 24 }}>
                     <div style={{ fontSize: 13, fontWeight: 700, marginBottom: 6, textAlign: "center" }}>{item.title || `ממצא ${idx + 1}`}</div>
                     <div style={{ display: "grid", gridTemplateColumns: photos.length > 1 ? "1fr 1fr" : "1fr", gap: 8 }}>
-                      {photos.map((p, i) => (
+                      {photos.map((p, i) => large[i] ? (
+                        <div key={i} style={{ gridColumn: "1 / -1" }}>
+                          <LargePhoto src={p} alt={item.title || ""} />
+                        </div>
+                      ) : (
                         <img key={i} src={p} alt={item.title || ""} crossOrigin="anonymous"
                           style={{ width: "100%", height: "auto", display: "block", borderRadius: 8, border: "1px solid #e2e8f0" }} />
                       ))}
@@ -1728,25 +1822,29 @@ export const PrintableReport = forwardRef<HTMLDivElement, Props>(({ report, sett
     };
     const COL = "50px 120px 64px 1fr 1fr";
 
-    const renderTableRow = (item: typeof report.items[0], idx: number) => (
-      <div key={item.id} data-pdf-no-break="" style={{ display: "grid", gridTemplateColumns: COL }}>
-        <div style={{ ...TD, textAlign: "center", fontWeight: 700 }}>{idx + 1}</div>
+    const renderTableRow = (item: typeof report.items[0], idx: number) => {
+      const { regular, enlarged } = splitLarge(item);
+      return (
+      <div key={item.id} data-pdf-no-break={enlarged.length > 1 ? undefined : ""} style={{ display: "grid", gridTemplateColumns: COL }}>
+        <div style={{ ...TD, textAlign: "center", fontWeight: 700, gridRow: enlarged.length ? "span 2" : undefined }}>{idx + 1}</div>
         <div style={TD}>{item.title || "—"}</div>
         <div style={{ ...TD, textAlign: "center" }}>{item.clause || "—"}</div>
         <div style={TD}>{item.notes || "—"}</div>
         <div style={TD}>
           {item.fieldNotes || "—"}
-          {itemPhotos(item).length > 0 && (
-            <div style={{ marginTop: 6, display: "grid", gridTemplateColumns: itemPhotos(item).length > 1 ? "1fr 1fr" : "1fr", gap: 4 }}>
-              {itemPhotos(item).map((p, i) => (
-                <img key={i} src={p} alt="מצב קיים" crossOrigin="anonymous"
+          {regular.length > 0 && (
+            <div style={{ marginTop: 6, display: "grid", gridTemplateColumns: regular.length > 1 ? "1fr 1fr" : "1fr", gap: 4 }}>
+              {regular.map((p) => (
+                <img key={p.i} src={p.src} alt="מצב קיים" crossOrigin="anonymous"
                   style={{ width: "100%", height: "auto", display: "block", borderRadius: 4 }} />
               ))}
             </div>
           )}
         </div>
+        <EnlargedBand photos={enlarged} alt="מצב קיים" border="1px solid #d1d5db" cellBorder />
       </div>
-    );
+      );
+    };
 
     const groups0 = report.items.filter(i => i.priority === 0);
     const groups1 = report.items.filter(i => i.priority === 1);
