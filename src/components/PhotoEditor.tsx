@@ -21,7 +21,7 @@ type Pt = { x: number; y: number };
 
 type Gesture =
   | { type: "draw" }
-  | { type: "move"; index: number; last: Pt; start: Pt; moved: boolean }
+  | { type: "move"; index: number; last: Pt; start: Pt; moved: boolean; wasSelected: boolean }
   | { type: "corner"; index: number; start: Mark; anchor: Pt; corner: Pt; pushed: boolean }
   | { type: "end"; index: number; start: Mark; which: 1 | 2; pushed: boolean }
   | { type: "pinch"; index: number; start: Mark; center: Pt; dist: number; mid: Pt; pushed: boolean }
@@ -258,8 +258,9 @@ export function PhotoEditor({
     }
     if (hit < 0) hit = hitMark(ctx, marks, p.x, p.y, tol);
     if (hit >= 0) {
-      if (hit !== selected) select(hit);
-      gesture.current = { type: "move", index: hit, last: p, start: p, moved: false };
+      const wasSelected = hit === selected;
+      if (!wasSelected) select(hit);
+      gesture.current = { type: "move", index: hit, last: p, start: p, moved: false, wasSelected };
       return;
     }
 
@@ -351,18 +352,29 @@ export function PhotoEditor({
       }
       return;
     }
-    if (g?.type === "move" && !g.moved) {
-      const m = marks[g.index];
-      if (m?.kind === "text") {
-        setTool("text");
-        setTextEdit({ index: g.index, x: m.x, y: m.y, text: m.text });
-      }
-    }
+    // The first tap on a text picks it up, to move or resize it; a second
+    // tap on it opens it to change the words.
+    if (g?.type === "move" && !g.moved && g.wasSelected) editText(g.index);
+  }
+
+  function editText(index: number) {
+    const m = marks[index];
+    if (m?.kind !== "text") return;
+    setColor(m.color);
+    setWeight(weightOf(m));
+    setTextEdit({ index, x: m.x, y: m.y, text: m.text });
+  }
+
+  /** "טקסט" adds one text; once it is placed the editor is back to picking
+   *  up and moving, so a tap on the photo does not start another. */
+  function closeText() {
+    setTextEdit(null);
+    if (tool === "text") setTool(null);
   }
 
   function commitText() {
     const t = textEdit;
-    setTextEdit(null);
+    closeText();
     if (!t) return;
     const text = t.text.replace(/\s+$/, "");
     const size = TEXT_SIZES[weight] * unit;
@@ -382,9 +394,11 @@ export function PhotoEditor({
       setSelected(null);
       return;
     }
-    if (before.text === text && before.color === color && before.size === size) return;
+    // A text resized by hand keeps its size unless another size was chosen.
+    const keptSize = weight === weightOf(before) ? before.size : size;
+    if (before.text === text && before.color === color && before.size === keptSize) return;
     pushHistory();
-    replaceMark(t.index, { ...before, text, color, size });
+    replaceMark(t.index, { ...before, text, color, size: keptSize });
   }
 
   function chooseTool(next: Exclude<Tool, null>) {
@@ -500,7 +514,7 @@ export function PhotoEditor({
   }
 
   function close() {
-    if (textEdit) { setTextEdit(null); return; }
+    if (textEdit) { closeText(); return; }
     if (crop) { cancelCrop(); return; }
     if (changed) setConfirmExit(true);
     else onCancel();
@@ -601,7 +615,13 @@ export function PhotoEditor({
             <canvas ref={canvasRef} className="block h-full w-full" />
 
             {sel && selected !== null && !textEdit && (
-              <Selection mark={sel} box={markBounds(measureCtx(), sel)} scale={fit.scale} onDelete={deleteSelected} />
+              <Selection
+                mark={sel}
+                box={markBounds(measureCtx(), sel)}
+                scale={fit.scale}
+                onDelete={deleteSelected}
+                onEdit={sel.kind === "text" ? () => editText(selected) : undefined}
+              />
             )}
 
             {crop && (
@@ -702,7 +722,11 @@ export function PhotoEditor({
               <StyleRow color={color} onColor={pickColor} weight={weight} onWeight={pickWeight} text={sel?.kind === "text"} />
             )}
             {sel && (
-              <p className="text-center text-[12px] text-white/55">גרור להזזה · משוך בפינה או בשתי אצבעות לשינוי גודל</p>
+              <p className="text-center text-[12px] text-white/55">
+                {sel.kind === "text"
+                  ? "גרור להזזה · משוך בפינה לשינוי גודל · לחץ שוב לעריכה"
+                  : "גרור להזזה · משוך בפינה או בשתי אצבעות לשינוי גודל"}
+              </p>
             )}
             {hint && <p className="text-center text-[13px] text-white/60">{hint}</p>}
           </div>
@@ -732,7 +756,7 @@ export function PhotoEditor({
       {textEdit && (
         <div className="absolute inset-0 z-10 flex flex-col bg-black/75" style={{ paddingTop: "env(safe-area-inset-top, 0px)" }}>
           <div className="flex h-16 items-center gap-2 px-3">
-            <PillButton onClick={() => setTextEdit(null)}>ביטול</PillButton>
+            <PillButton onClick={closeText}>ביטול</PillButton>
             <span className="flex-1" />
             <DoneButton onClick={commitText} label="אישור" />
           </div>
@@ -742,6 +766,9 @@ export function PhotoEditor({
           <div className="grid flex-1 place-items-center px-6">
             <textarea
               autoFocus
+              // Opening a text to change it puts the cursor after the words,
+              // where an addition goes — not before them.
+              onFocus={(e) => { const n = e.currentTarget.value.length; e.currentTarget.setSelectionRange(n, n); }}
               dir="auto"
               value={textEdit.text}
               onChange={(e) => setTextEdit({ ...textEdit, text: e.target.value })}
@@ -796,7 +823,9 @@ export function PhotoEditor({
  * Touches on the handles are read by the surface underneath, which knows
  * them by data-handle.
  */
-function Selection({ mark, box, scale, onDelete }: { mark: Mark; box: Box; scale: number; onDelete: () => void }) {
+function Selection({
+  mark, box, scale, onDelete, onEdit,
+}: { mark: Mark; box: Box; scale: number; onDelete: () => void; onEdit?: () => void }) {
   const pad = 6;
   const left = box.x * scale - pad, top = box.y * scale - pad;
   const w = box.w * scale + pad * 2, h = box.h * scale + pad * 2;
@@ -807,8 +836,9 @@ function Selection({ mark, box, scale, onDelete }: { mark: Mark; box: Box; scale
         { id: "nw", x: left, y: top }, { id: "ne", x: left + w, y: top },
         { id: "sw", x: left, y: top + h }, { id: "se", x: left + w, y: top + h },
       ];
-  // The bin sits above the frame, or below it when the frame is at the top.
+  // The buttons sit above the frame, or below it when the frame is at the top.
   const binTop = top > 52 ? top - 46 : top + h + 8;
+  const stop = (e: React.PointerEvent) => e.stopPropagation();
   return (
     <>
       <div
@@ -826,16 +856,31 @@ function Selection({ mark, box, scale, onDelete }: { mark: Mark; box: Box; scale
           <span className="h-4 w-4 rounded-full border-2 border-white shadow" style={{ background: BLUE }} />
         </span>
       ))}
-      <button
-        type="button"
-        onPointerDown={(e) => e.stopPropagation()}
-        onClick={onDelete}
-        aria-label="מחיקת הסימון"
-        className="absolute grid h-9 w-9 -translate-x-1/2 place-items-center rounded-full bg-white text-red-600 shadow-lg"
+      <div
+        className="absolute flex -translate-x-1/2 gap-2"
         style={{ left: left + w / 2, top: binTop }}
+        onPointerDown={stop}
       >
-        <Trash2 className="h-4 w-4" />
-      </button>
+        {onEdit && (
+          <button
+            type="button"
+            onClick={onEdit}
+            aria-label="עריכת הטקסט"
+            className="flex h-9 items-center gap-1.5 rounded-full bg-white px-3 text-[13px] font-semibold text-black shadow-lg"
+          >
+            <Pencil className="h-4 w-4" />
+            עריכה
+          </button>
+        )}
+        <button
+          type="button"
+          onClick={onDelete}
+          aria-label="מחיקת הסימון"
+          className="grid h-9 w-9 place-items-center rounded-full bg-white text-red-600 shadow-lg"
+        >
+          <Trash2 className="h-4 w-4" />
+        </button>
+      </div>
     </>
   );
 }
