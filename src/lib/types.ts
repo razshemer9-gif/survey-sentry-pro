@@ -116,6 +116,10 @@ export interface ChecklistItem {
    *  in the order of itemPhotos(item): the first for `photo`, then one per
    *  entry of `photos`. Read and write through ./item-photos. */
   photoNotes?: string[];
+  /** Which photos print enlarged — the full width their place in the report
+   *  allows, capped to fit a page. Same order as photoNotes. Read and write
+   *  through ./item-photos. */
+  photoLarge?: boolean[];
   referencePhoto?: string; // legacy single photo — read for backwards compat
   referencePhotos?: string[]; // multiple detail photos (preferred)
   referenceLabel?: string; // טקסט תיאור הפרט

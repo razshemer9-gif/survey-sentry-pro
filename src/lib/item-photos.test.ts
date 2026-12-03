@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { itemPhotoNotePatch, itemPhotoNotes, itemPhotos, itemPhotosPatch, removeItemPhotoPatch } from "./item-photos";
+import { appendItemPhotosPatch, itemPhotoLarge, itemPhotoLargePatch, itemPhotoNotePatch, itemPhotoNotes, itemPhotos, itemPhotosPatch, removeItemPhotoPatch, replaceItemPhotoPatch } from "./item-photos";
 
 describe("itemPhotos", () => {
   it("reads a report written when an item had one photo", () => {
@@ -89,5 +89,40 @@ describe("a note under each photo", () => {
     const it0 = { ...item, photoNotes: ["A"] };
     const more = { ...it0, ...itemPhotosPatch([...itemPhotos(it0), "d"]) };
     expect(itemPhotoNotes(more)).toEqual(["A", "", "", ""]);
+  });
+});
+
+describe("photoLarge — which photos print enlarged", () => {
+  it("reads false for every photo when nothing is stored", () => {
+    expect(itemPhotoLarge({ photo: "a", photos: ["b"] })).toEqual([false, false]);
+  });
+
+  it("sets one photo and stores no trailing falses", () => {
+    const item = { photo: "a", photos: ["b", "c"] };
+    expect(itemPhotoLargePatch(item, 1, true)).toEqual({ photoLarge: [false, true] });
+    expect(itemPhotoLargePatch({ ...item, photoLarge: [false, true] }, 1, false)).toEqual({ photoLarge: undefined });
+  });
+
+  it("goes with its photo when an earlier one is removed", () => {
+    const item = { photo: "a", photos: ["b", "c"], photoLarge: [false, false, true] };
+    expect(removeItemPhotoPatch(item, 0)).toMatchObject({ photo: "b", photos: ["c"], photoLarge: [false, true] });
+  });
+
+  it("keeps note and size when an edited photo replaces the original", () => {
+    const item = { photo: "a", photos: ["b"], photoNotes: ["", "note"], photoLarge: [false, true] };
+    const next = { ...item, ...replaceItemPhotoPatch(item, 1, "b2") };
+    expect(itemPhotos(next)).toEqual(["a", "b2"]);
+    expect(itemPhotoNotes(next)).toEqual(["", "note"]);
+    expect(itemPhotoLarge(next)).toEqual([false, true]);
+  });
+
+  it("refuses a replacement that duplicates another photo", () => {
+    expect(replaceItemPhotoPatch({ photo: "a", photos: ["b"] }, 1, "a")).toEqual({});
+  });
+
+  it("appends photos with their sizes, skipping ones already there", () => {
+    const item = { photo: "a", photoLarge: [true] };
+    expect(appendItemPhotosPatch(item, ["a", "b", "c"], [false, false, true]))
+      .toEqual({ photo: "a", photos: ["b", "c"], photoLarge: [true, false, true] });
   });
 });

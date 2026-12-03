@@ -11,7 +11,7 @@
 import type { ChecklistItem } from "./types";
 
 export type PhotoFields = Pick<ChecklistItem, "photo" | "photos">;
-export type PhotoNoteFields = Pick<ChecklistItem, "photo" | "photos" | "photoNotes">;
+export type PhotoNoteFields = Pick<ChecklistItem, "photo" | "photos" | "photoNotes" | "photoLarge">;
 
 /** Every field photo on the item, in the order they were added. */
 export function itemPhotos(item: PhotoFields): string[] {
@@ -58,12 +58,63 @@ export function itemPhotoNotePatch(item: PhotoNoteFields, index: number, note: s
   return { photoNotes: notesField(notes) };
 }
 
-/** The patch that takes one photo off the item, and its note with it. */
+/** The patch that takes one photo off the item, and its note and size with it. */
 export function removeItemPhotoPatch(item: PhotoNoteFields, index: number): PhotoNoteFields {
   const photos = itemPhotos(item);
   const notes = itemPhotoNotes(item);
+  const large = itemPhotoLarge(item);
   return {
     ...itemPhotosPatch(photos.filter((_, i) => i !== index)),
     photoNotes: notesField(notes.filter((_, i) => i !== index)),
+    photoLarge: largeField(large.filter((_, i) => i !== index)),
   };
+}
+
+// ── Enlarged in the report ──────────────────────────────────────────────────
+//
+// photoLarge runs alongside the photo list the same way photoNotes does: the
+// flag at a place belongs to the photo at that place, and goes with it.
+
+/** Whether each photo of the item prints enlarged. */
+export function itemPhotoLarge(item: PhotoNoteFields): boolean[] {
+  return itemPhotos(item).map((_, i) => !!item.photoLarge?.[i]);
+}
+
+/** The stored form: nothing at all when no photo is enlarged. */
+function largeField(flags: boolean[]): boolean[] | undefined {
+  const end = flags.reduce((last, f, i) => (f ? i + 1 : last), 0);
+  return end ? flags.slice(0, end) : undefined;
+}
+
+/** The patch that enlarges one photo in the report, or returns it to size. */
+export function itemPhotoLargePatch(item: PhotoNoteFields, index: number, large: boolean): Pick<ChecklistItem, "photoLarge"> {
+  const flags = itemPhotoLarge(item);
+  if (index < 0 || index >= flags.length) return { photoLarge: item.photoLarge };
+  flags[index] = large;
+  return { photoLarge: largeField(flags) };
+}
+
+/**
+ * The patch that puts an edited photo in the place of the one it was made
+ * from — same place, so its note and its size stay with it.
+ */
+export function replaceItemPhotoPatch(item: PhotoNoteFields, index: number, dataUrl: string): PhotoNoteFields {
+  const photos = itemPhotos(item);
+  if (index < 0 || index >= photos.length) return {};
+  // An edit that produced a photo already on the item would be dropped by
+  // the de-duplication below and shift every note after it; keep the old one.
+  if (photos.some((p, i) => p === dataUrl && i !== index)) return {};
+  photos[index] = dataUrl;
+  return itemPhotosPatch(photos);
+}
+
+/**
+ * The patch that adds photos at the end of the item, each with its size.
+ * Notes need nothing: a photo added at the end meets no note yet.
+ */
+export function appendItemPhotosPatch(item: PhotoNoteFields, urls: string[], large: boolean[] = []): PhotoNoteFields {
+  const before = itemPhotos(item);
+  const fresh = urls.filter((u, i) => u && !before.includes(u) && urls.indexOf(u) === i);
+  const flags = [...itemPhotoLarge(item), ...fresh.map((u) => !!large[urls.indexOf(u)])];
+  return { ...itemPhotosPatch([...before, ...fresh]), photoLarge: largeField(flags) };
 }
