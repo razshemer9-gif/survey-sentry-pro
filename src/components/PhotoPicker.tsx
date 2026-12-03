@@ -1,5 +1,5 @@
 import { useRef, useState } from "react";
-import { Camera, Maximize2, PenLine, Upload, X } from "lucide-react";
+import { Camera, Maximize2, Upload, X } from "lucide-react";
 import { fileToCompressedDataUrl } from "@/lib/image";
 import { Button } from "@/components/ui/button";
 import { PhotoEditor } from "@/components/PhotoEditor";
@@ -66,9 +66,6 @@ export function PhotoPicker({
           {editable ? (
             <button type="button" onClick={() => setEditing({ src: value, fresh: false })} className="block h-full w-full" aria-label="עריכת התמונה">
               <img src={value} alt="" className="h-full w-full object-cover" />
-              <span className="absolute bottom-2 left-2 grid h-9 w-9 place-items-center rounded-full bg-background/90 text-foreground shadow-elev">
-                <PenLine className="h-4 w-4" />
-              </span>
             </button>
           ) : (
             <img src={value} alt="" className="h-full w-full object-cover" />

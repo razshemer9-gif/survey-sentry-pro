@@ -2,7 +2,7 @@ import { reportDisplayNameOr } from "@/lib/report-name";
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useNavigate, useParams } from "react-router-dom";
-import { AlertTriangle, ArrowRight, Check, Download, RotateCcw, Eye, FileDown, Images, Loader2, PenLine, Plus, RotateCw, Save, Search, Share2, Trash2, X } from "lucide-react";
+import { AlertTriangle, ArrowRight, Check, Download, RotateCcw, Eye, FileDown, Images, Loader2, Plus, RotateCw, Save, Search, Share2, Trash2, X } from "lucide-react";
 import { v4 as uuid } from "uuid";
 import { toast } from "sonner";
 

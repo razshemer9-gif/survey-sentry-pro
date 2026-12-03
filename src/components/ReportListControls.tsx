@@ -4,34 +4,23 @@ import {
   DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { cn } from "@/lib/utils";
-import { markColor, MarkFilter } from "@/lib/report-mark";
 import { SORT_LABELS, SORT_SHORT, SortKey } from "@/lib/report-sort";
 import { SURVEY_TYPES, SurveyType } from "@/lib/types";
 
-const MARK_LABELS: Record<MarkFilter, string> = {
-  all: "הכל",
-  green: "ירוק",
-  red: "אדום",
-  none: "ללא סימון",
-};
-
 /**
- * Two menus and three dots: order, kind of survey, and the mark.
+ * Two menus: order, and kind of survey.
  *
  * They sit on one line under the search box and say what they are set to,
  * so the screen answers "why am I not seeing it?" without being opened.
  */
 export function ReportListControls({
-  sort, onSort, type, onType, mark, onMark, isDark,
+  sort, onSort, type, onType,
 }: {
   sort: SortKey;
   onSort: (next: SortKey) => void;
   /** undefined — every kind of survey. */
   type: SurveyType | undefined;
   onType: (next: SurveyType | undefined) => void;
-  mark: MarkFilter;
-  onMark: (next: MarkFilter) => void;
-  isDark: boolean;
 }) {
   const typeLabel = type ? SURVEY_TYPES.find((t) => t.id === type)?.shortLabel ?? "סוג" : "כל הסוגים";
 
@@ -62,29 +51,6 @@ export function ReportListControls({
         ))}
       </Menu>
 
-      {/* The mark is three choices, so it is three targets rather than a
-          menu that hides which one is on. */}
-      <div className="ms-auto flex items-center gap-1 rounded-full border border-[var(--home-surface-border)] bg-[var(--home-field)] p-1" role="group" aria-label="סינון לפי סימון">
-        {(["all", "green", "red", "none"] as MarkFilter[]).map((value) => (
-          <button
-            key={value}
-            type="button"
-            onClick={() => onMark(value)}
-            aria-pressed={mark === value}
-            aria-label={MARK_LABELS[value]}
-            title={MARK_LABELS[value]}
-            className={cn(
-              "grid h-7 w-7 place-items-center rounded-full text-[11px] font-bold transition-colors",
-              "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--home-cta-top)]",
-              mark === value ? "bg-[var(--home-nav-active)] text-foreground" : "text-[var(--home-muted)]",
-            )}
-          >
-            {value === "all" ? "הכל"
-              : value === "none" ? <span className="h-2.5 w-2.5 rounded-full border-2 border-current" />
-              : <span className="h-2.5 w-2.5 rounded-full" style={{ background: markColor(value, isDark) }} />}
-          </button>
-        ))}
-      </div>
     </div>
   );
 }

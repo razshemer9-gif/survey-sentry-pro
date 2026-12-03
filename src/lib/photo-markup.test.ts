@@ -61,3 +61,23 @@ describe("isNegligible", () => {
     expect(isNegligible(ring, 3)).toBe(false);
   });
 });
+
+describe("turned text", () => {
+  // 10 letters at 10px: a box of 100 + padding, across; 25 + padding, down.
+  const level: Mark = { kind: "text", color: "#fff", size: 20, x: 200, y: 200, text: "סדקסדקסדקס" };
+  const upright: Mark = { ...level, angle: Math.PI / 2 };
+
+  it("is picked up along its own length, not the level one", () => {
+    expect(hitMark(ctx, [level], 250, 200, 0)).toBe(0);
+    expect(hitMark(ctx, [level], 200, 250, 0)).toBe(-1);
+    expect(hitMark(ctx, [upright], 200, 250, 0)).toBe(0);
+    expect(hitMark(ctx, [upright], 250, 200, 0)).toBe(-1);
+  });
+
+  it("is bounded by the box it turns into", () => {
+    const a = markBounds(ctx, level), b = markBounds(ctx, upright);
+    expect(b.w).toBeCloseTo(a.h);
+    expect(b.h).toBeCloseTo(a.w);
+    expect(b.x + b.w / 2).toBeCloseTo(200);
+  });
+});

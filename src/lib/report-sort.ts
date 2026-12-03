@@ -1,5 +1,4 @@
 import { getSurveyType, SurveyReport } from "./types";
-import { MarkFilter, matchesMark } from "./report-mark";
 import type { SurveyType } from "./types";
 
 /** How a list of two hundred reports is put in an order that helps. */
@@ -34,7 +33,6 @@ export type ListView = {
   sort: SortKey;
   /** undefined — every kind of survey. */
   type?: SurveyType;
-  mark: MarkFilter;
 };
 
 export function arrangeReports(
@@ -48,7 +46,6 @@ export function arrangeReports(
     // A report written before the survey types existed counts as an
     // accessibility survey, which is what getSurveyType already decides.
     if (view.type && getSurveyType(r.surveyType).id !== view.type) return false;
-    if (!matchesMark(r, view.mark)) return false;
     if (!q) return true;
     return searchFields(r).some((value) => (value ?? "").toLowerCase().includes(q));
   });

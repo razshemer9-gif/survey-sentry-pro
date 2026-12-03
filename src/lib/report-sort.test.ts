@@ -1,6 +1,5 @@
 import { describe, expect, it } from "vitest";
 import { arrangeReports } from "./report-sort";
-import { nextMark, markLabel, matchesMark, markColor } from "./report-mark";
 import type { SurveyReport, SurveyType } from "./types";
 
 /**
@@ -24,7 +23,7 @@ const r = (
 
 const names = (rows: SurveyReport[]) => rows.map((x) => x.placeName);
 const all = (over: Partial<Parameters<typeof arrangeReports>[1]> = {}) =>
-  ({ query: "", sort: "updated" as const, mark: "all" as const, ...over });
+  ({ query: "", sort: "updated" as const, ...over });
 const fields = (x: SurveyReport) => [x.placeName, x.address];
 
 describe("ordering the list", () => {
@@ -72,8 +71,8 @@ describe("ordering the list", () => {
 
 describe("narrowing the list", () => {
   const rows = [
-    r("אולם", { surveyType: "accessibility" as SurveyType, mark: "green" }),
-    r("מרפאה", { surveyType: "welfare_inspection" as SurveyType, mark: "red" }),
+    r("אולם", { surveyType: "accessibility" as SurveyType }),
+    r("מרפאה", { surveyType: "welfare_inspection" as SurveyType }),
     r("מחסן", { surveyType: "accessibility" as SurveyType }),
     r("ישן", { surveyType: undefined }),   // written before survey types existed
   ];
@@ -83,46 +82,13 @@ describe("narrowing the list", () => {
     expect(out.sort()).toEqual(["אולם", "ישן", "מחסן"].sort());
   });
 
-  it("filters by the mark", () => {
-    expect(names(arrangeReports(rows, all({ mark: "green" }), fields))).toEqual(["אולם"]);
-    expect(names(arrangeReports(rows, all({ mark: "red" }), fields))).toEqual(["מרפאה"]);
-    expect(names(arrangeReports(rows, all({ mark: "none" }), fields)).sort()).toEqual(["ישן", "מחסן"].sort());
-    expect(arrangeReports(rows, all({ mark: "all" }), fields)).toHaveLength(4);
-  });
-
   it("searches, and narrows with the filters at the same time", () => {
-    const out = arrangeReports(rows, all({ query: "מ", type: "accessibility", mark: "none" }), fields);
+    const out = arrangeReports(rows, all({ query: "מ", type: "accessibility" }), fields);
     expect(names(out)).toEqual(["מחסן"]);
   });
 
   it("ignores the case and the spaces around a search", () => {
     const latin = [r("Clinic"), r("Depot")];
     expect(names(arrangeReports(latin, all({ query: "  cLiN " }), (x) => [x.placeName]))).toEqual(["Clinic"]);
-  });
-});
-
-describe("the mark itself", () => {
-  it("walks ללא → ירוק → אדום and round again", () => {
-    expect(nextMark(undefined)).toBe("green");
-    expect(nextMark("green")).toBe("red");
-    expect(nextMark("red")).toBeUndefined();
-  });
-
-  it("says what it is, for a screen reader and a tooltip", () => {
-    expect(markLabel(undefined)).toBe("ללא סימון");
-    expect(markLabel("green")).toBe("מסומן בירוק");
-    expect(markLabel("red")).toBe("מסומן באדום");
-  });
-
-  it("matches a report against a filter", () => {
-    expect(matchesMark(r("x", { mark: "green" }), "green")).toBe(true);
-    expect(matchesMark(r("x", { mark: "green" }), "red")).toBe(false);
-    expect(matchesMark(r("x"), "none")).toBe(true);
-    expect(matchesMark(r("x", { mark: "red" }), "all")).toBe(true);
-  });
-
-  it("has a colour for each theme", () => {
-    expect(markColor("green", true)).not.toBe(markColor("green", false));
-    expect(markColor("red", true)).toMatch(/^#/);
   });
 });
