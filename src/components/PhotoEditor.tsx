@@ -7,12 +7,14 @@ import { toast } from "sonner";
 import { cropToRect, loadImage, rotateImageDataUrl } from "@/lib/image";
 import { isMobileDevice } from "@/lib/pdf";
 import {
-  Box, drawMark, hitMark, isNegligible, Mark, MARK_COLORS, MARK_FONT, MARK_WIDTHS, markBounds, markUnit, moveMark,
+  Box, drawMark, hitMark, isLight, isNegligible, Mark, MARK_COLORS, MARK_FONT, MARK_WIDTHS, markBounds, markUnit, moveMark,
   renderMarked, scaleMark, SHAPE_LABELS, ShapeKind, stretchesFreely, TEXT_SIZES,
 } from "@/lib/photo-markup";
 import { cn } from "@/lib/utils";
 
 type Tool = "pen" | "shape" | "text" | "crop" | null;
+
+const TEXT_PLACEHOLDER = "הקלד טקסט";
 type Snapshot = { base: string; marks: Mark[] };
 /** A crop rectangle, as fractions of the photograph: 0..1 on each axis. */
 type Rect = { x: number; y: number; w: number; h: number };
@@ -70,7 +72,15 @@ export function PhotoEditor({
   const [weight, setWeight] = useState(1);
   const [shape, setShape] = useState<ShapeKind>("arrow");
   const [draft, setDraft] = useState<Mark | null>(null);
-  const [textEdit, setTextEdit] = useState<{ index: number | null; x: number; y: number; text: string } | null>(null);
+  /**
+   * The text being typed: a mark like any other, already on the photo, its
+   * words typed straight onto it — moved, resized and recoloured while the
+   * keyboard is up. `hist` is the length of the history once typing began,
+   * so a text opened and left as it was leaves no step to undo.
+   */
+  const [typing, setTyping] = useState<{ index: number; isNew: boolean; before: Mark | null; hist: number } | null>(null);
+  /** How far the photo is raised so the text being typed clears the keyboard. */
+  const [lift, setLift] = useState(0);
   const [isLarge, setIsLarge] = useState(!!large);
   const [crop, setCrop] = useState<{ start: Snapshot; rect: Rect; changed: boolean } | null>(null);
   const [confirmExit, setConfirmExit] = useState(false);
@@ -83,6 +93,8 @@ export function PhotoEditor({
   const draftRef = useRef<Mark | null>(null);
   const gesture = useRef<Gesture | null>(null);
   const pointers = useRef(new Map<number, Pt>());
+  const typingRef = useRef<HTMLTextAreaElement>(null);
+  const typingDrag = useRef<{ id: number; x: number; y: number; moved: boolean } | null>(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -126,9 +138,35 @@ export function PhotoEditor({
     const ctx = c.getContext("2d")!;
     ctx.setTransform(dpr * fit.scale, 0, 0, dpr * fit.scale, 0, 0);
     ctx.drawImage(img, 0, 0);
-    marks.forEach((m, i) => { if (textEdit?.index !== i) drawMark(ctx, m); });
+    marks.forEach((m, i) => { if (typing?.index !== i) drawMark(ctx, m); });
     if (draft) drawMark(ctx, draft);
-  }, [img, fit?.w, fit?.h, marks, draft, textEdit?.index]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [img, fit?.w, fit?.h, marks, draft, typing?.index]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // On a phone the keyboard slides over the lower half of the screen. While a
+  // text is typed, raise the photo just enough that the text stays in sight.
+  useLayoutEffect(() => {
+    if (!typing) { setLift(0); return; }
+    const vv = window.visualViewport;
+    const update = () => {
+      const el = typingRef.current;
+      if (!el) return;
+      const r = el.getBoundingClientRect();
+      const top = vv ? vv.offsetTop : 0;
+      const bottom = vv ? vv.offsetTop + vv.height : window.innerHeight;
+      setLift((cur) => {
+        const naturalTop = r.top + cur, naturalBottom = r.bottom + cur;
+        const need = Math.max(0, naturalBottom - (bottom - 16));
+        return Math.round(Math.max(0, Math.min(need, naturalTop - top - 72)));
+      });
+    };
+    update();
+    vv?.addEventListener("resize", update);
+    vv?.addEventListener("scroll", update);
+    return () => {
+      vv?.removeEventListener("resize", update);
+      vv?.removeEventListener("scroll", update);
+    };
+  }, [typing, marks]);
 
   const changed = marks.length > 0 || base !== src || isLarge !== !!large;
   const sel = selected !== null && selected < marks.length ? marks[selected] : null;
@@ -144,9 +182,11 @@ export function PhotoEditor({
   function undo() {
     const last = history[history.length - 1];
     if (!last) return;
+    setTyping(null);
     setHistory((h) => h.slice(0, -1));
     setBase(last.base);
-    setMarks(last.marks);
+    // A text that was still empty when the step was taken is no mark at all.
+    setMarks(last.marks.filter((m) => m.kind !== "text" || m.text.trim()));
     setSelected(null);
   }
 
@@ -228,6 +268,8 @@ export function PhotoEditor({
     // A handle of the selected mark.
     const handle = (e.target as HTMLElement).closest<HTMLElement>("[data-handle]")?.dataset.handle;
     if (handle && sel && selected !== null) {
+      // Resizing the text being typed keeps the keyboard up.
+      if (typing) e.preventDefault();
       if (handle === "end1" || handle === "end2") {
         gesture.current = { type: "end", index: selected, start: sel, which: handle === "end1" ? 1 : 2, pushed: false };
       } else {
@@ -236,6 +278,14 @@ export function PhotoEditor({
         const anchor = cornerPoint(box, opposite(handle as Corner));
         gesture.current = { type: "corner", index: selected, start: sel, anchor, corner, pushed: false };
       }
+      return;
+    }
+
+    // A tap anywhere but on the text being typed finishes it.
+    if (typing) {
+      endTyping();
+      setSelected(null);
+      gesture.current = null;
       return;
     }
 
@@ -272,8 +322,6 @@ export function PhotoEditor({
       draftRef.current = { kind: shape, color, width, x1: p.x, y1: p.y, x2: p.x, y2: p.y };
       setDraft(draftRef.current);
       gesture.current = { type: "draw" };
-    } else if (tool === "text") {
-      setTextEdit({ index: null, x: p.x, y: p.y, text: "" });
     }
   }
 
@@ -341,6 +389,7 @@ export function PhotoEditor({
       return;
     }
     gesture.current = null;
+    if (typing && g?.type === "corner") typingRef.current?.focus({ preventScroll: true });
 
     const d = draftRef.current;
     if (g?.type === "draw" && d) {
@@ -362,61 +411,96 @@ export function PhotoEditor({
     }
     // The first tap on a text picks it up, to move or resize it; a second
     // tap on it opens it to change the words.
-    if (g?.type === "move" && !g.moved && g.wasSelected) editText(g.index);
+    if (g?.type === "move" && !g.moved && g.wasSelected) startTyping(g.index);
   }
 
-  function editText(index: number) {
+  /** "טקסט": a new text, on the photo at once, with the keyboard up. */
+  function newText() {
+    if (!img) return;
+    const m: Mark = {
+      kind: "text", color, size: TEXT_SIZES[1] * unit,
+      // In the upper part of the photo, clear of the keyboard; it can be
+      // dragged to its place while it is typed, or afterwards.
+      x: img.naturalWidth / 2, y: img.naturalHeight * 0.35, text: "",
+    };
+    pushHistory();
+    setMarks((ms) => [...ms, m]);
+    setSelected(marks.length);
+    setTyping({ index: marks.length, isNew: true, before: null, hist: history.length + 1 });
+  }
+
+  function startTyping(index: number) {
     const m = marks[index];
     if (m?.kind !== "text") return;
+    pushHistory();
+    setSelected(index);
     setColor(m.color);
-    setWeight(weightOf(m));
-    setTextEdit({ index, x: m.x, y: m.y, text: m.text });
+    setTyping({ index, isNew: false, before: m, hist: history.length + 1 });
   }
 
-  /** "טקסט" adds one text; once it is placed the editor is back to picking
-   *  up and moving, so a tap on the photo does not start another. */
-  function closeText() {
-    setTextEdit(null);
-    if (tool === "text") setTool(null);
+  function typeText(value: string) {
+    if (!typing) return;
+    setMarks((ms) => ms.map((m, i) => (i === typing.index && m.kind === "text" ? { ...m, text: value } : m)));
   }
 
-  function commitText() {
-    const t = textEdit;
-    closeText();
+  /** The keyboard goes away; the text stays picked up, to be adjusted. */
+  function endTyping() {
+    const t = typing;
     if (!t) return;
-    const text = t.text.replace(/\s+$/, "");
-    const size = TEXT_SIZES[weight] * unit;
-    if (t.index === null) {
-      if (!text.trim()) return;
-      pushHistory();
-      setMarks((ms) => [...ms, { kind: "text", color, size, x: t.x, y: t.y, text }]);
-      setSelected(marks.length);
-      return;
-    }
-    const before = marks[t.index];
-    if (before?.kind !== "text") return;
+    setTyping(null);
+    const m = marks[t.index];
+    if (m?.kind !== "text") return;
+    const text = m.text.replace(/\s+$/, "");
+    const untouched = history.length === t.hist;
     if (!text.trim()) {
-      // Emptying a text takes it off the photo.
-      pushHistory();
+      // Nothing typed, or every word taken out: no text on the photo.
       setMarks((ms) => ms.filter((_, i) => i !== t.index));
       setSelected(null);
+      if (t.isNew && untouched) setHistory((h) => h.slice(0, -1));
       return;
     }
-    // A text resized by hand keeps its size unless another size was chosen.
-    const keptSize = weight === weightOf(before) ? before.size : size;
-    if (before.text === text && before.color === color && before.size === keptSize) return;
-    pushHistory();
-    replaceMark(t.index, { ...before, text, color, size: keptSize });
+    const done = { ...m, text };
+    if (text !== m.text) replaceMark(t.index, done);
+    if (untouched && t.before && JSON.stringify(t.before) === JSON.stringify(done)) setHistory((h) => h.slice(0, -1));
+  }
+
+  function onTypingDown(e: React.PointerEvent<HTMLTextAreaElement>) {
+    // The surface underneath must not take this touch: it places the caret,
+    // or — once it travels — drags the text.
+    e.stopPropagation();
+    typingDrag.current = { id: e.pointerId, x: e.clientX, y: e.clientY, moved: false };
+  }
+
+  function onTypingMove(e: React.PointerEvent<HTMLTextAreaElement>) {
+    const d = typingDrag.current;
+    if (!d || d.id !== e.pointerId || !fit || !typing) return;
+    if (!d.moved) {
+      if (Math.hypot(e.clientX - d.x, e.clientY - d.y) < 8) return;
+      d.moved = true;
+      e.currentTarget.setPointerCapture(e.pointerId);
+    }
+    const dx = (e.clientX - d.x) / fit.scale, dy = (e.clientY - d.y) / fit.scale;
+    d.x = e.clientX; d.y = e.clientY;
+    setMarks((ms) => ms.map((m, i) => (i === typing.index ? moveMark(m, dx, dy) : m)));
+  }
+
+  function onTypingUp(e: React.PointerEvent<HTMLTextAreaElement>) {
+    // A drag is no selection of words: the caret goes back to the end.
+    if (typingDrag.current?.moved) {
+      const n = e.currentTarget.value.length;
+      e.currentTarget.setSelectionRange(n, n);
+    }
+    typingDrag.current = null;
   }
 
   function chooseTool(next: Exclude<Tool, null>) {
+    endTyping();
     if (next === "crop") { startCrop(); return; }
     setSelected(null);
     if (next === "text") {
-      // Straight to typing, in the middle of the photo; it can be dragged
-      // to its place afterwards.
-      setTool("text");
-      if (img) setTextEdit({ index: null, x: img.naturalWidth / 2, y: img.naturalHeight / 2, text: "" });
+      // One text, typed in place; the tool is not left in hand.
+      setTool(null);
+      newText();
       return;
     }
     setTool((t) => (t === next ? null : next));
@@ -522,7 +606,7 @@ export function PhotoEditor({
   }
 
   function close() {
-    if (textEdit) { closeText(); return; }
+    if (typing) { endTyping(); return; }
     if (crop) { cancelCrop(); return; }
     if (changed) setConfirmExit(true);
     else onCancel();
@@ -535,6 +619,7 @@ export function PhotoEditor({
    */
   async function saveToGallery() {
     if (!img) return;
+    endTyping();
     setSelected(null);
     const url = current();
     const file = dataUrlToFile(url, `photo-${stamp()}.jpg`);
@@ -561,7 +646,6 @@ export function PhotoEditor({
     ? null
     : tool === "pen" ? "pen"
     : tool === "shape" ? null
-    : tool === "text" ? "לחץ על התמונה כדי להוסיף טקסט"
     : marks.length ? "לחץ על סימון כדי להזיז, לשנות גודל או למחוק"
     : "בחר כלי למטה כדי לסמן על התמונה";
 
@@ -614,7 +698,11 @@ export function PhotoEditor({
           <div
             ref={surfaceRef}
             className="absolute left-1/2 top-1/2"
-            style={{ width: fit.w, height: fit.h, transform: "translate(-50%, -50%)", touchAction: "none" }}
+            style={{
+              width: fit.w, height: fit.h, touchAction: "none",
+              transform: `translate(-50%, calc(-50% - ${lift}px))`,
+              transition: "transform 0.2s ease-out",
+            }}
             onPointerDown={onPointerDown}
             onPointerMove={onPointerMove}
             onPointerUp={onPointerUp}
@@ -622,13 +710,54 @@ export function PhotoEditor({
           >
             <canvas ref={canvasRef} className="block h-full w-full" />
 
-            {sel && selected !== null && !textEdit && (
+            {typing && sel?.kind === "text" && (() => {
+              const b = markBounds(measureCtx(), sel.text ? sel : { ...sel, text: TEXT_PLACEHOLDER });
+              const fs = sel.size * fit.scale;
+              return (
+                <textarea
+                  key={typing.index}
+                  ref={typingRef}
+                  autoFocus
+                  // Opening a text to change it puts the cursor after the
+                  // words, where an addition goes — not before them.
+                  onFocus={(e) => { const n = e.currentTarget.value.length; e.currentTarget.setSelectionRange(n, n); }}
+                  dir="rtl"
+                  value={sel.text}
+                  onChange={(e) => typeText(e.target.value)}
+                  onPointerDown={onTypingDown}
+                  onPointerMove={onTypingMove}
+                  onPointerUp={onTypingUp}
+                  onPointerCancel={onTypingUp}
+                  placeholder={TEXT_PLACEHOLDER}
+                  aria-label="הטקסט על התמונה"
+                  spellCheck={false}
+                  className="absolute resize-none overflow-hidden whitespace-pre border-0 bg-transparent p-0 text-center font-bold outline-none focus-visible:outline-none placeholder:text-white/75 placeholder:[-webkit-text-stroke:0] placeholder:[text-shadow:0_1px_3px_rgba(0,0,0,0.8)]"
+                  style={{
+                    left: b.x * fit.scale - 3,
+                    top: b.y * fit.scale,
+                    width: b.w * fit.scale + 6,
+                    height: b.h * fit.scale,
+                    padding: `${sel.size * 0.4 * fit.scale}px 0`,
+                    fontFamily: MARK_FONT,
+                    fontSize: fs,
+                    lineHeight: 1.25,
+                    color: sel.color,
+                    caretColor: sel.color,
+                    WebkitTextStroke: `${sel.size * 0.2 * fit.scale}px ${isLight(sel.color) ? "rgba(0,0,0,0.75)" : "rgba(255,255,255,0.9)"}`,
+                    paintOrder: "stroke fill",
+                    touchAction: "none",
+                  }}
+                />
+              );
+            })()}
+
+            {sel && selected !== null && (
               <Selection
                 mark={sel}
-                box={markBounds(measureCtx(), sel)}
+                box={markBounds(measureCtx(), typing && sel.kind === "text" && !sel.text ? { ...sel, text: TEXT_PLACEHOLDER } : sel)}
                 scale={fit.scale}
-                onDelete={deleteSelected}
-                onEdit={sel.kind === "text" ? () => editText(selected) : undefined}
+                onDelete={() => { setTyping(null); deleteSelected(); }}
+                onEdit={sel.kind === "text" && !typing ? () => startTyping(selected) : undefined}
               />
             )}
 
@@ -728,13 +857,15 @@ export function PhotoEditor({
               </div>
             )}
             {(sel || tool === "pen" || tool === "shape") && (
-              <StyleRow color={color} onColor={pickColor} weight={weight} onWeight={pickWeight} text={sel?.kind === "text"} />
+              <StyleRow color={color} onColor={pickColor} weight={weight} onWeight={pickWeight} noWeight={sel?.kind === "text"} />
             )}
             {sel && (
               <p className="text-center text-[12px] text-white/55">
-                {sel.kind === "text"
-                  ? "גרור להזזה · משוך בפינה לשינוי גודל · לחץ שוב לעריכה"
-                  : "גרור להזזה · משוך בפינה או בשתי אצבעות לשינוי גודל"}
+                {typing
+                  ? "גרור להזזה · משוך בפינה לשינוי גודל · לחץ מחוץ לטקסט לסיום"
+                  : sel.kind === "text"
+                    ? "גרור להזזה · משוך בפינה לשינוי גודל · לחץ שוב לעריכה"
+                    : "גרור להזזה · משוך בפינה או בשתי אצבעות לשינוי גודל"}
               </p>
             )}
             {hint === "pen" ? (
@@ -750,7 +881,7 @@ export function PhotoEditor({
             <ToolTab label="צורות" active={tool === "shape"} onClick={() => chooseTool("shape")}>
               <Shapes className="h-6 w-6" />
             </ToolTab>
-            <ToolTab label="טקסט" active={tool === "text"} onClick={() => chooseTool("text")}>
+            <ToolTab label="טקסט" active={!!typing} onClick={() => chooseTool("text")}>
               <Type className="h-6 w-6" />
             </ToolTab>
             <ToolTab label="חיתוך" onClick={() => chooseTool("crop")}>
@@ -761,45 +892,6 @@ export function PhotoEditor({
             </ToolTab>
           </div>
         </>
-      )}
-
-      {/* ── Typing a text ── */}
-      {textEdit && (
-        <TextSheet>
-          {/* Solid, so the editor's own buttons don't show through. */}
-          <div className="shrink-0 bg-black pb-3" style={{ paddingTop: "env(safe-area-inset-top, 0px)" }}>
-            <div className="flex h-14 items-center gap-2 px-3">
-              <PillButton onClick={closeText}>ביטול</PillButton>
-              <span className="flex-1" />
-              <DoneButton onClick={commitText} label="אישור" />
-            </div>
-            <div className="px-3">
-              <StyleRow color={color} onColor={setColor} weight={weight} onWeight={setWeight} text />
-            </div>
-          </div>
-          {/* Just under the colours, not in the middle of the screen: the
-              lower half is where the phone's keyboard comes up. */}
-          <div className="min-h-0 flex-1 overflow-y-auto px-6 pb-4 pt-6">
-            <textarea
-              autoFocus
-              // Opening a text to change it puts the cursor after the words,
-              // where an addition goes — not before them.
-              onFocus={(e) => { const n = e.currentTarget.value.length; e.currentTarget.setSelectionRange(n, n); }}
-              dir="auto"
-              value={textEdit.text}
-              onChange={(e) => setTextEdit({ ...textEdit, text: e.target.value })}
-              placeholder="הקלד טקסט…"
-              rows={Math.max(1, textEdit.text.split("\n").length)}
-              className="w-full resize-none border-0 bg-transparent text-center font-bold leading-tight outline-none focus-visible:outline-none placeholder:text-white/40"
-              style={{
-                color,
-                fontFamily: MARK_FONT,
-                fontSize: [22, 30, 40][weight],
-                textShadow: color === "#111111" ? "0 0 6px rgba(255,255,255,0.9)" : "0 0 6px rgba(0,0,0,0.8)",
-              }}
-            />
-          </div>
-        </TextSheet>
       )}
 
       {/* ── Leaving with changes ── */}
@@ -941,36 +1033,6 @@ function DoneButton({ onClick, disabled, busy, label }: { onClick: () => void; d
   );
 }
 
-/**
- * The sheet a text is typed on. It covers only the part of the screen the
- * keyboard leaves visible: on a phone the keyboard does not shrink the page,
- * it slides over it — and may scroll it — so the sheet follows the visual
- * viewport rather than the window.
- */
-function TextSheet({ children }: { children: React.ReactNode }) {
-  const [box, setBox] = useState<{ top: number; height: number } | null>(null);
-  useEffect(() => {
-    const vv = window.visualViewport;
-    if (!vv) return;
-    const update = () => setBox({ top: vv.offsetTop, height: vv.height });
-    update();
-    vv.addEventListener("resize", update);
-    vv.addEventListener("scroll", update);
-    return () => {
-      vv.removeEventListener("resize", update);
-      vv.removeEventListener("scroll", update);
-    };
-  }, []);
-  return (
-    <div
-      className={cn("absolute inset-x-0 z-10 flex flex-col bg-black/75", !box && "inset-y-0")}
-      style={box ? { top: box.top, height: box.height } : undefined}
-    >
-      {children}
-    </div>
-  );
-}
-
 function ToolTab({
   label, active, onClick, children,
 }: { label: string; active?: boolean; onClick: () => void; children: React.ReactNode }) {
@@ -1009,16 +1071,22 @@ function PillButton({
   );
 }
 
-/** Colour, and line weight or text size — one row, the same for every tool. */
+/**
+ * Colour, and line weight — one row, the same for every tool. A text has no
+ * weight to choose: its size is set by pulling a corner.
+ */
 function StyleRow({
-  color, onColor, weight, onWeight, text,
+  color, onColor, weight, onWeight, noWeight,
 }: {
   color: string;
   onColor: (c: string) => void;
   weight: number;
   onWeight: (w: number) => void;
-  text?: boolean;
+  noWeight?: boolean;
 }) {
+  // A tap here must not take the focus off a text being typed — that would
+  // put the keyboard away mid-word.
+  const keepFocus = (e: React.MouseEvent) => e.preventDefault();
   return (
     <div className="flex items-center justify-center gap-3">
       <div className="flex items-center gap-2">
@@ -1026,6 +1094,7 @@ function StyleRow({
           <button
             key={c}
             type="button"
+            onMouseDown={keepFocus}
             onClick={() => onColor(c)}
             aria-label={`צבע ${c}`}
             aria-pressed={color === c}
@@ -1037,28 +1106,28 @@ function StyleRow({
           />
         ))}
       </div>
-      <span className="h-6 w-px bg-white/20" aria-hidden />
-      <div className="flex items-center gap-1">
-        {[0, 1, 2].map((w) => (
-          <button
-            key={w}
-            type="button"
-            onClick={() => onWeight(w)}
-            aria-label={text ? ["טקסט קטן", "טקסט בינוני", "טקסט גדול"][w] : ["קו דק", "קו בינוני", "קו עבה"][w]}
-            aria-pressed={weight === w}
-            className={cn(
-              "grid h-8 w-8 place-items-center rounded-full transition-colors",
-              weight === w ? "bg-white/25" : "hover:bg-white/10",
-            )}
-          >
-            {text ? (
-              <span className="font-bold leading-none" style={{ fontSize: [11, 15, 19][w] }}>א</span>
-            ) : (
-              <span className="rounded-full bg-white" style={{ width: [5, 9, 13][w], height: [5, 9, 13][w] }} />
-            )}
-          </button>
-        ))}
-      </div>
+      {!noWeight && (
+        <>
+          <span className="h-6 w-px bg-white/20" aria-hidden />
+          <div className="flex items-center gap-1">
+            {[0, 1, 2].map((w) => (
+              <button
+                key={w}
+                type="button"
+                onClick={() => onWeight(w)}
+                aria-label={["קו דק", "קו בינוני", "קו עבה"][w]}
+                aria-pressed={weight === w}
+                className={cn(
+                  "grid h-8 w-8 place-items-center rounded-full transition-colors",
+                  weight === w ? "bg-white/25" : "hover:bg-white/10",
+                )}
+              >
+                <span className="rounded-full bg-white" style={{ width: [5, 9, 13][w], height: [5, 9, 13][w] }} />
+              </button>
+            ))}
+          </div>
+        </>
+      )}
     </div>
   );
 }

@@ -40,7 +40,7 @@ export function markUnit(width: number, height: number): number {
 
 /** A light colour gets a dark halo and the other way round, so text and lines
  *  stay legible over a white wall or a dark doorway alike. */
-function isLight(color: string): boolean {
+export function isLight(color: string): boolean {
   const hex = color.replace("#", "");
   if (hex.length !== 6) return false;
   const [r, g, b] = [0, 2, 4].map((i) => parseInt(hex.slice(i, i + 2), 16));
