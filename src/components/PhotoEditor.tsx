@@ -765,16 +765,21 @@ export function PhotoEditor({
 
       {/* ── Typing a text ── */}
       {textEdit && (
-        <div className="absolute inset-0 z-10 flex flex-col bg-black/75" style={{ paddingTop: "env(safe-area-inset-top, 0px)" }}>
-          <div className="flex h-16 items-center gap-2 px-3">
-            <PillButton onClick={closeText}>ביטול</PillButton>
-            <span className="flex-1" />
-            <DoneButton onClick={commitText} label="אישור" />
+        <TextSheet>
+          {/* Solid, so the editor's own buttons don't show through. */}
+          <div className="shrink-0 bg-black pb-3" style={{ paddingTop: "env(safe-area-inset-top, 0px)" }}>
+            <div className="flex h-14 items-center gap-2 px-3">
+              <PillButton onClick={closeText}>ביטול</PillButton>
+              <span className="flex-1" />
+              <DoneButton onClick={commitText} label="אישור" />
+            </div>
+            <div className="px-3">
+              <StyleRow color={color} onColor={setColor} weight={weight} onWeight={setWeight} text />
+            </div>
           </div>
-          <div className="px-3">
-            <StyleRow color={color} onColor={setColor} weight={weight} onWeight={setWeight} text />
-          </div>
-          <div className="grid flex-1 place-items-center px-6">
+          {/* Just under the colours, not in the middle of the screen: the
+              lower half is where the phone's keyboard comes up. */}
+          <div className="min-h-0 flex-1 overflow-y-auto px-6 pb-4 pt-6">
             <textarea
               autoFocus
               // Opening a text to change it puts the cursor after the words,
@@ -785,7 +790,7 @@ export function PhotoEditor({
               onChange={(e) => setTextEdit({ ...textEdit, text: e.target.value })}
               placeholder="הקלד טקסט…"
               rows={Math.max(1, textEdit.text.split("\n").length)}
-              className="w-full resize-none bg-transparent text-center font-bold leading-tight outline-none placeholder:text-white/40"
+              className="w-full resize-none border-0 bg-transparent text-center font-bold leading-tight outline-none focus-visible:outline-none placeholder:text-white/40"
               style={{
                 color,
                 fontFamily: MARK_FONT,
@@ -794,7 +799,7 @@ export function PhotoEditor({
               }}
             />
           </div>
-        </div>
+        </TextSheet>
       )}
 
       {/* ── Leaving with changes ── */}
@@ -933,6 +938,36 @@ function DoneButton({ onClick, disabled, busy, label }: { onClick: () => void; d
       {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Check className="h-4 w-4" strokeWidth={3} />}
       {label}
     </button>
+  );
+}
+
+/**
+ * The sheet a text is typed on. It covers only the part of the screen the
+ * keyboard leaves visible: on a phone the keyboard does not shrink the page,
+ * it slides over it — and may scroll it — so the sheet follows the visual
+ * viewport rather than the window.
+ */
+function TextSheet({ children }: { children: React.ReactNode }) {
+  const [box, setBox] = useState<{ top: number; height: number } | null>(null);
+  useEffect(() => {
+    const vv = window.visualViewport;
+    if (!vv) return;
+    const update = () => setBox({ top: vv.offsetTop, height: vv.height });
+    update();
+    vv.addEventListener("resize", update);
+    vv.addEventListener("scroll", update);
+    return () => {
+      vv.removeEventListener("resize", update);
+      vv.removeEventListener("scroll", update);
+    };
+  }, []);
+  return (
+    <div
+      className={cn("absolute inset-x-0 z-10 flex flex-col bg-black/75", !box && "inset-y-0")}
+      style={box ? { top: box.top, height: box.height } : undefined}
+    >
+      {children}
+    </div>
   );
 }
 
