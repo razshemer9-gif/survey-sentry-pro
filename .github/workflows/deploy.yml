@@ -27,6 +27,23 @@ jobs:
 
       - run: npm ci
 
+      # The live site must be built for the live project with a legacy anon key.
+      # The app has no fallback any more, so a missing or wrong secret must stop
+      # the deploy here, before anything reaches the gh-pages branch.
+      - name: Check production connection settings
+        env:
+          VITE_SUPABASE_URL: ${{ secrets.VITE_SUPABASE_URL }}
+          VITE_SUPABASE_ANON_KEY: ${{ secrets.VITE_SUPABASE_ANON_KEY }}
+        run: |
+          case "$VITE_SUPABASE_URL" in
+            https://dkbujtvotivpqyomyhnf.supabase.co|https://dkbujtvotivpqyomyhnf.supabase.co/) ;;
+            *) echo "VITE_SUPABASE_URL is not the live project"; exit 1 ;;
+          esac
+          case "$VITE_SUPABASE_ANON_KEY" in
+            eyJ*) ;;
+            *) echo "VITE_SUPABASE_ANON_KEY must be the legacy anon key (eyJ...)"; exit 1 ;;
+          esac
+
       - run: npm run build
         env:
           VITE_SUPABASE_URL: ${{ secrets.VITE_SUPABASE_URL }}
