@@ -38,7 +38,10 @@ const ROLE_COLORS: Record<string, string> = {
 
 export default function UserManagement() {
   const navigate = useNavigate();
-  const { user: currentUser, refreshRole } = useAuth();
+  const { user: currentUser, refreshRole, role: viewerRole } = useAuth();
+  // Only the owner changes roles (the database refuses anyone else since the
+  // role-escalation fix), so nobody else is shown the choice.
+  const viewerIsOwner = viewerRole === "owner";
   const [profiles, setProfiles] = useState<Profile[]>([]);
   const [loading, setLoading]   = useState(true);
   const [updating, setUpdating] = useState<string | null>(null);
@@ -104,7 +107,8 @@ export default function UserManagement() {
    * The key that can create a user has full run of the database, and this app
    * is a static site — anything it holds is readable by anyone who opens the
    * page. So the request goes to the create-user function, which checks that
-   * the caller is an owner or an admin before it uses that key.
+   * the caller is the owner before it uses that key (only the owner opens
+   * accounts, owner decision 05.12.2026).
    */
   const createUser = async () => {
     const email = newEmail.trim().toLowerCase();
@@ -122,7 +126,7 @@ export default function UserManagement() {
       if (error || failure) throw new Error(failure || error?.message || "שגיאה");
 
       // The name goes on straight after, as a second step rather than inside
-      // the function: an owner or admin may write any profile row, so this
+      // the function: the owner may write any profile row, so this
       // needs nothing the page does not already have. If it fails the account
       // still exists and can be named from the list below — better than
       // refusing to open an account over a greeting.
@@ -168,7 +172,9 @@ export default function UserManagement() {
       <div className="ds-stack px-4 pt-4 pb-8" dir="rtl">
 
         {/* Opening an account. Registration is closed to the public, so this
-            is the way in for a new member of the team. */}
+            is the way in for a new member of the team. Only the owner opens
+            accounts; the server function refuses anyone else. */}
+        {viewerIsOwner && (
         <Section title="פתיחת חשבון חדש" icon={UserPlus}>
           <Hint>המשתמש ייפתח כ"עובד" ויוכל להתחבר מיד. אפשר לשנות לו הרשאה ברשימה שלמטה.</Hint>
           {/* The name first, because it is the only human thing on the form —
@@ -207,6 +213,7 @@ export default function UserManagement() {
             פתח חשבון
           </Button>
         </Section>
+        )}
 
         {loading ? (
           <p className="text-center text-sm text-muted-foreground py-10">טוען...</p>
@@ -237,7 +244,7 @@ export default function UserManagement() {
                         defaultValue={p.full_name ?? ""}
                         placeholder="ללא שם — הקלד כדי להוסיף"
                         aria-label={`שם לתצוגה עבור ${p.email}`}
-                        disabled={updating === p.user_id}
+                        disabled={updating === p.user_id || (isOwner && !isSelf && !viewerIsOwner)}
                         className="h-9 font-semibold"
                         onKeyDown={(e) => { if (e.key === "Enter") e.currentTarget.blur(); }}
                         onBlur={(e) => {
@@ -257,8 +264,8 @@ export default function UserManagement() {
                     </p>
                   </div>
 
-                  {/* Own row or owner row — show badge only, no dropdown */}
-                  {isSelf || isOwner ? (
+                  {/* Own row, owner row, or a viewer who is not the owner — badge only */}
+                  {isSelf || isOwner || !viewerIsOwner ? (
                     <span
                       className={`text-xs font-semibold rounded-full px-3 py-1 shrink-0 ${ROLE_COLORS[p.role]}`}
                     >
