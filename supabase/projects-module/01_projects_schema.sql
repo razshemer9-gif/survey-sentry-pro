@@ -739,8 +739,11 @@ begin
   select current_round into v_round from projects.projects where id = p_project;
   if v_round is null or not (v_owner or v_station or v_member) then raise exception 'projects: not found'; end if;
 
-  select id into v_id from projects.messages where client_msg_id = p_client_msg_id;
+  select id into v_id from projects.messages where client_msg_id = p_client_msg_id and project_id = p_project;
   if found then return v_id; end if;                       -- a resend changes nothing
+  if exists (select 1 from projects.messages where client_msg_id = p_client_msg_id) then
+    raise exception 'projects: message id already used';   -- never hand out another project's message
+  end if;
 
   if p_kind = 'question' then
     if not (v_owner or v_station) then raise exception 'projects: only the office asks questions' using errcode = '42501'; end if;
