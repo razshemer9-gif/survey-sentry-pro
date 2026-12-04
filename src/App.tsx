@@ -7,6 +7,7 @@ import { Toaster } from "@/components/ui/toaster";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { AuthProvider, useAuth } from "@/contexts/AuthContext";
 import { importWithReload } from "@/lib/dynamic-import";
+import { projectsEnabled } from "@/lib/projects/enabled";
 
 // Route-level code splitting — each page loads only when visited.
 // Behavior and appearance are unchanged; the Suspense fallback is the same
@@ -26,6 +27,11 @@ const HoursSummary   = lazy(() => importWithReload(() => import("./pages/HoursSu
 const UserManagement = lazy(() => importWithReload(() => import("./pages/UserManagement.tsx")));
 const AuthPage       = lazy(() => importWithReload(() => import("./pages/AuthPage.tsx")));
 const SetPassword    = lazy(() => importWithReload(() => import("./pages/SetPasswordPage.tsx")));
+// Projects (SHEMER Bridge, stage 4): routed only where projectsEnabled().
+const ProjectsList   = lazy(() => importWithReload(() => import("./pages/projects/ProjectsList.tsx")));
+const NewProject     = lazy(() => importWithReload(() => import("./pages/projects/NewProject.tsx")));
+const ProjectPage    = lazy(() => importWithReload(() => import("./pages/projects/ProjectPage.tsx")));
+const ProjectPeople  = lazy(() => importWithReload(() => import("./pages/projects/ProjectPeople.tsx")));
 
 const queryClient = new QueryClient();
 
@@ -124,6 +130,14 @@ const App = () => (
                 <Route path="/standards" element={<AdminRoute><Standards /></AdminRoute>} />
                 <Route path="/admin/users" element={<AdminRoute><UserManagement /></AdminRoute>} />
                 {/* ADD ALL CUSTOM ROUTES ABOVE THE CATCH-ALL "*" ROUTE */}
+                {projectsEnabled() && (
+                  <>
+                    <Route path="/projects" element={<ProtectedRoute><ProjectsList /></ProtectedRoute>} />
+                    <Route path="/projects/new" element={<ProtectedRoute><NewProject /></ProtectedRoute>} />
+                    <Route path="/projects/people" element={<ProtectedRoute><ProjectPeople /></ProtectedRoute>} />
+                    <Route path="/projects/:id" element={<ProtectedRoute><ProjectPage /></ProtectedRoute>} />
+                  </>
+                )}
                 <Route path="*" element={<NotFound />} />
               </Routes>
             </Suspense>

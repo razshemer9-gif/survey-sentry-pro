@@ -1,0 +1,137 @@
+/**
+ * Words for the projects module.
+ *
+ * Two audiences. The worker sees only the labels the database gives him
+ * (`worker_label`): never "build", "station", a version or anything about
+ * how the plan is made. The owner sees the full status and the actions the
+ * status machine allows him (contract §8.1). These lists only decide which
+ * buttons to show; the database checks every move again.
+ */
+import type { FileRole, ProjectStatus } from "./api";
+
+export const OWNER_STATUS: Record<ProjectStatus, string> = {
+  draft: "טיוטה אצל העובד",
+  submitted: "ממתין לאישור התחלה",
+  ready_for_work: "מאושר, ממתין למחשב המשרד",
+  in_work: "בעבודה במשרד",
+  waiting_answers: "ממתין לתשובות",
+  in_review: "גרסה ממתינה לבדיקתך",
+  corrections: "בתיקון",
+  final_requested: "הופקה בקשה לקבצים סופיים",
+  awaiting_signoff: "קבצים סופיים ממתינים לאישורך",
+  approved: "אושר",
+  delivered: "נמסר",
+  closed: "סגור",
+  on_hold: "מושהה",
+  cancelled: "בוטל",
+};
+
+/** Statuses that need the owner to act. */
+export const OWNER_ATTENTION: ProjectStatus[] = ["submitted", "waiting_answers", "in_review", "awaiting_signoff"];
+
+export type OwnerFilter = "attention" | "active" | "done" | "all";
+
+export function matchesFilter(s: ProjectStatus, f: OwnerFilter): boolean {
+  if (f === "all") return true;
+  if (f === "attention") return OWNER_ATTENTION.includes(s);
+  if (f === "done") return ["approved", "delivered", "closed", "cancelled"].includes(s);
+  return !["approved", "delivered", "closed", "cancelled"].includes(s);
+}
+
+export interface OwnerAction {
+  to: ProjectStatus;
+  label: string;
+  tone: "primary" | "neutral" | "danger";
+  /** Ask for a short note before moving (kept in the project log). */
+  askNote?: boolean;
+  confirm?: string;
+}
+
+/** The owner's next moves from each status (the "approve" moves are his alone). */
+export function ownerActions(s: ProjectStatus, beforeHold: string | null): OwnerAction[] {
+  const hold: OwnerAction = { to: "on_hold", label: "השהיה", tone: "neutral" };
+  const cancel: OwnerAction = { to: "cancelled", label: "ביטול הפרויקט", tone: "danger", confirm: "לבטל את הפרויקט? אי אפשר להחזיר." };
+  switch (s) {
+    case "draft": return [cancel];
+    case "submitted": return [
+      { to: "ready_for_work", label: "אישור התחלת עבודה", tone: "primary" },
+      { to: "draft", label: "החזרה לעובד להשלמה", tone: "neutral", askNote: true },
+      hold, cancel];
+    case "ready_for_work": return [hold, cancel];
+    case "in_work": return [hold, cancel];
+    case "waiting_answers": return [
+      { to: "ready_for_work", label: "המשך עבודה עם התשובות", tone: "primary" }, hold, cancel];
+    case "in_review": return [
+      { to: "final_requested", label: "הגרסה תקינה: להפיק קבצים סופיים", tone: "primary" },
+      { to: "corrections", label: "שליחה לתיקון", tone: "neutral", askNote: true },
+      hold, cancel];
+    case "corrections": return [hold, cancel];
+    case "final_requested": return [hold, cancel];
+    case "awaiting_signoff": return [
+      { to: "approved", label: "אישור הקבצים הסופיים", tone: "primary", confirm: "לאשר את הקבצים הסופיים? האישור נרשם על שמך." },
+      { to: "corrections", label: "שליחה לתיקון", tone: "neutral", askNote: true },
+      hold, cancel];
+    case "approved": return [{ to: "delivered", label: "סימון: נמסר ללקוח", tone: "primary" }, hold];
+    case "delivered": return [
+      { to: "closed", label: "סגירת הפרויקט", tone: "primary" },
+      { to: "corrections", label: "פתיחה מחדש לתיקון", tone: "neutral", askNote: true }];
+    case "closed": return [{ to: "corrections", label: "פתיחה מחדש לתיקון", tone: "neutral", askNote: true }];
+    case "on_hold": return beforeHold
+      ? [{ to: beforeHold as ProjectStatus, label: "חידוש מההשהיה", tone: "primary" }, cancel]
+      : [cancel];
+    case "cancelled": return [];
+  }
+}
+
+/** What a worker may attach, in the order shown. */
+export const WORKER_FILE_ROLES: { role: FileRole; label: string }[] = [
+  { role: "base", label: "תוכנית בסיס (PDF או תמונה)" },
+  { role: "marking", label: "סימון ידני על התוכנית" },
+  { role: "site_photo", label: "תמונה מהשטח" },
+  { role: "aerial", label: "צילום אוויר" },
+  { role: "reference", label: "מסמך נלווה" },
+  { role: "voice", label: "הקלטה קולית" },
+  { role: "other", label: "אחר" },
+];
+
+export const ROLE_LABEL: Record<FileRole, string> = {
+  base: "תוכנית בסיס",
+  marking: "סימון",
+  site_photo: "תמונה מהשטח",
+  aerial: "צילום אוויר",
+  reference: "מסמך נלווה",
+  voice: "הקלטה",
+  other: "אחר",
+  markup_json: "נתוני סימון",
+  markup_png: "סימון על התוכנית",
+  correction_attachment: "קובץ לתיקון",
+  review_pdf: "גרסה לבדיקה",
+  final_pdf: "PDF סופי",
+  final_dwg: "DWG סופי",
+  final_dwf: "DWF סופי",
+  final_zip: "ZIP סופי",
+};
+
+/** Whether a worker may add files now (the database says the same). */
+export function workerCanAddFiles(s: ProjectStatus): boolean {
+  return s === "draft" || s === "submitted" || s === "waiting_answers";
+}
+
+/** A Hebrew date for a list line. */
+export function shortDate(iso: string | null): string {
+  if (!iso) return "לא ידוע";
+  const d = new Date(iso.length === 10 ? iso + "T00:00:00" : iso);
+  if (Number.isNaN(d.getTime())) return "לא ידוע";
+  return d.toLocaleDateString("he-IL", { day: "2-digit", month: "2-digit", year: "numeric" });
+}
+
+export function fileSize(n: number): string {
+  if (n < 1024) return `${n} B`;
+  if (n < 1024 * 1024) return `${Math.round(n / 1024)} KB`;
+  return `${(n / 1024 / 1024).toFixed(1)} MB`;
+}
+
+/** Same rule as the database's `leaks_internal`, checked before sending. */
+export function leaksInternal(text: string): boolean {
+  return /(claude|\bai\b|anthropic|בינה|סקיל|skill|session|סשן|script|סקריפט|prompt|cad-sandbox|[a-z]:\\|\\\\)/i.test(text);
+}

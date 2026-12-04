@@ -1,0 +1,308 @@
+/**
+ * The projects module (SHEMER Bridge, stage 4): everything the app says to
+ * the `projects` schema.
+ *
+ * The database is the judge of every permission. Nothing here writes a table
+ * directly: each change goes through one of the schema's functions, which
+ * checks who is asking, and every read is filtered by row level security.
+ * Every write carries an id made on the phone, so a tap repeated after a bad
+ * connection changes nothing twice.
+ *
+ * Files never travel through here: only their name, size and sha256
+ * (storage_mode = local_only). The bytes reach the office by hand.
+ */
+import { supabase } from "@/lib/supabase";
+
+export type ProjectStatus =
+  | "draft" | "submitted" | "ready_for_work" | "in_work" | "waiting_answers"
+  | "in_review" | "corrections" | "final_requested" | "awaiting_signoff"
+  | "approved" | "delivered" | "closed" | "on_hold" | "cancelled";
+
+export interface Project {
+  id: string;
+  code: string;
+  type_code: string;
+  title: string;
+  site_address: string | null;
+  event_date: string | null;
+  expected_attendance: number | null;
+  notes: string | null;
+  status: ProjectStatus;
+  status_before_hold: string | null;
+  current_round: number;
+  row_version: number;
+  created_by: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export type FileRole =
+  | "base" | "marking" | "site_photo" | "aerial" | "reference" | "voice" | "other"
+  | "markup_json" | "markup_png" | "correction_attachment"
+  | "review_pdf" | "final_pdf" | "final_dwg" | "final_dwf" | "final_zip";
+
+export interface ProjectFile {
+  id: string;
+  project_id: string;
+  round_no: number | null;
+  role: FileRole;
+  parent_file_id: string | null;
+  markup_version: number | null;
+  original_name: string;
+  mime_type: string | null;
+  size_bytes: number;
+  sha256: string;
+  transfer_state: "declared" | "in_transit" | "received_verified" | "failed" | "cancelled";
+  uploaded_by: string;
+  note: string | null;
+  created_at: string;
+}
+
+export type MessageKind = "question" | "answer" | "correction" | "note" | "lesson";
+export type AnswerType =
+  | "text" | "number_unit" | "choice" | "yes_no" | "photo" | "mark" | "unknown" | "delegate" | "skip";
+
+export interface ProjectMessage {
+  id: string;
+  project_id: string;
+  round_no: number | null;
+  kind: MessageKind;
+  audience: "worker" | "owner";
+  parent_id: string | null;
+  ref_code: string | null;
+  body: string;
+  blocking: boolean;
+  answer_type: AnswerType | null;
+  payload: Record<string, unknown> | null;
+  status: "open" | "answered" | "done" | "not_done" | "withdrawn" | "accepted" | "rejected";
+  author: string;
+  created_at: string;
+}
+
+export interface Build {
+  id: string;
+  project_id: string;
+  round_no: number | null;
+  kind: "review" | "final";
+  build_no: number;
+  revision: number | null;
+  review_file_id: string | null;
+  finish_ok: boolean | null;
+  delivery_ok: boolean | null;
+  created_at: string;
+}
+
+export interface ProjectEvent {
+  id: number;
+  project_id: string | null;
+  actor: string | null;
+  event_type: string;
+  from_status: string | null;
+  to_status: string | null;
+  detail: Record<string, unknown> | null;
+  at: string;
+}
+
+export interface Permissions {
+  user_id: string;
+  can_create_projects: boolean;
+  is_station: boolean;
+  active: boolean;
+}
+
+export interface Person {
+  user_id: string;
+  full_name: string | null;
+  email: string | null;
+  role: string | null;
+}
+
+/** The mass event is the first type the app opens (stage 4). */
+export const MASS_EVENT = "mass_event";
+
+const db = () => supabase.schema("projects");
+
+/** One Hebrew sentence for anything the database refused. */
+export class ProjectsError extends Error {
+  constructor(message: string, public readonly raw?: string, public readonly conflict = false) {
+    super(message);
+  }
+}
+
+const KNOWN: [RegExp, string][] = [
+  [/no permission to open projects/, "אין לך הרשאה לפתוח פרויקט. אפשר לבקש מהמשרד."],
+  [/conflict, the project changed/, "הפרויקט השתנה בינתיים. רעננו ונסו שוב."],
+  [/blocking questions are still open/, "יש עדיין שאלות פתוחות שצריך לענות עליהן."],
+  [/files can be added only while/, "אפשר להוסיף קבצים רק כשהפרויקט פתוח לעדכון."],
+  [/cannot move/, "הפעולה הזו לא אפשרית במצב הנוכחי."],
+  [/internal words/, "הניסוח כולל מילים פנימיות. נסחו מחדש."],
+  [/not found/, "הפרויקט לא נמצא או שאין גישה אליו."],
+  [/owner only|only the owner/, "רק מנהל המערכת יכול לבצע את הפעולה."],
+  [/no permission/, "אין הרשאה לפעולה הזו."],
+];
+
+function fail(error: { message?: string; code?: string } | null): never {
+  const raw = error?.message ?? "";
+  const hit = KNOWN.find(([re]) => re.test(raw));
+  throw new ProjectsError(hit ? hit[1] : "הפעולה לא הצליחה. בדקו את החיבור ונסו שוב.", raw, error?.code === "40001");
+}
+
+async function rpc<T>(fn: string, args: Record<string, unknown>): Promise<T> {
+  const { data, error } = await db().rpc(fn, args);
+  if (error) fail(error);
+  return data as T;
+}
+
+// ── Reads (row level security decides what comes back) ──
+
+export async function listProjects(): Promise<Project[]> {
+  const { data, error } = await db().from("projects").select("*").order("updated_at", { ascending: false });
+  if (error) fail(error);
+  return (data ?? []) as Project[];
+}
+
+export async function getProject(id: string): Promise<Project | null> {
+  const { data, error } = await db().from("projects").select("*").eq("id", id).maybeSingle();
+  if (error) fail(error);
+  return (data ?? null) as Project | null;
+}
+
+export async function listFiles(projectId: string): Promise<ProjectFile[]> {
+  const { data, error } = await db().from("files")
+    .select("id,project_id,round_no,role,parent_file_id,markup_version,original_name,mime_type,size_bytes,sha256,transfer_state,uploaded_by,note,created_at")
+    .eq("project_id", projectId).order("created_at");
+  if (error) fail(error);
+  return (data ?? []) as ProjectFile[];
+}
+
+export async function listMessages(projectId: string): Promise<ProjectMessage[]> {
+  const { data, error } = await db().from("messages").select("*").eq("project_id", projectId).order("created_at");
+  if (error) fail(error);
+  return (data ?? []) as ProjectMessage[];
+}
+
+/** Owner and the PC only; a worker gets an empty list. */
+export async function listBuilds(projectId: string): Promise<Build[]> {
+  const { data, error } = await db().from("builds")
+    .select("id,project_id,round_no,kind,build_no,revision,review_file_id,finish_ok,delivery_ok,created_at")
+    .eq("project_id", projectId).order("created_at");
+  if (error) fail(error);
+  return (data ?? []) as Build[];
+}
+
+/** Owner only. */
+export async function listEvents(projectId: string): Promise<ProjectEvent[]> {
+  const { data, error } = await db().from("events").select("*").eq("project_id", projectId)
+    .order("at", { ascending: false }).limit(100);
+  if (error) fail(error);
+  return (data ?? []) as ProjectEvent[];
+}
+
+export async function workerLabel(projectId: string): Promise<string | null> {
+  return rpc<string | null>("worker_label", { p_project: projectId });
+}
+
+/** What I may do here: open projects, and whether I am the owner. */
+export async function myAccess(userId: string): Promise<{ isOwner: boolean; canCreate: boolean }> {
+  const isOwner = await rpc<boolean>("is_owner", {});
+  if (isOwner) return { isOwner, canCreate: true };
+  const { data, error } = await db().from("user_permissions")
+    .select("can_create_projects,active").eq("user_id", userId).maybeSingle();
+  if (error) fail(error);
+  const row = data as { can_create_projects: boolean; active: boolean } | null;
+  return { isOwner: false, canCreate: !!row && row.can_create_projects && row.active };
+}
+
+export async function storageMode(): Promise<string> {
+  const cfg = await rpc<{ storage_mode: string }>("client_config", {});
+  return cfg?.storage_mode ?? "local_only";
+}
+
+/** Owner only: everyone, their app role and their projects permissions. */
+export async function listPeople(): Promise<{ people: Person[]; perms: Permissions[] }> {
+  const [p, q] = await Promise.all([
+    supabase.from("profiles").select("user_id,full_name,email,role").order("full_name"),
+    db().from("user_permissions").select("user_id,can_create_projects,is_station,active"),
+  ]);
+  if (p.error) fail(p.error);
+  if (q.error) fail(q.error);
+  return { people: (p.data ?? []) as Person[], perms: (q.data ?? []) as Permissions[] };
+}
+
+// ── Writes (through the schema's functions only) ──
+
+export interface ProjectDetails {
+  title: string;
+  site_address: string | null;
+  event_date: string | null;
+  expected_attendance: number | null;
+  notes: string | null;
+}
+
+export async function createProject(requestId: string, type: string, d: ProjectDetails): Promise<Project> {
+  return rpc<Project>("create_project", {
+    p_client_request_id: requestId, p_type: type, p_title: d.title,
+    p_site_address: d.site_address, p_event_date: d.event_date,
+    p_expected_attendance: d.expected_attendance, p_notes: d.notes,
+  });
+}
+
+export async function updateDetails(p: Project, d: ProjectDetails): Promise<Project> {
+  return rpc<Project>("update_details", {
+    p_project: p.id, p_expected_version: p.row_version, p_title: d.title,
+    p_site_address: d.site_address, p_event_date: d.event_date,
+    p_expected_attendance: d.expected_attendance, p_notes: d.notes,
+  });
+}
+
+export async function setStatus(p: Project, to: ProjectStatus, note?: string): Promise<Project> {
+  return rpc<Project>("set_status", {
+    p_project: p.id, p_to: to, p_expected_version: p.row_version, p_note: note ?? null,
+  });
+}
+
+export interface RegisterResult {
+  file_id: string;
+  duplicate: boolean;
+  repeat: boolean;
+  transfer_state: string;
+}
+
+export async function registerFile(args: {
+  projectId: string; clientFileId: string; role: FileRole; name: string; mime: string | null;
+  size: number; sha256: string; parentFileId?: string | null; markupVersion?: number | null; note?: string | null;
+}): Promise<RegisterResult> {
+  return rpc<RegisterResult>("register_file", {
+    p_project: args.projectId, p_client_file_id: args.clientFileId, p_role: args.role,
+    p_original_name: args.name, p_mime_type: args.mime, p_size_bytes: args.size, p_sha256: args.sha256,
+    p_parent_file_id: args.parentFileId ?? null, p_markup_version: args.markupVersion ?? null,
+    p_note: args.note ?? null,
+  });
+}
+
+export async function postMessage(args: {
+  projectId: string; clientMsgId: string; kind: MessageKind; audience: "worker" | "owner"; body: string;
+  parent?: string | null; refCode?: string | null; blocking?: boolean; answerType?: AnswerType | null;
+  payload?: Record<string, unknown> | null;
+}): Promise<string> {
+  return rpc<string>("post_message", {
+    p_project: args.projectId, p_client_msg_id: args.clientMsgId, p_kind: args.kind,
+    p_audience: args.audience, p_body: args.body, p_parent: args.parent ?? null,
+    p_ref_code: args.refCode ?? null, p_blocking: args.blocking ?? false,
+    p_answer_type: args.answerType ?? null, p_payload: args.payload ?? null,
+  });
+}
+
+export async function setMessageStatus(messageId: string, status: ProjectMessage["status"]): Promise<void> {
+  await rpc<null>("set_message_status", { p_message: messageId, p_status: status });
+}
+
+export async function setUserPermissions(userId: string, canCreate: boolean, isStation: boolean, active: boolean): Promise<void> {
+  await rpc<null>("set_user_permissions", {
+    p_user: userId, p_can_create: canCreate, p_is_station: isStation, p_active: active,
+  });
+}
+
+export async function addMember(projectId: string, userId: string, role: "requester" | "field"): Promise<void> {
+  await rpc<null>("add_member", { p_project: projectId, p_user: userId, p_role: role });
+}

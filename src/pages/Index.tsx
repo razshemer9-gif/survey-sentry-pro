@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
-import { Plus, Calculator, CalendarDays, ChevronLeft, Clock, ExternalLink, UserRound } from "lucide-react";
+import { Plus, Calculator, CalendarDays, ChevronLeft, Clock, ExternalLink, FolderKanban, UserRound } from "lucide-react";
+import { projectsEnabled } from "@/lib/projects/enabled";
 import { AppShell } from "@/components/AppShell";
 import {
   Dialog, DialogContent, DialogHeader, DialogTitle,
@@ -272,6 +273,22 @@ const Index = () => {
             <span className="whitespace-nowrap">שעות נוספות</span>
           </span>
         </Link>
+
+        {/* Projects (SHEMER Bridge, stage 4): only where the build turns the
+            module on, and never against the live database (projects/enabled). */}
+        {projectsEnabled() && (
+          <Link
+            to="/projects"
+            className="home-cta mt-3 flex h-16 w-full items-center justify-center rounded-[28px] text-[21px] font-extrabold text-white transition-[transform,filter] active:scale-[0.99] active:brightness-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:ring-[var(--home-cta-top)] focus-visible:ring-offset-[hsl(var(--home-bg-top))]"
+          >
+            <span className="home-cta-row">
+              <span aria-hidden className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-white/15">
+                <FolderKanban className="h-5 w-5" />
+              </span>
+              <span className="whitespace-nowrap">פרויקטים</span>
+            </span>
+          </Link>
+        )}
 
       </div>
 
