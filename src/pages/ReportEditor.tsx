@@ -1481,7 +1481,6 @@ export default function ReportEditor() {
                         documentation: v ? true : undefined,
                         ...(v ? { includeInCost: false, priority: undefined } : {}),
                       })}
-                      description="תמונה שמתארת את המקום או האירוע. תודפס בנפרד, בלי מספור ממצא ובלי עלות."
                     >
                       <span className="font-semibold">תיעוד, לא ליקוי</span>
                     </CheckOption>

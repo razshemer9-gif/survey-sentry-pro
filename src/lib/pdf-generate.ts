@@ -7,6 +7,34 @@ import { isMobileDevice } from "./pdf";
 import { computeSlices } from "./pdf-slices";
 
 /**
+ * How long one step of drawing may take before the report is given up on.
+ *
+ * Nothing here used to have a limit: one photograph that never finished
+ * loading — on a phone, under memory pressure, or a stored link that never
+ * answers — left the button on "מפיק 2 מתוך 5…" for good, and the reports
+ * after it were never made. A step that overruns now fails this report with
+ * an error instead, so the editor says so and a list of reports goes on to
+ * the next one. The limits are far above what a working step takes, even
+ * for a long report on an old phone.
+ */
+const IMAGES_TIMEOUT_MS = 20_000;
+const CAPTURE_TIMEOUT_MS = 60_000;
+
+function withDeadline<T>(work: Promise<T>, ms: number, what: string): Promise<T> {
+  let timer: ReturnType<typeof setTimeout>;
+  const late = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => {
+      // html2canvas draws from a copy of the page in a hidden iframe and
+      // removes it only when it finishes; one that never finishes would
+      // otherwise stay behind, holding every image in it.
+      document.querySelectorAll("iframe.html2canvas-container").forEach((f) => f.remove());
+      reject(new Error(`[PDF] ${what} timed out after ${ms / 1000}s`));
+    }, ms);
+  });
+  return Promise.race([work, late]).finally(() => clearTimeout(timer));
+}
+
+/**
  * The finished report: the file to share, and every page as it was drawn.
  *
  * The pages come back because the consultant reads the report before sending
@@ -63,15 +91,19 @@ export async function generateReportPdf(
 
   // ── Wait for images ──────────────────────────────────────────────────────
   const imgs = Array.from(element.querySelectorAll<HTMLImageElement>("img"));
-  await Promise.all(
-    imgs.map((img) =>
-      img.complete
-        ? Promise.resolve()
-        : new Promise<void>((res) => {
-            img.onload = () => res();
-            img.onerror = () => res();
-          }),
+  await withDeadline(
+    Promise.all(
+      imgs.map((img) =>
+        img.complete
+          ? Promise.resolve()
+          : new Promise<void>((res) => {
+              img.addEventListener("load", () => res(), { once: true });
+              img.addEventListener("error", () => res(), { once: true });
+            }),
+      ),
     ),
+    IMAGES_TIMEOUT_MS,
+    `${imgs.filter((img) => !img.complete).length} image(s) still loading`,
   );
 
   const PX_TO_MM = 25.4 / 96;
@@ -93,14 +125,14 @@ export async function generateReportPdf(
   const GAP_PX = 6;
   if (footerEl) {
     footerHpx = Math.ceil(footerEl.getBoundingClientRect().height);
-    const fCanvas = await html2canvas(footerEl, {
+    const fCanvas = await withDeadline(html2canvas(footerEl, {
       scale: scaleForFooter,
       backgroundColor: "#ffffff",
       useCORS: true,
       windowWidth: element.scrollWidth,
       width: element.scrollWidth,
       height: footerHpx,
-    });
+    }), CAPTURE_TIMEOUT_MS, "footer capture");
     footerData = fCanvas.toDataURL("image/jpeg", 0.95);
     // Remove from content flow so it isn't rendered inline in the slices.
     footerEl.style.display = "none";
@@ -192,14 +224,14 @@ export async function generateReportPdf(
         requestAnimationFrame(() => requestAnimationFrame(() => r())),
       );
 
-      const canvas = await html2canvas(container, {
+      const canvas = await withDeadline(html2canvas(container, {
         scale,
         backgroundColor: "#ffffff",
         useCORS:         true,
         windowWidth:     elWidth,
         width:           elWidth,
         height:          pageH,
-      });
+      }), CAPTURE_TIMEOUT_MS, `page ${i + 1} capture`);
 
       const imgData = canvas.toDataURL("image/jpeg", 0.95);
       pages.push(imgData);

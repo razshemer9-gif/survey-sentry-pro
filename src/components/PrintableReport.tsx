@@ -62,6 +62,12 @@ const BANNER_H = 123; // 794px page / 6.455
  * those two limits; html2canvas does not draw object-fit.
  */
 const LARGE_PHOTO_MAX_H = 600;
+/**
+ * A photo that was not marked to print enlarged stays well under one that
+ * was. Drawn at the full width of its column with no limit, a portrait photo
+ * alone on a card came out taller than an enlarged one beside it.
+ */
+const REGULAR_PHOTO_MAX_H = 340;
 const LargePhoto = ({ src, alt, radius = 8, maxHeight = LARGE_PHOTO_MAX_H }: { src: string; alt: string; radius?: number; maxHeight?: number }) => (
   <img
     src={src}
@@ -329,7 +335,7 @@ export const PrintableReport = forwardRef<HTMLDivElement, Props>(({ report, sett
                           key={i}
                           src={p}
                           alt="מצב קיים"
-                          style={{ width: "100%", height: "auto", display: "block", borderRadius: 8, border: "1px solid #e2e8f0" }}
+                          style={{ maxWidth: "100%", maxHeight: REGULAR_PHOTO_MAX_H, width: "auto", height: "auto", display: "block", margin: "0 auto", borderRadius: 8, border: "1px solid #e2e8f0", boxSizing: "border-box" }}
                         />
                       ))}
                     </div>
@@ -1784,7 +1790,7 @@ export const PrintableReport = forwardRef<HTMLDivElement, Props>(({ report, sett
                         </div>
                       ) : (
                         <img key={i} src={p} alt={item.title || ""} crossOrigin="anonymous"
-                          style={{ width: "100%", height: "auto", display: "block", borderRadius: 8, border: "1px solid #e2e8f0" }} />
+                          style={{ maxWidth: "100%", maxHeight: REGULAR_PHOTO_MAX_H, width: "auto", height: "auto", display: "block", margin: "0 auto", borderRadius: 8, border: "1px solid #e2e8f0", boxSizing: "border-box" }} />
                       ))}
                     </div>
                   </div>
