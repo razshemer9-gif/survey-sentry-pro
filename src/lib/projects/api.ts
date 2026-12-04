@@ -27,6 +27,8 @@ export interface Project {
   event_date: string | null;
   expected_attendance: number | null;
   notes: string | null;
+  /** The essential details of the type (mass event: the company intake form). */
+  details: EventDetails;
   status: ProjectStatus;
   status_before_hold: string | null;
   current_round: number;
@@ -34,6 +36,27 @@ export interface Project {
   created_by: string;
   created_at: string;
   updated_at: string;
+}
+
+export type YesNo = "yes" | "no";
+export type Placement = "marked" | "you_place" | "none";
+
+/** Lines of the company intake form (אירועים המוניים/_SYSTEM/references/intake-form.md). */
+export interface EventDetails {
+  date_mode?: "date" | "multi_year";
+  stage?: YesNo;
+  stage_details?: string;
+  pa?: YesNo;
+  emergency_lighting?: YesNo;
+  /** Capacity per use, when there are several (e.g. events / sport). */
+  uses?: string;
+  /** Written drawing instructions. */
+  instructions_text?: string;
+  place_hapak?: Placement;
+  place_aran?: Placement;
+  place_ev_staging?: Placement;
+  place_info_point?: Placement;
+  place_crowd_buffer?: Placement;
 }
 
 export type FileRole =
@@ -130,6 +153,8 @@ export class ProjectsError extends Error {
 }
 
 const KNOWN: [RegExp, string][] = [
+  [/essentials missing/, "חסרים פרטי חובה. השלימו אותם ונסו שוב."],
+  [/linked file is not a base plan of this project/, "אפשר לקשר רק לתוכנית בסיס של הפרויקט הזה."],
   [/no permission to open projects/, "אין לך הרשאה לפתוח פרויקט. אפשר לבקש מהמשרד."],
   [/conflict, the project changed/, "הפרויקט השתנה בינתיים. רעננו ונסו שוב."],
   [/blocking questions are still open/, "יש עדיין שאלות פתוחות שצריך לענות עליהן."],
@@ -253,6 +278,15 @@ export async function updateDetails(p: Project, d: ProjectDetails): Promise<Proj
     p_site_address: d.site_address, p_event_date: d.event_date,
     p_expected_attendance: d.expected_attendance, p_notes: d.notes,
   });
+}
+
+export async function setDetails(p: Project, details: EventDetails): Promise<Project> {
+  return rpc<Project>("set_details", { p_project: p.id, p_expected_version: p.row_version, p_details: details });
+}
+
+/** What is still missing before the project may go for review or drawing (empty = nothing). */
+export async function missingEssentials(projectId: string): Promise<string[]> {
+  return (await rpc<string[] | null>("missing_essentials", { p_project: projectId })) ?? [];
 }
 
 export async function setStatus(p: Project, to: ProjectStatus, note?: string): Promise<Project> {

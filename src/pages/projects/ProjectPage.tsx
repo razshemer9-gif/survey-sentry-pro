@@ -1,26 +1,37 @@
 /**
- * One project. The worker: details, files (with markup and voice), questions
- * from the office, messages, and "send for review". The owner: the same, and
- * below it the management panel.
+ * One project. Three kinds of information, each in its own place:
+ * 1. פרטי חובה ומלל חופשי (the intake form's lines),
+ * 2. תוכנית בסיס (what the drawing is drawn on),
+ * 3. הוראות שרטוט (what to draw: marks, photos, sketches, text).
+ * Then questions from the office, messages and "send for review". The owner
+ * sees the same, and below it the management panel.
+ *
+ * While a required detail is missing, the list of what is missing is shown at
+ * the top and the project cannot be sent or approved for drawing (the
+ * database refuses it too).
  */
 import { useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Info, Loader2, Pencil, RefreshCw, Send } from "lucide-react";
+import { ClipboardCheck, Info, Loader2, Pencil, RefreshCw, Send } from "lucide-react";
 import { toast } from "sonner";
 import { AppShell } from "@/components/AppShell";
 import { Hint, PageHeader, Section } from "@/components/ds";
 import {
-  getProject, listFiles, listMessages, setStatus, updateDetails, workerLabel, type Project, type ProjectDetails,
+  getProject, listFiles, listMessages, missingEssentials, setDetails, setStatus, updateDetails, workerLabel,
+  type EventDetails, type Project,
 } from "@/lib/projects/api";
 import { OWNER_STATUS, shortDate, workerCanAddFiles } from "@/lib/projects/labels";
 import { useAuth } from "@/contexts/AuthContext";
 import { cn } from "@/lib/utils";
-import { cleanDetails, DetailsForm } from "./DetailsForm";
-import { FilesSection } from "./FilesSection";
+import { cleanForm, DetailsForm, formOf, PLACEMENTS, type FormValue } from "./DetailsForm";
+import { BaseSection, InstructionsSection, OfficeFilesSection, SendToOffice, unsentCount } from "./FilesSection";
 import { NotesSection, QuestionsSection } from "./MessagesSection";
 import { OwnerPanel } from "./OwnerPanel";
 import { CTA, DANGER, errorText, Problem, QUIET, Spinner, StatusChip, useProjectsAccess } from "./shared";
+
+/** Before drawing starts, the list matters; after, it is history. */
+const BEFORE_DRAWING: Project["status"][] = ["draft", "submitted", "waiting_answers", "on_hold"];
 
 export default function ProjectPage() {
   const { id = "" } = useParams();
@@ -33,9 +44,17 @@ export default function ProjectPage() {
   // Polled: the office moves the project on its own (answers, versions).
   const project = useQuery({ queryKey: ["projects", "one", id], queryFn: () => getProject(id), enabled: !!id, refetchInterval: 20_000 });
   const p = project.data ?? null;
-  const files = useQuery({ queryKey: ["projects", "files", id, p?.row_version], queryFn: () => listFiles(id), enabled: !!p });
+  // Polled too: "received at the office" changes a file, not the project.
+  const files = useQuery({ queryKey: ["projects", "files", id, p?.row_version], queryFn: () => listFiles(id), enabled: !!p, refetchInterval: 20_000 });
   const messages = useQuery({ queryKey: ["projects", "messages", id, p?.row_version], queryFn: () => listMessages(id), enabled: !!p });
   const label = useQuery({ queryKey: ["projects", "label", id, p?.row_version, messages.dataUpdatedAt], queryFn: () => workerLabel(id), enabled: !!p && !isOwner });
+  const missing = useQuery({
+    queryKey: ["projects", "missing", id, p?.row_version, files.dataUpdatedAt],
+    queryFn: () => missingEssentials(id),
+    enabled: !!p,
+  });
+
+  const [textDirty, setTextDirty] = useState(false);
 
   const refresh = () => {
     void qc.invalidateQueries({ queryKey: ["projects"] });
@@ -44,6 +63,9 @@ export default function ProjectPage() {
   const isRequester = !!p && !!user && p.created_by === user.id;
   const canEdit = !!p && ((isOwner && !["closed", "cancelled"].includes(p.status)) || (isRequester && p.status === "draft"));
   const canAddFiles = !!p && (isOwner ? !["closed", "cancelled"].includes(p.status) : workerCanAddFiles(p.status));
+  const fileList = files.data ?? [];
+  // Unknown (still loading) counts as "not ready": never unlock a button on a guess.
+  const missingList = missing.data ?? (missing.isSuccess ? [] : null);
 
   return (
     <AppShell>
@@ -70,17 +92,25 @@ export default function ProjectPage() {
               <StatusChip tone="neutral">{isOwner ? OWNER_STATUS[p.status] : label.data ?? "…"}</StatusChip>
             </div>
 
+            {BEFORE_DRAWING.includes(p.status) && missingList && missingList.length > 0 && <MissingList items={missingList} />}
+
             <QuestionsSection project={p} messages={messages.data ?? []} isOwner={isOwner} onChanged={refresh} />
 
             <DetailsSection p={p} canEdit={canEdit} onSaved={refresh} />
 
-            <FilesSection project={p} files={files.data ?? []} canAdd={canAddFiles} onChanged={refresh} />
+            <BaseSection project={p} files={fileList} canAdd={canAddFiles} onChanged={refresh} />
+
+            <InstructionsSection project={p} files={fileList} canAdd={canAddFiles} canEditText={canEdit} onChanged={refresh} onTextDirty={setTextDirty} />
+
+            <SendToOffice project={p} files={fileList} />
+
+            {isOwner && <OfficeFilesSection files={fileList} />}
 
             <NotesSection project={p} messages={messages.data ?? []} onChanged={refresh} />
 
-            {!isOwner && isRequester && <WorkerActions p={p} filesCount={(files.data ?? []).length} onChanged={refresh} />}
+            {!isOwner && isRequester && <WorkerActions p={p} missing={missingList} textDirty={textDirty} unsent={unsentCount(fileList)} onChanged={refresh} />}
 
-            {isOwner && <OwnerPanel project={p} files={files.data ?? []} messages={messages.data ?? []} onChanged={refresh} />}
+            {isOwner && <OwnerPanel project={p} files={fileList} messages={messages.data ?? []} missing={missingList ?? ["…"]} unsent={unsentCount(fileList)} onChanged={refresh} />}
           </>
         )}
       </div>
@@ -88,25 +118,48 @@ export default function ProjectPage() {
   );
 }
 
+function MissingList({ items }: { items: string[] }) {
+  return (
+    <div className="rounded-2xl border border-amber-300 bg-amber-50 p-3 dark:border-amber-500/40 dark:bg-amber-500/10" role="status">
+      <p className="flex items-center gap-1.5 text-sm font-bold text-amber-900 dark:text-amber-200">
+        <ClipboardCheck className="h-4 w-4" /> חסר לפני שאפשר להתחיל לשרטט:
+      </p>
+      <ul className="mt-1.5 list-disc space-y-0.5 ps-5 text-sm text-amber-900 dark:text-amber-200">
+        {items.map((m) => <li key={m}>{m}</li>)}
+      </ul>
+    </div>
+  );
+}
+
+const YN: Record<string, string> = { yes: "כן", no: "לא" };
+const PLACE_HE: Record<string, string> = { marked: "מסומן בהוראות", you_place: "המשרד ימקם", none: "לא לשרטט" };
+
 function DetailsSection({ p, canEdit, onSaved }: { p: Project; canEdit: boolean; onSaved: () => void }) {
-  const [editing, setEditing] = useState<ProjectDetails | null>(null);
+  // The project as it was when editing began: its row_version guards against
+  // overwriting a change someone else saved meanwhile.
+  const [editing, setEditing] = useState<{ form: FormValue; from: Project } | null>(null);
   const [busy, setBusy] = useState(false);
 
   async function save() {
     if (!editing) return;
-    const d = cleanDetails(editing);
-    if (!d.title) {
+    const d = cleanForm(editing.form);
+    if (!d.base.title) {
       toast.error("צריך שם לאירוע");
       return;
     }
     setBusy(true);
     try {
-      await updateDetails(p, d);
+      const after = await updateDetails(editing.from, d.base);
+      // The written instructions live in the same store; keep them as they are.
+      const event: EventDetails = { ...d.event, instructions_text: after.details?.instructions_text };
+      if (!event.instructions_text) delete event.instructions_text;
+      await setDetails(after, event);
       setEditing(null);
       toast.success("הפרטים נשמרו");
       onSaved();
     } catch (err) {
       toast.error(errorText(err));
+      onSaved();
     } finally {
       setBusy(false);
     }
@@ -114,50 +167,57 @@ function DetailsSection({ p, canEdit, onSaved }: { p: Project; canEdit: boolean;
 
   if (editing) {
     return (
-      <Section title="פרטי האירוע" icon={Info}>
-        <DetailsForm value={editing} onChange={setEditing} />
+      <Section title="פרטי חובה ומלל חופשי" icon={Info}>
+        <DetailsForm value={editing.form} onChange={(form) => setEditing({ ...editing, form })} />
         <div className="grid grid-cols-2 gap-2">
           <button className={QUIET} onClick={save} disabled={busy}>{busy && <Loader2 className="h-4 w-4 animate-spin" />} שמירה</button>
-          <button className={QUIET} onClick={() => setEditing(null)}>ביטול</button>
+          <button className={QUIET} onClick={() => setEditing(null)} disabled={busy}>ביטול</button>
         </div>
       </Section>
     );
   }
 
+  const d = p.details ?? {};
   const row = (k: string, v: React.ReactNode) => (
-    <div className="flex gap-3 text-sm">
+    <div key={k} className="flex gap-3 text-sm">
       <dt className="w-28 shrink-0 text-muted-foreground">{k}</dt>
-      <dd className="min-w-0 flex-1 whitespace-pre-wrap font-semibold">{v}</dd>
+      <dd className="min-w-0 flex-1 whitespace-pre-wrap font-semibold" dir="auto">{v}</dd>
     </div>
   );
   const unknown = <span className="font-normal text-muted-foreground">לא ידוע</span>;
+  const date = d.date_mode === "multi_year" ? "תוכנית רב שנתית" : p.event_date ? shortDate(p.event_date) : unknown;
 
   return (
     <Section
-      title="פרטי האירוע"
+      title="פרטי חובה ומלל חופשי"
       icon={Info}
       actions={canEdit ? (
-        <button
-          className="flex items-center gap-1 text-xs font-bold text-primary"
-          onClick={() => setEditing({ title: p.title, site_address: p.site_address, event_date: p.event_date, expected_attendance: p.expected_attendance, notes: p.notes })}
-        >
+        <button className="flex min-h-11 items-center gap-1 px-2 text-sm font-bold text-primary" onClick={() => setEditing({ form: formOf(p), from: p })}>
           <Pencil className="h-3.5 w-3.5" /> עריכה
         </button>
       ) : undefined}
     >
       <dl className="space-y-2">
         {row("סוג", "אירוע המוני")}
-        {row("מקום", p.site_address ?? unknown)}
-        {row("תאריך", p.event_date ? shortDate(p.event_date) : unknown)}
-        {row("משתתפים", p.expected_attendance != null ? p.expected_attendance.toLocaleString("he-IL") : unknown)}
-        {row("הערות", p.notes ?? unknown)}
+        {row("כתובת", p.site_address ?? unknown)}
+        {row("מועד", date)}
+        {row("כמות קהל", p.expected_attendance != null ? p.expected_attendance.toLocaleString("he-IL") : unknown)}
+        {d.uses && row("לפי שימוש", d.uses)}
+        {row("במה", d.stage ? `${YN[d.stage]}${d.stage === "yes" ? ` · ${d.stage_details ?? "מידות ומיקום: לא ידוע"}` : ""}` : unknown)}
+        {row("כריזה", d.pa ? YN[d.pa] : unknown)}
+        {row("תאורת חירום", d.emergency_lighting ? YN[d.emergency_lighting] : unknown)}
+        {PLACEMENTS.map((pl) => row(pl.label, d[pl.key] ? PLACE_HE[d[pl.key] as string] : unknown))}
+        {row("מלל חופשי", p.notes ?? unknown)}
       </dl>
     </Section>
   );
 }
 
-function WorkerActions({ p, filesCount, onChanged }: { p: Project; filesCount: number; onChanged: () => void }) {
+function WorkerActions({ p, missing, textDirty, unsent, onChanged }: {
+  p: Project; missing: string[] | null; textDirty: boolean; unsent: number; onChanged: () => void;
+}) {
   const [busy, setBusy] = useState(false);
+  const blocked = missing === null || missing.length > 0 || textDirty;
 
   async function go(to: Project["status"], confirmText?: string) {
     if (confirmText && !window.confirm(confirmText)) return;
@@ -177,8 +237,10 @@ function WorkerActions({ p, filesCount, onChanged }: { p: Project; filesCount: n
   if (p.status === "draft") {
     return (
       <div className="space-y-2">
-        {filesCount === 0 && <Hint>כדאי לצרף לפחות תוכנית בסיס או סימון לפני השליחה.</Hint>}
-        <button className={CTA} disabled={busy} onClick={() => go("submitted")}>
+        {missing && missing.length > 0 && <Hint>אפשר לשלוח לבדיקה אחרי שמשלימים את מה שחסר (ברשימה למעלה).</Hint>}
+        {textDirty && <Hint>יש הוראות בכתב שעוד לא נשמרו. שמרו אותן קודם.</Hint>}
+        {unsent > 0 && <Hint>{unsent === 1 ? "קובץ אחד עוד לא התקבל" : `${unsent} קבצים עוד לא התקבלו`} במשרד. אחרי השליחה לבדיקה, העבירו אותם בכפתור "העברת הקבצים למשרד".</Hint>}
+        <button className={CTA} disabled={busy || blocked} onClick={() => go("submitted")}>
           {busy ? <Loader2 className="h-5 w-5 animate-spin" /> : <Send className="h-5 w-5" />} שליחה לבדיקה
         </button>
         <button className={DANGER} disabled={busy} onClick={() => go("cancelled", "לבטל את הטיוטה?")}>ביטול הטיוטה</button>

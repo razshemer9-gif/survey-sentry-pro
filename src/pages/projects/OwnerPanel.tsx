@@ -28,10 +28,17 @@ const EVENT_LABEL: Record<string, string> = {
   message: "הודעה", message_status: "עדכון הודעה", build: "גרסה", member: "שיוך עובד",
 };
 
-export function OwnerPanel({ project, files, messages, onChanged }: {
+/** Moves the database refuses while a required detail is missing. */
+const GATED: Project["status"][] = ["submitted", "ready_for_work"];
+
+export function OwnerPanel({ project, files, messages, missing, unsent, onChanged }: {
   project: Project;
   files: ProjectFile[];
   messages: ProjectMessage[];
+  /** Required details still missing (empty = complete). */
+  missing: string[];
+  /** Worker files the office has not verified yet. */
+  unsent: number;
   onChanged: () => void;
 }) {
   const builds = useQuery({ queryKey: ["projects", "builds", project.id, project.row_version], queryFn: () => listBuilds(project.id) });
@@ -45,6 +52,13 @@ export function OwnerPanel({ project, files, messages, onChanged }: {
 
   async function move(a: OwnerAction, note?: string) {
     if (a.confirm && !window.confirm(a.confirm)) return;
+    // The return note goes to the worker: same rule as the office's questions.
+    if (a.to === "draft" && note && leaksInternal(note)) {
+      toast.error("ההערה לעובד כוללת מילה פנימית (למשל שם כלי או נתיב). נסחו מחדש.");
+      return;
+    }
+    if (a.to === "ready_for_work" && unsent > 0
+        && !window.confirm(`${unsent === 1 ? "קובץ אחד עוד לא התקבל" : `${unsent} קבצים עוד לא התקבלו`} במחשב המשרד. לאשר בכל זאת?`)) return;
     setBusy(true);
     try {
       // The move first: going to corrections opens the new round, and each
@@ -96,7 +110,7 @@ export function OwnerPanel({ project, files, messages, onChanged }: {
           {actions.map((a) => (
             <button
               key={a.to + a.label}
-              disabled={busy}
+              disabled={busy || (GATED.includes(a.to) && missing.length > 0)}
               className={a.tone === "primary" ? CTA : a.tone === "danger" ? DANGER : QUIET}
               onClick={() => (a.askNote ? setNoteFor(a) : move(a))}
             >
@@ -105,6 +119,9 @@ export function OwnerPanel({ project, files, messages, onChanged }: {
             </button>
           ))}
         </div>
+        {missing.length > 0 && actions.some((a) => GATED.includes(a.to)) && (
+          <Hint>אי אפשר לאשר התחלת עבודה: חסרים פרטי חובה (ברשימה למעלה). אפשר להשלים אותם בעצמך או להחזיר לעובד.</Hint>
+        )}
         {noteFor && <NoteBox action={noteFor} busy={busy} onCancel={() => setNoteFor(null)} onSend={(t) => move(noteFor, t)} />}
         <Hint>האישור הסופי נשמר רק אצלך. המחשב במשרד לא יכול לאשר.</Hint>
       </Section>

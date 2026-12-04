@@ -1,5 +1,12 @@
 /**
- * A project's files: add, mark up, record, and send to the office.
+ * A project's files, in two kinds kept apart all the way to the office PC:
+ *
+ * - תוכנית בסיס: what the AutoCAD drawing is drawn ON (a PDF, DWG or image of
+ *   the plan, or an aerial photo).
+ * - הוראות שרטוט: what to draw: markup made here on the base plan, a photo of
+ *   a printed page marked in pen, a sketch, a photo from the gallery. Each can
+ *   say which base plan it belongs to (parent_file_id), so the office knows
+ *   which marks go on which plan.
  *
  * Local First (storage_mode = local_only): the bytes stay on the phone; the
  * database gets the name, size and sha256 only. "Send to the office" hands
@@ -7,30 +14,29 @@
  * office PC found the same sha256 on its disk; the phone never says so itself.
  *
  * Markup reuses the reports app's photo editor. A PDF page is drawn to an
- * image first (pdf-pages), then marked like a photo. Each markup is a new file
- * pointing at its source (parent_file_id) with its own version number.
+ * image first (pdf-pages), then marked like a photo.
  */
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
-  Camera, CheckCircle2, FileText, Image as ImageIcon, Loader2, Mic, Paperclip, PenLine, Send, Square, Trash2, TriangleAlert,
+  Camera, CheckCircle2, FileText, Image as ImageIcon, Images, Layers, Loader2, PenLine, Send, Trash2, TriangleAlert,
 } from "lucide-react";
 import { toast } from "sonner";
-import { Section, Hint } from "@/components/ds";
+import { Hint, Section } from "@/components/ds";
+import { Textarea } from "@/components/ui/textarea";
 import { PhotoEditor } from "@/components/PhotoEditor";
+import { registerFile, setDetails, type FileRole, type Project, type ProjectFile } from "@/lib/projects/api";
 import {
-  postMessage, registerFile, type FileRole, type Project, type ProjectFile,
-} from "@/lib/projects/api";
-import {
-  dataUrlToBlob, forgetLocal, keepLocal, localFiles, sendToOffice, sha256, uuid, type LocalFile,
+  dataUrlToBlob, forgetLocal, keepLocal, localFiles, markShared, sendToOffice, sha256, uuid, type LocalFile,
 } from "@/lib/projects/files";
-import { fileSize, ROLE_LABEL, WORKER_FILE_ROLES } from "@/lib/projects/labels";
-import { canRecord, MicError, startRecording, type RecordingHandle } from "@/lib/go/recorder";
-import { goTranscribe } from "@/lib/go/api";
+import { BASE_ROLES, categoryOf, fileSize, INSTRUCTION_ROLES, ROLE_LABEL } from "@/lib/projects/labels";
 import { cn } from "@/lib/utils";
 import { errorText, QUIET } from "./shared";
 
-const MAX_BYTES = 200 * 1024 * 1024;
+// A phone tab reads the whole file to hash it and keeps a copy: 50 MB is safe on an iPhone.
+const MAX_BYTES = 50 * 1024 * 1024;
+const BASE_EXT = /\.(pdf|dwg|dxf|jpe?g|png|heic|heif|webp|tiff?)$/i;
+const OFFICE_ROLES: FileRole[] = ["review_pdf", "final_pdf", "final_dwg", "final_dwf", "final_zip"];
 
 function readAsDataUrl(blob: Blob): Promise<string> {
   return new Promise((resolve, reject) => {
@@ -41,77 +47,133 @@ function readAsDataUrl(blob: Blob): Promise<string> {
   });
 }
 
-function isImage(f: { mime_type?: string | null; mime?: string }) {
-  return (f.mime_type ?? f.mime ?? "").startsWith("image/");
-}
-function isPdf(f: { mime_type?: string | null; mime?: string; original_name?: string }) {
-  return (f.mime_type ?? f.mime ?? "") === "application/pdf" || /\.pdf$/i.test(f.original_name ?? "");
+const isImage = (f: ProjectFile) => (f.mime_type ?? "").startsWith("image/") || /\.(jpe?g|png|heic|webp)$/i.test(f.original_name);
+const isPdf = (f: ProjectFile) => f.mime_type === "application/pdf" || /\.pdf$/i.test(f.original_name);
+
+/** The phone's own copies of this project's files. */
+function useLocal(projectId: string) {
+  const qc = useQueryClient();
+  const q = useQuery({ queryKey: ["projects", "local", projectId], queryFn: () => localFiles(projectId) });
+  const byId = useMemo(() => new Map((q.data ?? []).map((f) => [f.id, f])), [q.data]);
+  const refresh = () => qc.invalidateQueries({ queryKey: ["projects", "local", projectId] });
+  return { byId, refresh };
 }
 
-export function FilesSection({ project, files, canAdd, onChanged }: {
-  project: Project;
-  files: ProjectFile[];
-  canAdd: boolean;
-  onChanged: () => void;
+type AddResult = "added" | "duplicate" | "refused";
+
+/**
+ * Declare a file to the database and keep its bytes on this phone.
+ * The phone's room is checked first, so a file is not declared that the phone
+ * then cannot keep. A file already in the project is not added again, and its
+ * local copy is left as it is.
+ */
+async function addFile(project: Project, blob: Blob, name: string, role: FileRole, extra?: { parentId?: string | null; version?: number; note?: string }): Promise<AddResult> {
+  if (blob.size === 0) {
+    toast.error(`הקובץ ${name} ריק`);
+    return "refused";
+  }
+  if (blob.size > MAX_BYTES) {
+    toast.error(`הקובץ ${name} גדול מדי (עד 50MB). אפשר לשלוח אותו למשרד ישירות.`);
+    return "refused";
+  }
+  try {
+    void navigator.storage?.persist?.();
+    const est = await navigator.storage?.estimate?.();
+    if (est?.quota != null && est.usage != null && est.quota - est.usage < blob.size * 1.2) {
+      toast.error("אין מספיק מקום בטלפון לשמור את הקובץ");
+      return "refused";
+    }
+  } catch {
+    // No estimate: keepLocal below still fails loudly if there is no room.
+  }
+  const hash = await sha256(blob);
+  const res = await registerFile({
+    projectId: project.id, clientFileId: uuid(), role, name: name.slice(-255),
+    mime: blob.type || null, size: blob.size, sha256: hash,
+    parentFileId: extra?.parentId ?? null, markupVersion: extra?.version ?? null, note: extra?.note ?? null,
+  });
+  if (res.duplicate) {
+    toast.message(`${name}: הקובץ הזה כבר נמצא בפרויקט, לא נוסף שוב`);
+    return "duplicate";
+  }
+  await keepLocal({ id: res.file_id, projectId: project.id, name, mime: blob.type, sha256: hash, blob, savedAt: Date.now() });
+  return "added";
+}
+
+function addedToast(results: AddResult[], one: string, many: (n: number) => string) {
+  const n = results.filter((r) => r === "added").length;
+  if (n === 1) toast.success(one);
+  else if (n > 1) toast.success(many(n));
+}
+
+function Chips<T extends string>({ value, options, onChange, label }: {
+  value: T; options: { value: T; label: string }[]; onChange: (v: T) => void; label: string;
 }) {
-  const qc = useQueryClient();
+  return (
+    <div className="flex flex-wrap gap-1.5" role="radiogroup" aria-label={label}>
+      {options.map((o) => (
+        <button
+          key={o.value}
+          type="button"
+          role="radio"
+          aria-checked={value === o.value}
+          onClick={() => onChange(o.value)}
+          className={cn(
+            "min-h-11 rounded-full border px-3 py-1.5 text-[13px] font-bold transition",
+            value === o.value ? "border-transparent bg-primary text-primary-foreground" : "border-border bg-card",
+          )}
+        >
+          {o.label}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+// ── תוכנית בסיס ─────────────────────────────────────────────
+
+export function BaseSection({ project, files, canAdd, onChanged }: {
+  project: Project; files: ProjectFile[]; canAdd: boolean; onChanged: () => void;
+}) {
+  const local = useLocal(project.id);
   const [role, setRole] = useState<FileRole>("base");
   const [busy, setBusy] = useState<string | null>(null);
   const [editing, setEditing] = useState<{ src: string; parent: ProjectFile; page?: number } | null>(null);
   const [pdfPick, setPdfPick] = useState<{ file: ProjectFile; data: ArrayBuffer; pages: number } | null>(null);
+  const fileRef = useRef<HTMLInputElement>(null);
   const camRef = useRef<HTMLInputElement>(null);
-  const anyRef = useRef<HTMLInputElement>(null);
 
-  const local = useQuery({
-    queryKey: ["projects", "local", project.id],
-    queryFn: () => localFiles(project.id),
-  });
-  const localById = useMemo(() => new Map((local.data ?? []).map((f) => [f.id, f])), [local.data]);
-  const refreshLocal = () => qc.invalidateQueries({ queryKey: ["projects", "local", project.id] });
-
-  // ── Adding ──
-
-  async function add(blob: Blob, name: string, fileRole: FileRole, extra?: { parent?: ProjectFile; version?: number; note?: string }) {
-    if (blob.size === 0) throw new Error("empty");
-    if (blob.size > MAX_BYTES) {
-      toast.error("הקובץ גדול מדי (עד 200MB)");
-      return null;
-    }
-    const hash = await sha256(blob);
-    const res = await registerFile({
-      projectId: project.id, clientFileId: uuid(), role: fileRole, name: name.slice(-255),
-      mime: blob.type || null, size: blob.size, sha256: hash,
-      parentFileId: extra?.parent?.id ?? null, markupVersion: extra?.version ?? null, note: extra?.note ?? null,
-    });
-    if (!localById.has(res.file_id)) {
-      await keepLocal({ id: res.file_id, projectId: project.id, name, mime: blob.type, sha256: hash, blob, savedAt: Date.now() });
-    }
-    if (res.duplicate) toast.message("הקובץ הזה כבר נמצא בפרויקט");
-    return res.file_id;
-  }
+  const bases = files.filter((f) => categoryOf(f.role) === "base");
+  const linkedCount = (id: string) => files.filter((f) => f.parent_file_id === id).length;
 
   async function onPicked(list: FileList | null) {
     const picked = Array.from(list ?? []);
+    if (fileRef.current) fileRef.current.value = "";
+    if (camRef.current) camRef.current.value = "";
     if (picked.length === 0) return;
     setBusy("add");
     try {
-      for (const f of picked) await add(f, f.name || `קובץ-${Date.now()}`, role);
-      toast.success(picked.length === 1 ? "הקובץ נוסף" : `${picked.length} קבצים נוספו`);
+      const results: AddResult[] = [];
+      for (const f of picked) {
+        if (f.name && !BASE_EXT.test(f.name)) {
+          toast.error(`${f.name}: תוכנית בסיס היא PDF, DWG או תמונה`);
+          results.push("refused");
+          continue;
+        }
+        results.push(await addFile(project, f, f.name || `תוכנית-${Date.now()}.jpg`, role));
+      }
+      addedToast(results, "התוכנית נוספה", (n) => `${n} קבצים נוספו`);
     } catch (err) {
       toast.error(errorText(err));
     } finally {
       setBusy(null);
-      void refreshLocal();
+      void local.refresh();
       onChanged();
-      if (camRef.current) camRef.current.value = "";
-      if (anyRef.current) anyRef.current.value = "";
     }
   }
 
-  // ── Markup ──
-
   async function openMarkup(f: ProjectFile) {
-    const lf = localById.get(f.id);
+    const lf = local.byId.get(f.id);
     if (!lf) {
       toast.error("הקובץ לא שמור בטלפון הזה");
       return;
@@ -156,172 +218,322 @@ export function FilesSection({ project, files, canAdd, onChanged }: {
     try {
       const version = files.filter((x) => x.parent_file_id === ed.parent.id && x.role === "markup_png").length + 1;
       const base = ed.parent.original_name.replace(/\.[^.]+$/, "");
-      const name = `${base}${ed.page ? `-עמ${ed.page}` : ""}-סימון-v${version}.jpg`;
-      await add(dataUrlToBlob(dataUrl), name, "markup_png", {
-        parent: ed.parent, version, note: ed.page ? `עמוד ${ed.page}` : undefined,
+      const name = `${base}${ed.page ? `-עמ${ed.page}` : ""}-סימון-${version}.jpg`;
+      const res = await addFile(project, dataUrlToBlob(dataUrl), name, "markup_png", {
+        parentId: ed.parent.id, version, note: ed.page ? `עמוד ${ed.page}` : undefined,
       });
-      toast.success(`הסימון נשמר (גרסה ${version})`);
+      if (res === "added") toast.success("הסימון נשמר בהוראות השרטוט");
     } catch (err) {
       toast.error(errorText(err));
     } finally {
       setBusy(null);
-      void refreshLocal();
+      void local.refresh();
       onChanged();
     }
   }
 
-  // ── Sending ──
-
-  const pending = files.filter((f) => !OFFICE_ROLES.includes(f.role) && f.transfer_state !== "received_verified" && localById.has(f.id));
-
-  async function send() {
-    const list = pending.map((f) => localById.get(f.id)!);
-    const how = await sendToOffice(project.code, list);
-    if (how === "shared") toast.success("הקבצים הועברו לשליחה. המשרד יאשר כשיקבל.");
-    if (how === "downloaded") toast.message("הקבצים ירדו למחשב. שלחו אותם למשרד.");
-  }
-
-  async function freeLocal(id: string) {
-    await forgetLocal(id);
-    void refreshLocal();
-  }
-
-  const markupsOf = (id: string) => files.filter((x) => x.parent_file_id === id);
-  const top = files.filter((f) => !f.parent_file_id);
-
   return (
-    <Section title="קבצים" icon={Paperclip}>
-      {top.length === 0 && <Hint>עוד אין קבצים. מוסיפים תוכנית בסיס, סימון ידני, תמונות מהשטח או הקלטה.</Hint>}
+    <Section title="תוכנית בסיס" icon={Layers}>
+      <Hint>כאן: התוכנית הנקייה של המקום, בלי סימונים. תוכנית מדידה או אדריכל (PDF / DWG / תמונה). אין תוכנית? כתובת מדויקת מספיקה, ואפשר לצרף תצלום אווירי או רחפן להכרת המקום.</Hint>
 
-      {top.length > 0 && (
+      {bases.length > 0 && (
         <ul className="divide-y divide-border/60 rounded-2xl border border-border/70">
-          {top.map((f) => (
+          {bases.map((f) => (
             <FileRow
               key={f.id}
               f={f}
-              local={localById.get(f.id)}
-              busy={busy === f.id}
-              canMark={canAdd && !OFFICE_ROLES.includes(f.role) && (isImage(f) || isPdf(f)) && localById.has(f.id)}
-              onMark={() => openMarkup(f)}
-              onFree={() => freeLocal(f.id)}
-              children={markupsOf(f.id).map((m) => (
-                <FileRow key={m.id} f={m} local={localById.get(m.id)} nested busy={false} canMark={false} onMark={() => {}} onFree={() => freeLocal(m.id)} />
+              local={local.byId.get(f.id)}
+              onFree={() => forgetLocal(f.id).then(local.refresh)}
+              extra={linkedCount(f.id) > 0 ? `${linkedCount(f.id)} הוראות שרטוט על התוכנית הזו` : undefined}
+              action={canAdd && (isImage(f) || isPdf(f)) && local.byId.has(f.id) ? (
+                <button onClick={() => openMarkup(f)} disabled={busy === f.id} className="flex min-h-11 shrink-0 items-center gap-1 rounded-xl border border-border px-3 text-[13px] font-bold">
+                  {busy === f.id ? <Loader2 className="h-4 w-4 animate-spin" /> : <PenLine className="h-4 w-4" />} סימון
+                </button>
+              ) : undefined}
+            />
+          ))}
+        </ul>
+      )}
+      {canAdd && bases.some((f) => isImage(f) || isPdf(f)) && (
+        <Hint>"סימון" פותח את התוכנית לציור. הסימון נשמר בהוראות השרטוט, והתוכנית עצמה לא משתנה.</Hint>
+      )}
+
+      {canAdd && (
+        <div className="space-y-2.5">
+          <Chips<FileRole> value={role} onChange={setRole} label="סוג התוכנית" options={BASE_ROLES.map((r) => ({ value: r.role, label: r.label }))} />
+          <div className="grid grid-cols-2 gap-2">
+            <button className={QUIET} onClick={() => fileRef.current?.click()} disabled={busy === "add"}>
+              {busy === "add" ? <Loader2 className="h-4 w-4 animate-spin" /> : <FileText className="h-4 w-4" />} בחירת קובץ
+            </button>
+            <button className={QUIET} onClick={() => camRef.current?.click()} disabled={busy === "add"}>
+              <Camera className="h-4 w-4" /> צילום
+            </button>
+          </div>
+          {/* No accept list: the iPhone greys out DWG files when one is given. The name is checked instead. */}
+          <input ref={fileRef} type="file" multiple className="hidden" onChange={(e) => onPicked(e.target.files)} />
+          <input ref={camRef} type="file" accept="image/*" capture="environment" className="hidden" onChange={(e) => onPicked(e.target.files)} />
+        </div>
+      )}
+
+      {pdfPick && (
+        <div className="fixed inset-0 z-[90] flex items-end justify-center bg-black/50 p-4 pb-[calc(1rem+env(safe-area-inset-bottom))]" onClick={() => setPdfPick(null)}>
+          <div className="w-full max-w-sm rounded-[28px] bg-card p-5" dir="rtl" role="dialog" aria-label="בחירת עמוד" onClick={(e) => e.stopPropagation()}>
+            <p className="mb-3 text-base font-bold">איזה עמוד לסמן?</p>
+            {pdfPick.pages > 60 && <p className="mb-2 text-xs text-muted-foreground">מוצגים 60 העמודים הראשונים מתוך {pdfPick.pages}.</p>}
+            <div className="grid max-h-[50vh] grid-cols-4 gap-2 overflow-y-auto">
+              {Array.from({ length: Math.min(pdfPick.pages, 60) }, (_, i) => i + 1).map((n) => (
+                <button key={n} className={QUIET} onClick={() => openPdfPage(pdfPick.file, pdfPick.data, n)}>{n}</button>
               ))}
+            </div>
+            <button className={cn(QUIET, "mt-3")} onClick={() => setPdfPick(null)}>ביטול</button>
+          </div>
+        </div>
+      )}
+      {editing && <PhotoEditor src={editing.src} onDone={(url) => saveMarkup(url)} onCancel={() => setEditing(null)} />}
+    </Section>
+  );
+}
+
+// ── הוראות שרטוט ────────────────────────────────────────────
+
+export function InstructionsSection({ project, files, canAdd, canEditText, onChanged, onTextDirty }: {
+  project: Project; files: ProjectFile[]; canAdd: boolean; canEditText: boolean; onChanged: () => void;
+  /** Tells the page that written instructions are typed but not saved yet. */
+  onTextDirty?: (dirty: boolean) => void;
+}) {
+  const local = useLocal(project.id);
+  const bases = files.filter((f) => categoryOf(f.role) === "base");
+  const items = files.filter((f) => categoryOf(f.role) === "instructions");
+  const [role, setRole] = useState<FileRole>("marking");
+  const [linkTo, setLinkTo] = useState<string>("");
+  const [busy, setBusy] = useState(false);
+  const camRef = useRef<HTMLInputElement>(null);
+  const galRef = useRef<HTMLInputElement>(null);
+
+  // One base plan: the marks belong to it unless the worker says otherwise.
+  // Several: the worker must choose (or say "general").
+  const effective = linkTo || (bases.length === 1 ? bases[0].id : "");
+  const mustChoose = bases.length > 1 && !linkTo;
+  const parentId = effective && effective !== "none" ? effective : null;
+  const baseName = (id: string) => files.find((f) => f.id === id)?.original_name ?? "תוכנית";
+
+  async function onPicked(list: FileList | null) {
+    const picked = Array.from(list ?? []);
+    if (camRef.current) camRef.current.value = "";
+    if (galRef.current) galRef.current.value = "";
+    if (picked.length === 0) return;
+    setBusy(true);
+    try {
+      const results: AddResult[] = [];
+      for (const f of picked) results.push(await addFile(project, f, f.name || `הוראות-${Date.now()}.jpg`, role, { parentId }));
+      addedToast(results, "נוסף להוראות השרטוט", (n) => `${n} קבצים נוספו להוראות`);
+    } catch (err) {
+      toast.error(errorText(err));
+    } finally {
+      setBusy(false);
+      void local.refresh();
+      onChanged();
+    }
+  }
+
+  function pick(ref: React.RefObject<HTMLInputElement>) {
+    if (mustChoose) {
+      toast.error("בחרו לאיזו תוכנית שייכות ההוראות");
+      return;
+    }
+    ref.current?.click();
+  }
+
+  return (
+    <Section title="הוראות שרטוט" icon={PenLine}>
+      <Hint>כאן: מה שסימנת, מה לשרטט. צילום של דף מודפס שסומן בעט או בטוש, סקיצה, או תמונה מהגלריה. אפשר גם "סימון" על התוכנית למעלה, או לכתוב למטה.</Hint>
+
+      {items.length > 0 && (
+        <ul className="divide-y divide-border/60 rounded-2xl border border-border/70">
+          {items.map((f) => (
+            <FileRow
+              key={f.id}
+              f={f}
+              local={local.byId.get(f.id)}
+              onFree={() => forgetLocal(f.id).then(local.refresh)}
+              extra={f.parent_file_id ? `על התוכנית: ${baseName(f.parent_file_id)}` : "כללי (לא על תוכנית מסוימת)"}
             />
           ))}
         </ul>
       )}
 
       {canAdd && (
-        <div className="space-y-3 pt-1">
-          <div className="flex flex-wrap gap-1.5" role="radiogroup" aria-label="סוג הקובץ">
-            {WORKER_FILE_ROLES.filter((r) => r.role !== "voice").map((r) => (
-              <button
-                key={r.role}
-                role="radio"
-                aria-checked={role === r.role}
-                onClick={() => setRole(r.role)}
-                className={cn(
-                  "rounded-full border px-3 py-1.5 text-xs font-bold transition",
-                  role === r.role ? "border-transparent bg-primary text-primary-foreground" : "border-border bg-card",
-                )}
-              >
-                {r.label}
-              </button>
-            ))}
-          </div>
-          <div className="grid grid-cols-2 gap-2">
-            <button className={QUIET} onClick={() => camRef.current?.click()} disabled={busy === "add"}>
-              <Camera className="h-4 w-4" /> צילום
-            </button>
-            <button className={QUIET} onClick={() => anyRef.current?.click()} disabled={busy === "add"}>
-              {busy === "add" ? <Loader2 className="h-4 w-4 animate-spin" /> : <FileText className="h-4 w-4" />} קובץ / PDF
-            </button>
-          </div>
-          <VoiceRecorder project={project} add={add} onAdded={() => { void refreshLocal(); onChanged(); }} />
-          <input ref={camRef} type="file" accept="image/*" capture="environment" className="hidden" onChange={(e) => onPicked(e.target.files)} />
-          <input ref={anyRef} type="file" accept="image/*,application/pdf,.pdf,.dwg,.dxf,.doc,.docx,.xls,.xlsx,.zip" multiple className="hidden" onChange={(e) => onPicked(e.target.files)} />
-        </div>
-      )}
-
-      {pending.length > 0 && (
-        <div className="rounded-2xl bg-amber-50 p-3 dark:bg-amber-500/10">
-          <p className="text-sm font-semibold text-amber-900 dark:text-amber-200">
-            {pending.length === 1 ? "קובץ אחד ממתין" : `${pending.length} קבצים ממתינים`} להעברה למשרד.
-          </p>
-          <button className={cn(QUIET, "mt-2")} onClick={() => send()}>
-            <Send className="h-4 w-4" /> שליחת הקבצים למשרד
-          </button>
-          <p className="mt-2 text-xs text-amber-900/80 dark:text-amber-200/80">
-            נפתח חלון השיתוף של הטלפון (וואטסאפ, מייל). הקבצים לא עולים לענן.
-          </p>
-        </div>
-      )}
-
-      {pdfPick && (
-        <div className="fixed inset-0 z-[90] flex items-end justify-center bg-black/50 p-4" onClick={() => setPdfPick(null)}>
-          <div className="w-full max-w-sm rounded-[28px] bg-card p-5" dir="rtl" onClick={(e) => e.stopPropagation()}>
-            <p className="mb-3 text-base font-bold">איזה עמוד לסמן?</p>
-            <div className="grid grid-cols-4 gap-2">
-              {Array.from({ length: Math.min(pdfPick.pages, 40) }, (_, i) => i + 1).map((n) => (
-                <button key={n} className={QUIET} onClick={() => openPdfPage(pdfPick.file, pdfPick.data, n)}>{n}</button>
-              ))}
+        <div className="space-y-2.5">
+          <Chips<FileRole> value={role} onChange={setRole} label="סוג ההוראה" options={INSTRUCTION_ROLES.map((r) => ({ value: r.role, label: r.label }))} />
+          {bases.length > 0 && (
+            <div className="space-y-1.5">
+              <p className="text-[13px] font-semibold">על איזו תוכנית הסימונים?</p>
+              <Chips<string>
+                value={effective}
+                onChange={setLinkTo}
+                label="על איזו תוכנית"
+                options={[...bases.map((b) => ({ value: b.id, label: b.original_name })), { value: "none", label: "כללי, לא על תוכנית" }]}
+              />
+              {mustChoose && <p className="text-xs font-semibold text-amber-700 dark:text-amber-300">בחרו תוכנית לפני שמוסיפים.</p>}
             </div>
+          )}
+          <div className="grid grid-cols-2 gap-2">
+            <button className={QUIET} onClick={() => pick(camRef)} disabled={busy}>
+              {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Camera className="h-4 w-4" />} צילום
+            </button>
+            <button className={QUIET} onClick={() => pick(galRef)} disabled={busy}>
+              <Images className="h-4 w-4" /> מהגלריה
+            </button>
           </div>
+          <input ref={camRef} type="file" accept="image/*" capture="environment" className="hidden" onChange={(e) => onPicked(e.target.files)} />
+          <input ref={galRef} type="file" accept="image/*,application/pdf,.pdf" multiple className="hidden" onChange={(e) => onPicked(e.target.files)} />
         </div>
       )}
 
-      {editing && (
-        <PhotoEditor src={editing.src} onDone={(url) => saveMarkup(url)} onCancel={() => setEditing(null)} />
-      )}
+      <InstructionsText project={project} canEdit={canEditText} onSaved={onChanged} onDirty={onTextDirty} />
     </Section>
   );
 }
 
-function FileRow({ f, local, busy, canMark, onMark, onFree, nested, children }: {
-  f: ProjectFile;
-  local?: LocalFile;
-  busy: boolean;
-  canMark: boolean;
-  onMark: () => void;
-  onFree: () => void;
-  nested?: boolean;
-  children?: React.ReactNode;
+function InstructionsText({ project, canEdit, onSaved, onDirty }: {
+  project: Project; canEdit: boolean; onSaved: () => void; onDirty?: (dirty: boolean) => void;
 }) {
-  const Icon = f.role === "voice" ? Mic : isImage(f) || f.role === "markup_png" ? ImageIcon : FileText;
-  return (
-    <li className={cn(nested && "border-t border-dashed border-border/60 bg-muted/30")}>
-      <div className={cn("flex items-center gap-3 px-3 py-2.5", nested && "ps-8")}>
-        <Icon className="h-5 w-5 shrink-0 text-muted-foreground" />
-        <div className="min-w-0 flex-1">
-          <div className="truncate text-sm font-semibold" dir="auto">{f.original_name}</div>
-          <div className="mt-0.5 flex flex-wrap items-center gap-x-2 text-xs text-muted-foreground">
-            <span>{f.role === "markup_png" && f.markup_version ? `סימון גרסה ${f.markup_version}` : ROLE_LABEL[f.role]}</span>
-            <span>·</span>
-            <span dir="ltr">{fileSize(f.size_bytes)}</span>
-            {f.note && <><span>·</span><span>{f.note}</span></>}
-          </div>
-          <TransferLine f={f} local={!!local} />
-        </div>
-        {canMark && (
-          <button onClick={onMark} disabled={busy} className="flex shrink-0 items-center gap-1 rounded-xl border border-border px-2.5 py-1.5 text-xs font-bold">
-            {busy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <PenLine className="h-3.5 w-3.5" />} סימון
-          </button>
-        )}
-        {local && f.transfer_state === "received_verified" && (
-          <button onClick={onFree} className="grid h-8 w-8 shrink-0 place-items-center rounded-lg text-muted-foreground" aria-label="מחיקה מהטלפון (נשמר במשרד)" title="מחיקה מהטלפון (נשמר במשרד)">
-            <Trash2 className="h-4 w-4" />
-          </button>
-        )}
+  const saved = project.details?.instructions_text ?? "";
+  const [text, setText] = useState(saved);
+  const [busy, setBusy] = useState(false);
+  const dirty = canEdit && text.trim() !== saved.trim();
+  // Someone else saved a newer text: show it, unless this box has unsaved typing.
+  const lastSaved = useRef(saved);
+  useEffect(() => {
+    if (saved !== lastSaved.current) {
+      if (text.trim() === lastSaved.current.trim()) setText(saved);
+      lastSaved.current = saved;
+    }
+  }, [saved, text]);
+  useEffect(() => {
+    onDirty?.(dirty);
+  }, [dirty, onDirty]);
+
+  async function save() {
+    setBusy(true);
+    try {
+      await setDetails(project, { ...project.details, instructions_text: text.trim() || undefined });
+      toast.success("ההוראות נשמרו");
+      onSaved();
+    } catch (err) {
+      toast.error(errorText(err));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  if (!canEdit) {
+    return saved ? (
+      <div className="rounded-2xl bg-muted/50 p-3">
+        <p className="text-[13px] font-semibold text-muted-foreground">הוראות בכתב</p>
+        <p className="mt-1 whitespace-pre-wrap text-sm" dir="auto">{saved}</p>
       </div>
-      {children && <ul>{children}</ul>}
+    ) : null;
+  }
+  return (
+    <div className="space-y-2">
+      <label className="block text-[13px] font-semibold" htmlFor="instructions-text">הוראות בכתב</label>
+      <Textarea
+        id="instructions-text"
+        rows={4}
+        maxLength={10000}
+        value={text}
+        onChange={(e) => setText(e.target.value)}
+        placeholder="למשל: גדר 2 מ' לאורך הכביש, 3 שערי כניסה בצד מזרח, יציאת חירום ליד המגרש"
+        className="text-base"
+      />
+      {dirty && (
+        <>
+          <p className="text-xs font-semibold text-amber-700 dark:text-amber-300">ההוראות עוד לא נשמרו.</p>
+          <button className={QUIET} onClick={save} disabled={busy}>
+            {busy && <Loader2 className="h-4 w-4 animate-spin" />} שמירת ההוראות
+          </button>
+        </>
+      )}
+    </div>
+  );
+}
+
+// ── שליחה למשרד ─────────────────────────────────────────────
+
+export function SendToOffice({ project, files }: { project: Project; files: ProjectFile[] }) {
+  const local = useLocal(project.id);
+  const mine = files.filter((f) => !OFFICE_ROLES.includes(f.role) && f.transfer_state !== "received_verified");
+  const pending = mine.filter((f) => local.byId.has(f.id));
+  const missingHere = mine.filter((f) => !local.byId.has(f.id));
+  if (mine.length === 0) return null;
+
+  async function send() {
+    const list = pending.map((f) => local.byId.get(f.id) as LocalFile);
+    const how = await sendToOffice(project.code, list);
+    if (how === "shared" || how === "downloaded") {
+      await markShared(list);
+      void local.refresh();
+    }
+    if (how === "shared") toast.success("הקבצים הועברו לשליחה. כשהמשרד יקבל, יופיע ✔ ליד כל קובץ.");
+    if (how === "downloaded") toast.message("הקבצים ירדו למכשיר. שלחו אותם למשרד.");
+  }
+
+  return (
+    <div className="rounded-2xl bg-amber-50 p-3 dark:bg-amber-500/10">
+      {pending.length > 0 && (
+        <>
+          <p className="text-sm font-semibold text-amber-900 dark:text-amber-200">
+            {pending.length === 1 ? "קובץ אחד ממתין" : `${pending.length} קבצים ממתינים`} להעברה למשרד.
+          </p>
+          <button className={cn(QUIET, "mt-2")} onClick={send}>
+            <Send className="h-4 w-4" /> העברת הקבצים למשרד
+          </button>
+          <p className="mt-2 text-xs text-amber-900/80 dark:text-amber-200/80">
+            נפתח חלון השיתוף של הטלפון. במייל או ב-AirDrop הקבצים מגיעים כמו שהם. בוואטסאפ: לשלוח כ"מסמך", לא כתמונה (תמונה מכווצת ולא תתקבל). הקבצים לא עולים לענן.
+          </p>
+        </>
+      )}
+      {missingHere.length > 0 && (
+        <p className="mt-2 text-xs text-amber-900/80 dark:text-amber-200/80">
+          {missingHere.length === 1 ? "קובץ אחד נוסף" : `${missingHere.length} קבצים נוספו`} לא נמצאים בטלפון הזה ועוד לא התקבלו במשרד. שלחו אותם מהמכשיר שבו צורפו, או צרפו אותם שוב.
+        </p>
+      )}
+    </div>
+  );
+}
+
+// ── שורת קובץ ───────────────────────────────────────────────
+
+function FileRow({ f, local, onFree, extra, action }: {
+  f: ProjectFile; local?: LocalFile; onFree?: () => void; extra?: string; action?: React.ReactNode;
+}) {
+  const Icon = isImage(f) || f.role === "markup_png" ? ImageIcon : FileText;
+  return (
+    <li className="flex items-center gap-3 px-3 py-2.5">
+      <Icon className="h-5 w-5 shrink-0 text-muted-foreground" aria-hidden />
+      <div className="min-w-0 flex-1">
+        <div className="truncate text-sm font-semibold" dir="auto">{f.original_name}</div>
+        <div className="mt-0.5 flex flex-wrap items-center gap-x-1.5 text-xs text-muted-foreground">
+          <span>{ROLE_LABEL[f.role]}</span>
+          <span aria-hidden>·</span>
+          <span dir="ltr">{fileSize(f.size_bytes)}</span>
+          {f.note && <><span aria-hidden>·</span><span>{f.note}</span></>}
+        </div>
+        {extra && <div className="mt-0.5 truncate text-xs text-muted-foreground" dir="auto">{extra}</div>}
+        <TransferLine f={f} local={local} />
+      </div>
+      {action}
+      {local && onFree && f.transfer_state === "received_verified" && (
+        <button onClick={onFree} className="grid h-11 w-11 shrink-0 place-items-center rounded-lg text-muted-foreground" aria-label="מחיקה מהטלפון (נשמר במשרד)" title="מחיקה מהטלפון (נשמר במשרד)">
+          <Trash2 className="h-4 w-4" />
+        </button>
+      )}
     </li>
   );
 }
 
-const OFFICE_ROLES = ["review_pdf", "final_pdf", "final_dwg", "final_dwf", "final_zip"];
-
-function TransferLine({ f, local }: { f: ProjectFile; local: boolean }) {
+function TransferLine({ f, local }: { f: ProjectFile; local?: LocalFile }) {
   if (OFFICE_ROLES.includes(f.role)) {
     return <div className="mt-0.5 text-xs font-semibold text-muted-foreground">נמצא במחשב המשרד</div>;
   }
@@ -329,98 +541,29 @@ function TransferLine({ f, local }: { f: ProjectFile; local: boolean }) {
     return <div className="mt-0.5 flex items-center gap-1 text-xs font-semibold text-emerald-700 dark:text-emerald-400"><CheckCircle2 className="h-3.5 w-3.5" /> התקבל במשרד</div>;
   }
   if (f.transfer_state === "failed") {
-    return <div className="mt-0.5 flex items-center gap-1 text-xs font-semibold text-red-600"><TriangleAlert className="h-3.5 w-3.5" /> הקובץ שהגיע למשרד לא תקין. שלחו שוב</div>;
+    return <div className="mt-0.5 flex items-center gap-1 text-xs font-semibold text-red-600"><TriangleAlert className="h-3.5 w-3.5" /> הקובץ שהגיע למשרד השתנה בדרך. שלחו שוב (במייל, או בוואטסאפ כ"מסמך")</div>;
   }
   return (
     <div className="mt-0.5 text-xs font-semibold text-amber-700 dark:text-amber-300">
-      {local ? "ממתין להעברה למשרד" : "ממתין להעברה למשרד (לא שמור בטלפון הזה)"}
+      {!local ? "ממתין להעברה. הקובץ לא נמצא בטלפון הזה" : local.sharedAt ? "נשלח, ממתין לאישור המשרד" : "ממתין להעברה למשרד"}
     </div>
   );
 }
 
-/** A voice note: kept as a file like any other; its words, when the transcription is available, as a note. */
-function VoiceRecorder({ project, add, onAdded }: {
-  project: Project;
-  add: (blob: Blob, name: string, role: FileRole) => Promise<string | null>;
-  onAdded: () => void;
-}) {
-  const [rec, setRec] = useState<RecordingHandle | null>(null);
-  const [secs, setSecs] = useState(0);
-  const [saving, setSaving] = useState(false);
-  const chunks = useRef<ArrayBuffer[]>([]);
-
-  useEffect(() => {
-    if (!rec) return;
-    const t = setInterval(() => setSecs((s) => s + 1), 1000);
-    return () => clearInterval(t);
-  }, [rec]);
-
-  // Leaving the screen mid-recording drops it.
-  const live = useRef<RecordingHandle | null>(null);
-  live.current = rec;
-  useEffect(() => () => live.current?.cancel(), []);
-
-  if (!canRecord()) return null;
-
-  async function start() {
-    chunks.current = [];
-    setSecs(0);
-    try {
-      const h = await startRecording({
-        onChunk: (_seq, data) => { chunks.current.push(data); },
-        onAutoStop: () => { void stop(h); },
-      });
-      setRec(h);
-    } catch (err) {
-      toast.error(err instanceof MicError ? err.message : "לא הצלחנו להתחיל הקלטה");
-    }
-  }
-
-  async function stop(h = rec) {
-    if (!h) return;
-    setRec(null);
-    setSaving(true);
-    try {
-      const { durationSec } = await h.stop();
-      const mime = h.mime || "audio/mp4";
-      const blob = new Blob(chunks.current, { type: mime });
-      const ext = mime.includes("webm") ? "webm" : mime.includes("ogg") ? "ogg" : "m4a";
-      const stamp = new Date().toLocaleString("he-IL", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }).replace(/[/:,\s]+/g, "-");
-      const id = await add(blob, `הקלטה-${stamp}.${ext}`, "voice");
-      onAdded();
-      if (!id) return;
-      toast.success("ההקלטה נשמרה");
-      // The words too, where the transcription service is available here.
-      try {
-        const ctl = new AbortController();
-        const timer = setTimeout(() => ctl.abort(), 45_000);
-        const text = await goTranscribe(blob, { mime, durationSec, requestId: uuid(), signal: ctl.signal });
-        clearTimeout(timer);
-        if (text) {
-          await postMessage({
-            projectId: project.id, clientMsgId: uuid(), kind: "note", audience: "worker",
-            body: `תמלול הקלטה: ${text}`.slice(0, 10000), payload: { voice_file_id: id },
-          });
-          toast.success("התמלול נוסף להודעות");
-          onAdded();
-        }
-      } catch {
-        toast.message("התמלול לא זמין כרגע. ההקלטה עצמה נשמרה.");
-      }
-    } catch (err) {
-      toast.error(errorText(err));
-    } finally {
-      setSaving(false);
-    }
-  }
-
-  return rec ? (
-    <button className={cn(QUIET, "border-red-300 text-red-600")} onClick={() => stop()}>
-      <Square className="h-4 w-4 fill-current" /> עצירת הקלטה {Math.floor(secs / 60)}:{String(secs % 60).padStart(2, "0")}
-    </button>
-  ) : (
-    <button className={QUIET} onClick={start} disabled={saving}>
-      {saving ? <Loader2 className="h-4 w-4 animate-spin" /> : <Mic className="h-4 w-4" />} הקלטה קולית
-    </button>
+/** Files the office made (versions for review, final files), and anything else. */
+export function OfficeFilesSection({ files }: { files: ProjectFile[] }) {
+  const done = files.filter((f) => categoryOf(f.role) === "office" || categoryOf(f.role) === "other");
+  if (done.length === 0) return null;
+  return (
+    <Section title="קבצים נוספים" icon={FileText}>
+      <ul className="divide-y divide-border/60 rounded-2xl border border-border/70">
+        {done.map((f) => <FileRow key={f.id} f={f} />)}
+      </ul>
+    </Section>
   );
+}
+
+/** Files the worker added that the office has not verified yet. */
+export function unsentCount(files: ProjectFile[]): number {
+  return files.filter((f) => !OFFICE_ROLES.includes(f.role) && f.transfer_state !== "received_verified").length;
 }

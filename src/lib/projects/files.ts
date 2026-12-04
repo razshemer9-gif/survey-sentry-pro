@@ -23,6 +23,8 @@ export interface LocalFile {
   sha256: string;
   blob: Blob;
   savedAt: number;
+  /** When the worker last handed it to the share sheet (not proof the office got it). */
+  sharedAt?: number;
 }
 
 function open(): Promise<IDBDatabase> {
@@ -54,6 +56,12 @@ async function tx<T>(mode: IDBTransactionMode, run: (s: IDBObjectStore) => IDBRe
 
 export async function keepLocal(f: LocalFile): Promise<void> {
   await tx("readwrite", (s) => s.put(f));
+}
+
+/** Remember that these files were handed to the share sheet. */
+export async function markShared(files: LocalFile[]): Promise<void> {
+  const at = Date.now();
+  for (const f of files) await keepLocal({ ...f, sharedAt: at });
 }
 
 export async function localFiles(projectId: string): Promise<LocalFile[]> {

@@ -52,7 +52,8 @@ export function ownerActions(s: ProjectStatus, beforeHold: string | null): Owner
   const hold: OwnerAction = { to: "on_hold", label: "השהיה", tone: "neutral" };
   const cancel: OwnerAction = { to: "cancelled", label: "ביטול הפרויקט", tone: "danger", confirm: "לבטל את הפרויקט? אי אפשר להחזיר." };
   switch (s) {
-    case "draft": return [cancel];
+    // A project the owner opened himself is sent from here (the same gate applies).
+    case "draft": return [{ to: "submitted", label: "שליחה לבדיקה", tone: "primary" }, cancel];
     case "submitted": return [
       { to: "ready_for_work", label: "אישור התחלת עבודה", tone: "primary" },
       { to: "draft", label: "החזרה לעובד להשלמה", tone: "neutral", askNote: true },
@@ -83,27 +84,44 @@ export function ownerActions(s: ProjectStatus, beforeHold: string | null): Owner
   }
 }
 
-/** What a worker may attach, in the order shown. */
-export const WORKER_FILE_ROLES: { role: FileRole; label: string }[] = [
-  { role: "base", label: "תוכנית בסיס (PDF או תמונה)" },
-  { role: "marking", label: "סימון ידני על התוכנית" },
-  { role: "site_photo", label: "תמונה מהשטח" },
-  { role: "aerial", label: "צילום אוויר" },
-  { role: "reference", label: "מסמך נלווה" },
-  { role: "voice", label: "הקלטה קולית" },
-  { role: "other", label: "אחר" },
+/**
+ * The three kinds of information a worker gives, kept apart all the way to
+ * the office PC (the REQUEST file lists them apart too):
+ * - base: what the AutoCAD drawing is drawn ON (the underlay): a PDF, DWG or
+ *   image of the plan, or an aerial photo;
+ * - instructions: what to draw: markup made in the app, a photo of a printed
+ *   page marked in pen, a sketch, a photo from the gallery;
+ * - details: the required facts and free text (not files).
+ */
+export type FileCategory = "base" | "instructions";
+
+export const BASE_ROLES: { role: FileRole; label: string }[] = [
+  { role: "base", label: "תוכנית (PDF / DWG / תמונה)" },
+  { role: "aerial", label: "תצלום אווירי / רחפן" },
 ];
 
+export const INSTRUCTION_ROLES: { role: FileRole; label: string }[] = [
+  { role: "marking", label: "צילום דף מסומן / סקיצה" },
+  { role: "site_photo", label: "תמונה מהגלריה" },
+];
+
+export function categoryOf(role: FileRole): FileCategory | "office" | "other" {
+  if (role === "base" || role === "aerial") return "base";
+  if (role === "marking" || role === "markup_png" || role === "site_photo" || role === "markup_json") return "instructions";
+  if (role.startsWith("final_") || role === "review_pdf") return "office";
+  return "other";
+}
+
 export const ROLE_LABEL: Record<FileRole, string> = {
-  base: "תוכנית בסיס",
-  marking: "סימון",
-  site_photo: "תמונה מהשטח",
+  base: "תוכנית",
+  marking: "דף מסומן / סקיצה",
+  site_photo: "תמונה מהגלריה",
   aerial: "צילום אוויר",
   reference: "מסמך נלווה",
   voice: "הקלטה",
   other: "אחר",
   markup_json: "נתוני סימון",
-  markup_png: "סימון על התוכנית",
+  markup_png: "סימון באפליקציה",
   correction_attachment: "קובץ לתיקון",
   review_pdf: "גרסה לבדיקה",
   final_pdf: "PDF סופי",
