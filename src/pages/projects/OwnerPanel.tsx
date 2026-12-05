@@ -14,7 +14,8 @@ import { toast } from "sonner";
 import { Check, Hint, Section } from "@/components/ds";
 import { Textarea } from "@/components/ui/textarea";
 import {
-  attachFileToCorrection, listBuilds, listCorrectionFiles, listEvents, postMessage, setMessageStatus, setStatus,
+  approveFinal, attachFileToCorrection, listApprovals, listBuildFiles, listBuilds, listCorrectionFiles, listEvents, postMessage,
+  setMessageStatus, setStatus, type Approval, type Build,
   type AnswerType, type FileRole, type Project, type ProjectFile, type ProjectMessage,
 } from "@/lib/projects/api";
 import { uuid } from "@/lib/projects/files";
@@ -30,6 +31,7 @@ const EVENT_LABEL: Record<string, string> = {
   correction_file: "קובץ קושר לתיקון", answer_file: "קובץ צורף לתשובה", file_cancelled: "קובץ הוסר",
   file_in_transit: "קובץ בדרך למשרד", permissions: "שינוי הרשאות", qualification: "הסמכה מקצועית",
   storage_mode: "שינוי שיטת שמירה", transit_deleted: "עותק זמני נמחק",
+  approval: "אישור מקצועי של גרסה", approval_revoked: "האישור בוטל (נפתח מחדש)",
 };
 
 /** Moves the database refuses while a required detail is missing. */
@@ -46,6 +48,12 @@ export function OwnerPanel({ project, files, messages, missing, unsent, onChange
   onChanged: () => void;
 }) {
   const builds = useQuery({ queryKey: ["projects", "builds", project.id, project.row_version], queryFn: () => listBuilds(project.id) });
+  const finalIds = (builds.data ?? []).filter((b) => b.kind === "final").map((b) => b.id);
+  const buildFiles = useQuery({
+    queryKey: ["projects", "build_files", project.id, finalIds.join(",")],
+    queryFn: () => listBuildFiles(finalIds), enabled: finalIds.length > 0,
+  });
+  const approvals = useQuery({ queryKey: ["projects", "approvals", project.id, project.row_version], queryFn: () => listApprovals(project.id) });
   const events = useQuery({ queryKey: ["projects", "events", project.id, project.row_version], queryFn: () => listEvents(project.id) });
   const [noteFor, setNoteFor] = useState<OwnerAction | null>(null);
   const [busy, setBusy] = useState(false);
@@ -54,7 +62,32 @@ export function OwnerPanel({ project, files, messages, missing, unsent, onChange
   const lessons = messages.filter((m) => m.kind === "lesson");
   const actions = ownerActions(project.status, project.status_before_hold);
 
+  /** The latest final version: the only one that can be approved. */
+  const latestFinal = [...(builds.data ?? [])].filter((b) => b.kind === "final").pop() ?? null;
+  const filesOf = (b: Build) => (buildFiles.data ?? []).filter((f) => f.build_id === b.id);
+
+  async function approve() {
+    if (!latestFinal) { toast.error("אין גרסה סופית רשומה."); return; }
+    const four = filesOf(latestFinal);
+    if (four.length !== 4) { toast.error("לגרסה הסופית אין ארבעה קבצים רשומים. רעננו את הדף."); return; }
+    const list = four.map((f) => `• ${fileName(f.file_id)} (${fmtSize(f.size_bytes)}, ${f.sha256.slice(0, 8)})`).join("\n");
+    if (!window.confirm(`לאשר את הגרסה הסופית #${latestFinal.build_no}?\n\n${list}\n\n`
+      + "האישור נרשם על שמך ונעול לקבצים האלה בדיוק. כל שינוי אחרי האישור יחייב גרסה חדשה ואישור מחדש.")) return;
+    setBusy(true);
+    try {
+      await approveFinal(project, latestFinal.id);
+      toast.success(`גרסה #${latestFinal.build_no} אושרה`);
+      onChanged();
+    } catch (err) {
+      toast.error(errorText(err));
+      onChanged();
+    } finally {
+      setBusy(false);
+    }
+  }
+
   async function move(a: OwnerAction, note?: string) {
+    if (a.to === "approved") return approve();
     if (a.confirm && !window.confirm(a.confirm)) return;
     // The return note goes to the worker: same rule as the office's questions.
     if (a.to === "draft" && note && leaksInternal(note)) {
@@ -101,6 +134,8 @@ export function OwnerPanel({ project, files, messages, missing, unsent, onChange
   }
 
   const reviewName = (id: string | null) => files.find((f) => f.id === id)?.original_name;
+  const fileName = (id: string) => files.find((f) => f.id === id)?.original_name ?? "קובץ";
+  const approvalOf = (b: Build): Approval | undefined => (approvals.data ?? []).find((x) => x.build_id === b.id);
 
   return (
     <>
@@ -139,13 +174,31 @@ export function OwnerPanel({ project, files, messages, missing, unsent, onChange
       <Section title="גרסאות" icon={GitBranch}>
         {(builds.data ?? []).length === 0 && <Hint>עוד אין גרסאות.</Hint>}
         {(builds.data ?? []).map((b) => (
-          <div key={b.id} className="flex items-center gap-2 rounded-2xl border border-border/70 p-3 text-sm">
-            <span className="font-bold" dir="ltr">{b.kind === "review" ? `v${b.build_no}` : `סופי #${b.build_no}`}</span>
-            <span className="min-w-0 flex-1 truncate text-muted-foreground" dir="auto">{reviewName(b.review_file_id) ?? ""}</span>
-            {b.kind === "final" && <StatusChip tone={b.delivery_ok ? "done" : "attention"}>{b.delivery_ok ? "4 קבצים תקינים" : "לא תקין"}</StatusChip>}
-            <span className="text-xs text-muted-foreground">{shortDate(b.created_at)}</span>
+          <div key={b.id} className="rounded-2xl border border-border/70 p-3 text-sm">
+            <div className="flex items-center gap-2">
+              <span className="font-bold" dir="ltr">{b.kind === "review" ? `v${b.build_no}` : `סופי #${b.build_no}`}</span>
+              <span className="min-w-0 flex-1 truncate text-muted-foreground" dir="auto">{reviewName(b.review_file_id) ?? ""}</span>
+              {b.kind === "final" && <FinalChip build={b} approval={approvalOf(b)} inForce={project.approved_build_id === b.id} />}
+              <span className="text-xs text-muted-foreground">{shortDate(b.created_at)}</span>
+            </div>
+            {b.kind === "final" && filesOf(b).length > 0 && (
+              <ul className="mt-2 space-y-0.5 text-xs text-muted-foreground">
+                {filesOf(b).map((f) => (
+                  <li key={f.role} className="flex gap-2">
+                    <span className="min-w-0 flex-1 truncate" dir="auto">{fileName(f.file_id)}</span>
+                    <span className="tabular-nums">{fmtSize(f.size_bytes)}</span>
+                    <span className="font-mono" dir="ltr" title={f.sha256}>{f.sha256.slice(0, 8)}</span>
+                  </li>
+                ))}
+              </ul>
+            )}
           </div>
         ))}
+        {(approvals.data ?? []).length > 0 && (
+          <Hint>
+            אישור נעול לגרסה ולקבצים שלה. פתיחה מחדש מבטלת את תוקף האישור (הוא נשאר בהיסטוריה), והגרסה הבאה צריכה אישור חדש.
+          </Hint>
+        )}
         <Hint>הקבצים עצמם נמצאים במחשב המשרד (אין העלאה לענן).</Hint>
       </Section>
 
@@ -179,6 +232,17 @@ export function OwnerPanel({ project, files, messages, missing, unsent, onChange
       </Section>
     </>
   );
+}
+
+function fmtSize(n: number): string {
+  return n >= 1024 * 1024 ? `${(n / 1024 / 1024).toFixed(1)}MB` : `${Math.max(1, Math.round(n / 1024))}KB`;
+}
+
+/** A final version: approved and in force, approved earlier (no longer in force), or not approved. */
+function FinalChip({ build, approval, inForce }: { build: Build; approval?: Approval; inForce: boolean }) {
+  if (approval && inForce) return <StatusChip tone="done">אושר {shortDate(approval.approved_at)} · בתוקף</StatusChip>;
+  if (approval) return <StatusChip tone="muted">אושר {shortDate(approval.approved_at)} · בוטל בפתיחה מחדש</StatusChip>;
+  return <StatusChip tone={build.delivery_ok ? "attention" : "muted"}>{build.delivery_ok ? "4 קבצים · לא אושר" : "לא תקין"}</StatusChip>;
 }
 
 function NoteBox({ action, busy, onCancel, onSend }: { action: OwnerAction; busy: boolean; onCancel: () => void; onSend: (t: string) => void }) {

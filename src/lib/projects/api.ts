@@ -33,6 +33,9 @@ export interface Project {
   status_before_hold: string | null;
   current_round: number;
   row_version: number;
+  /** The final version the owner approved, while that approval is in force (null after reopening). */
+  approved_build_id?: string | null;
+  approval_id?: string | null;
   created_by: string;
   created_at: string;
   updated_at: string;
@@ -114,6 +117,27 @@ export interface Build {
   finish_ok: boolean | null;
   delivery_ok: boolean | null;
   created_at: string;
+}
+
+/** One of the four files of a final version, as registered (owner and the PC only). */
+export interface BuildFile {
+  build_id: string;
+  role: "final_pdf" | "final_dwg" | "final_dwf" | "final_zip";
+  file_id: string;
+  sha256: string;
+  size_bytes: number;
+}
+
+/** The owner's approval of one final version and its exact files (append-only history). */
+export interface Approval {
+  id: string;
+  project_id: string;
+  build_id: string;
+  build_no: number;
+  files: { role: string; file_id: string; name: string; sha256: string; size_bytes: number }[];
+  approved_by: string;
+  approved_at: string;
+  note: string | null;
 }
 
 export interface ProjectEvent {
@@ -220,6 +244,29 @@ export async function listBuilds(projectId: string): Promise<Build[]> {
     .eq("project_id", projectId).order("created_at");
   if (error) fail(error);
   return (data ?? []) as Build[];
+}
+
+/** Owner and the PC only: the files of the final versions. */
+export async function listBuildFiles(buildIds: string[]): Promise<BuildFile[]> {
+  if (!buildIds.length) return [];
+  const { data, error } = await db().from("build_files").select("build_id,role,file_id,sha256,size_bytes").in("build_id", buildIds);
+  if (error) fail(error);
+  return (data ?? []) as BuildFile[];
+}
+
+/** Owner and the PC only: every approval ever given, newest first (the history is never changed). */
+export async function listApprovals(projectId: string): Promise<Approval[]> {
+  const { data, error } = await db().from("approvals").select("*").eq("project_id", projectId)
+    .order("approved_at", { ascending: false });
+  if (error) fail(error);
+  return (data ?? []) as Approval[];
+}
+
+/** The owner approves ONE final version, the latest, with its exact four files. The only way to "approved". */
+export async function approveFinal(p: Project, buildId: string, note?: string): Promise<Project> {
+  return rpc<Project>("approve_final", {
+    p_project: p.id, p_build: buildId, p_expected_version: p.row_version, p_note: note ?? null,
+  });
 }
 
 /** Owner only. */

@@ -36,7 +36,8 @@ describe("owner actions", () => {
     expect(ownerActions("on_hold", "in_review").map((a) => a.to)).toContain("in_review");
   });
   it("corrections always ask for the correction text", () => {
-    const all: ProjectStatus[] = ["in_review", "awaiting_signoff", "delivered", "closed"];
+    // "approved" too (4g): a change after the approval reopens the project and needs a new approval.
+    const all: ProjectStatus[] = ["in_review", "awaiting_signoff", "approved", "delivered", "closed"];
     for (const s of all) {
       const c = ownerActions(s, null).find((a) => a.to === "corrections");
       expect(c?.askNote).toBe(true);

@@ -69,10 +69,15 @@ export function ownerActions(s: ProjectStatus, beforeHold: string | null): Owner
     case "corrections": return [hold, cancel];
     case "final_requested": return [hold, cancel];
     case "awaiting_signoff": return [
-      { to: "approved", label: "אישור הקבצים הסופיים", tone: "primary", confirm: "לאשר את הקבצים הסופיים? האישור נרשם על שמך." },
+      // The confirmation lists the exact files of the version (OwnerPanel); the approval is locked to them.
+      { to: "approved", label: "אישור הגרסה הסופית", tone: "primary" },
       { to: "corrections", label: "שליחה לתיקון", tone: "neutral", askNote: true },
       hold, cancel];
-    case "approved": return [{ to: "delivered", label: "סימון: נמסר ללקוח", tone: "primary" }, hold];
+    case "approved": return [
+      { to: "delivered", label: "סימון: נמסר ללקוח", tone: "primary" },
+      // Any change after the approval: reopen, a new version, a new approval (the old one stays in the history).
+      { to: "corrections", label: "פתיחה מחדש לתיקון", tone: "neutral", askNote: true },
+      hold];
     case "delivered": return [
       { to: "closed", label: "סגירת הפרויקט", tone: "primary" },
       { to: "corrections", label: "פתיחה מחדש לתיקון", tone: "neutral", askNote: true }];
