@@ -94,7 +94,7 @@ export default function ProjectPage() {
 
             {BEFORE_DRAWING.includes(p.status) && missingList && missingList.length > 0 && <MissingList items={missingList} />}
 
-            <QuestionsSection project={p} messages={messages.data ?? []} isOwner={isOwner} onChanged={refresh} />
+            <QuestionsSection project={p} messages={messages.data ?? []} files={fileList} isOwner={isOwner} onChanged={refresh} />
 
             <DetailsSection p={p} canEdit={canEdit} isOwner={isOwner} onSaved={refresh} />
 

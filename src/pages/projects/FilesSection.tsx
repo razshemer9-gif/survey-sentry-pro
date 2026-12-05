@@ -48,11 +48,11 @@ function readAsDataUrl(blob: Blob): Promise<string> {
   });
 }
 
-const isImage = (f: ProjectFile) => (f.mime_type ?? "").startsWith("image/") || /\.(jpe?g|png|heic|webp)$/i.test(f.original_name);
-const isPdf = (f: ProjectFile) => f.mime_type === "application/pdf" || /\.pdf$/i.test(f.original_name);
+export const isImage = (f: ProjectFile) => (f.mime_type ?? "").startsWith("image/") || /\.(jpe?g|png|heic|webp)$/i.test(f.original_name);
+export const isPdf = (f: ProjectFile) => f.mime_type === "application/pdf" || /\.pdf$/i.test(f.original_name);
 
 /** The phone's own copies of this project's files. */
-function useLocal(projectId: string) {
+export function useLocal(projectId: string) {
   const qc = useQueryClient();
   const q = useQuery({ queryKey: ["projects", "local", projectId], queryFn: () => localFiles(projectId) });
   const byId = useMemo(() => new Map((q.data ?? []).map((f) => [f.id, f])), [q.data]);
@@ -169,56 +169,28 @@ function Chips<T extends string>({ value, options, onChange, label }: {
   );
 }
 
-// ── תוכנית בסיס ─────────────────────────────────────────────
+// ── סימון על תוכנית הבסיס (משותף: תוכנית הבסיס, תשובה לשאלה) ──
 
-export function BaseSection({ project, files, canAdd, onChanged }: {
-  project: Project; files: ProjectFile[]; canAdd: boolean; onChanged: () => void;
-}) {
+/**
+ * Marking on a base plan: a photo, or one page of a PDF drawn to an image, opened in the photo editor. The caller
+ * decides what the marking is (an instruction in the base section, a file of an answer) in onSave. The base plan
+ * itself never changes.
+ */
+export function useBaseMarkup(project: Project, onSave: (blob: Blob, parent: ProjectFile, page?: number) => Promise<void>) {
   const local = useLocal(project.id);
-  const rm = useRemove(canAdd, () => { void local.refresh(); onChanged(); });
-  const [role, setRole] = useState<FileRole>("base");
-  const [busy, setBusy] = useState<string | null>(null);
+  const [busyId, setBusyId] = useState<string | null>(null);
   const [editing, setEditing] = useState<{ src: string; parent: ProjectFile; page?: number } | null>(null);
   const [pdfPick, setPdfPick] = useState<{ file: ProjectFile; data: ArrayBuffer; pages: number } | null>(null);
-  const fileRef = useRef<HTMLInputElement>(null);
-  const camRef = useRef<HTMLInputElement>(null);
 
-  const bases = files.filter((f) => categoryOf(f.role) === "base");
-  const linkedCount = (id: string) => files.filter((f) => f.parent_file_id === id).length;
+  const canMark = (f: ProjectFile) => (isImage(f) || isPdf(f)) && local.byId.has(f.id);
 
-  async function onPicked(list: FileList | null) {
-    const picked = Array.from(list ?? []);
-    if (fileRef.current) fileRef.current.value = "";
-    if (camRef.current) camRef.current.value = "";
-    if (picked.length === 0) return;
-    setBusy("add");
-    try {
-      const results: AddResult[] = [];
-      for (const f of picked) {
-        if (f.name && !BASE_EXT.test(f.name)) {
-          toast.error(`${f.name}: תוכנית בסיס היא PDF, DWG או תמונה`);
-          results.push("refused");
-          continue;
-        }
-        results.push(await addFile(project, f, f.name || `תוכנית-${Date.now()}.jpg`, role));
-      }
-      addedToast(results, "התוכנית נוספה", (n) => `${n} קבצים נוספו`);
-    } catch (err) {
-      toast.error(errorText(err));
-    } finally {
-      setBusy(null);
-      void local.refresh();
-      onChanged();
-    }
-  }
-
-  async function openMarkup(f: ProjectFile) {
+  async function open(f: ProjectFile) {
     const lf = local.byId.get(f.id);
     if (!lf) {
       toast.error("הקובץ לא שמור בטלפון הזה");
       return;
     }
-    setBusy(f.id);
+    setBusyId(f.id);
     try {
       if (isPdf(f)) {
         const data = await lf.blob.arrayBuffer();
@@ -232,13 +204,13 @@ export function BaseSection({ project, files, canAdd, onChanged }: {
     } catch {
       toast.error("לא הצלחנו לפתוח את הקובץ לסימון");
     } finally {
-      setBusy(null);
+      setBusyId(null);
     }
   }
 
   async function openPdfPage(f: ProjectFile, data: ArrayBuffer, page: number) {
     setPdfPick(null);
-    setBusy(f.id);
+    setBusyId(f.id);
     try {
       const { renderPdfPage } = await import("@/lib/projects/pdf-pages");
       const r = await renderPdfPage(data, page);
@@ -246,23 +218,97 @@ export function BaseSection({ project, files, canAdd, onChanged }: {
     } catch {
       toast.error("לא הצלחנו להציג את עמוד ה-PDF");
     } finally {
-      setBusy(null);
+      setBusyId(null);
     }
   }
 
-  async function saveMarkup(dataUrl: string) {
+  async function save(dataUrl: string) {
     const ed = editing;
     setEditing(null);
     if (!ed) return;
-    setBusy(ed.parent.id);
+    setBusyId(ed.parent.id);
     try {
-      const version = files.filter((x) => x.parent_file_id === ed.parent.id && x.role === "markup_png").length + 1;
-      const base = ed.parent.original_name.replace(/\.[^.]+$/, "");
-      const name = `${base}${ed.page ? `-עמ${ed.page}` : ""}-סימון-${version}.jpg`;
-      const res = await addFile(project, dataUrlToBlob(dataUrl), name, "markup_png", {
-        parentId: ed.parent.id, version, note: ed.page ? `עמוד ${ed.page}` : undefined,
-      });
-      if (res === "added") toast.success("הסימון נשמר בהוראות השרטוט");
+      await onSave(dataUrlToBlob(dataUrl), ed.parent, ed.page);
+    } catch (err) {
+      toast.error(errorText(err));
+    } finally {
+      setBusyId(null);
+    }
+  }
+
+  const ui = (
+    <>
+      {pdfPick && (
+        <div className="fixed inset-0 z-[90] flex items-end justify-center bg-black/50 p-4 pb-[calc(1rem+env(safe-area-inset-bottom))]" onClick={() => setPdfPick(null)}>
+          <div className="w-full max-w-sm rounded-[28px] bg-card p-5" dir="rtl" role="dialog" aria-label="בחירת עמוד" onClick={(e) => e.stopPropagation()}>
+            <p className="mb-3 text-base font-bold">איזה עמוד לסמן?</p>
+            {pdfPick.pages > 60 && <p className="mb-2 text-xs text-muted-foreground">מוצגים 60 העמודים הראשונים מתוך {pdfPick.pages}.</p>}
+            <div className="grid max-h-[50vh] grid-cols-4 gap-2 overflow-y-auto">
+              {Array.from({ length: Math.min(pdfPick.pages, 60) }, (_, i) => i + 1).map((n) => (
+                <button key={n} className={QUIET} onClick={() => openPdfPage(pdfPick.file, pdfPick.data, n)}>{n}</button>
+              ))}
+            </div>
+            <button className={cn(QUIET, "mt-3")} onClick={() => setPdfPick(null)}>ביטול</button>
+          </div>
+        </div>
+      )}
+      {editing && <PhotoEditor src={editing.src} onDone={(url) => save(url)} onCancel={() => setEditing(null)} />}
+    </>
+  );
+
+  return { open, canMark, busyId, ui, refreshLocal: local.refresh };
+}
+
+/** A file name for a marking: "<base>-עמ<page>-סימון-<n>.jpg". */
+export function markupName(parent: ProjectFile, n: number, page?: number, word = "סימון"): string {
+  const base = parent.original_name.replace(/\.[^.]+$/, "");
+  return `${base}${page ? `-עמ${page}` : ""}-${word}-${n}.jpg`;
+}
+
+// ── תוכנית בסיס ─────────────────────────────────────────────
+
+export function BaseSection({ project, files, canAdd, onChanged }: {
+  project: Project; files: ProjectFile[]; canAdd: boolean; onChanged: () => void;
+}) {
+  const local = useLocal(project.id);
+  const rm = useRemove(canAdd, () => { void local.refresh(); onChanged(); });
+  const [role, setRole] = useState<FileRole>("base");
+  const [busy, setBusy] = useState<string | null>(null);
+  const fileRef = useRef<HTMLInputElement>(null);
+  const camRef = useRef<HTMLInputElement>(null);
+  const prevRef = useRef<HTMLInputElement>(null);
+
+  const bases = files.filter((f) => categoryOf(f.role) === "base");
+  const previous = files.filter((f) => categoryOf(f.role) === "previous");
+  const linkedCount = (id: string) => files.filter((f) => f.parent_file_id === id).length;
+
+  const markup = useBaseMarkup(project, async (blob, parent, page) => {
+    const version = files.filter((x) => x.parent_file_id === parent.id && x.role === "markup_png").length + 1;
+    const res = await addFile(project, blob, markupName(parent, version, page), "markup_png", {
+      parentId: parent.id, version, note: page ? `עמוד ${page}` : undefined,
+    });
+    if (res === "added") toast.success("הסימון נשמר בהוראות השרטוט");
+    void local.refresh();
+    onChanged();
+  });
+
+  async function onPicked(list: FileList | null, asRole: FileRole) {
+    const picked = Array.from(list ?? []);
+    for (const r of [fileRef, camRef, prevRef]) if (r.current) r.current.value = "";
+    if (picked.length === 0) return;
+    setBusy(asRole === "previous_plan" ? "prev" : "add");
+    try {
+      const results: AddResult[] = [];
+      for (const f of picked) {
+        if (f.name && !BASE_EXT.test(f.name)) {
+          toast.error(`${f.name}: תוכנית היא PDF, DWG או תמונה`);
+          results.push("refused");
+          continue;
+        }
+        results.push(await addFile(project, f, f.name || `תוכנית-${Date.now()}.jpg`, asRole));
+      }
+      if (asRole === "previous_plan") addedToast(results, "התוכנית הקודמת נוספה", (n) => `${n} תוכניות קודמות נוספו`);
+      else addedToast(results, "התוכנית נוספה", (n) => `${n} קבצים נוספו`);
     } catch (err) {
       toast.error(errorText(err));
     } finally {
@@ -288,9 +334,9 @@ export function BaseSection({ project, files, canAdd, onChanged }: {
               onRemove={rm.allowed(f) ? () => rm.remove(f, linkedCount(f.id)) : undefined}
               removing={rm.busy === f.id}
               onLocalChanged={() => void local.refresh()}
-              action={canAdd && (isImage(f) || isPdf(f)) && local.byId.has(f.id) ? (
-                <button onClick={() => openMarkup(f)} disabled={busy === f.id} className="flex min-h-11 shrink-0 items-center gap-1 rounded-xl border border-border px-3 text-[13px] font-bold">
-                  {busy === f.id ? <Loader2 className="h-4 w-4 animate-spin" /> : <PenLine className="h-4 w-4" />} סימון
+              action={canAdd && markup.canMark(f) ? (
+                <button onClick={() => markup.open(f)} disabled={markup.busyId === f.id} className="flex min-h-11 shrink-0 items-center gap-1 rounded-xl border border-border px-3 text-[13px] font-bold">
+                  {markup.busyId === f.id ? <Loader2 className="h-4 w-4 animate-spin" /> : <PenLine className="h-4 w-4" />} סימון
                 </button>
               ) : undefined}
             />
@@ -298,7 +344,7 @@ export function BaseSection({ project, files, canAdd, onChanged }: {
         </ul>
       )}
       {canAdd && bases.some((f) => isImage(f) || isPdf(f)) && (
-        <Hint>"סימון" פותח את התוכנית לציור. הסימון נשמר בהוראות השרטוט, והתוכנית עצמה לא משתנה.</Hint>
+        <Hint>"סימון" פותח את התוכנית לציור: סמנו איפה השערים, הבמה והעמדות. הסימון נשמר בהוראות השרטוט, והתוכנית עצמה לא משתנה.</Hint>
       )}
 
       {canAdd && (
@@ -313,26 +359,45 @@ export function BaseSection({ project, files, canAdd, onChanged }: {
             </button>
           </div>
           {/* No accept list: the iPhone greys out DWG files when one is given. The name is checked instead. */}
-          <input ref={fileRef} type="file" multiple className="hidden" onChange={(e) => onPicked(e.target.files)} />
-          <input ref={camRef} type="file" accept="image/*" capture="environment" className="hidden" onChange={(e) => onPicked(e.target.files)} />
+          <input ref={fileRef} type="file" multiple className="hidden" onChange={(e) => onPicked(e.target.files, role)} />
+          <input ref={camRef} type="file" accept="image/*" capture="environment" className="hidden" onChange={(e) => onPicked(e.target.files, role)} />
         </div>
       )}
 
-      {pdfPick && (
-        <div className="fixed inset-0 z-[90] flex items-end justify-center bg-black/50 p-4 pb-[calc(1rem+env(safe-area-inset-bottom))]" onClick={() => setPdfPick(null)}>
-          <div className="w-full max-w-sm rounded-[28px] bg-card p-5" dir="rtl" role="dialog" aria-label="בחירת עמוד" onClick={(e) => e.stopPropagation()}>
-            <p className="mb-3 text-base font-bold">איזה עמוד לסמן?</p>
-            {pdfPick.pages > 60 && <p className="mb-2 text-xs text-muted-foreground">מוצגים 60 העמודים הראשונים מתוך {pdfPick.pages}.</p>}
-            <div className="grid max-h-[50vh] grid-cols-4 gap-2 overflow-y-auto">
-              {Array.from({ length: Math.min(pdfPick.pages, 60) }, (_, i) => i + 1).map((n) => (
-                <button key={n} className={QUIET} onClick={() => openPdfPage(pdfPick.file, pdfPick.data, n)}>{n}</button>
+      {/* 4e (owner, 5.12.2026): when the layout is not marked, a previous plan of the event may help, but it never
+          replaces checking this year's data. */}
+      {(previous.length > 0 || canAdd) && (
+        <div className="space-y-2 rounded-2xl border border-dashed border-border p-3">
+          <p className="text-[13px] font-semibold">תוכנית קודמת של האירוע (לא חובה)</p>
+          <Hint>אין סימון של מיקום השערים, הבמה והעמדות? אפשר לצרף תוכנית משנה קודמת. היא לא מחליפה את הנתונים של השנה: כתבו בהוראות מה השתנה מאז (או "לא ידוע"), והמשרד יאמת כל נתון.</Hint>
+          {previous.length > 0 && (
+            <ul className="divide-y divide-border/60 rounded-2xl border border-border/70">
+              {previous.map((f) => (
+                <FileRow
+                  key={f.id}
+                  f={f}
+                  local={local.byId.get(f.id)}
+                  onFree={() => forgetLocal(f.id).then(local.refresh)}
+                  extra="לעיון בלבד. המשרד יאמת כל נתון"
+                  onRemove={rm.allowed(f) ? () => rm.remove(f, 0) : undefined}
+                  removing={rm.busy === f.id}
+                  onLocalChanged={() => void local.refresh()}
+                />
               ))}
-            </div>
-            <button className={cn(QUIET, "mt-3")} onClick={() => setPdfPick(null)}>ביטול</button>
-          </div>
+            </ul>
+          )}
+          {canAdd && (
+            <>
+              <button className={QUIET} onClick={() => prevRef.current?.click()} disabled={busy === "prev"}>
+                {busy === "prev" ? <Loader2 className="h-4 w-4 animate-spin" /> : <FileText className="h-4 w-4" />} צירוף תוכנית קודמת
+              </button>
+              <input ref={prevRef} type="file" className="hidden" onChange={(e) => onPicked(e.target.files, "previous_plan")} />
+            </>
+          )}
         </div>
       )}
-      {editing && <PhotoEditor src={editing.src} onDone={(url) => saveMarkup(url)} onCancel={() => setEditing(null)} />}
+
+      {markup.ui}
     </Section>
   );
 }

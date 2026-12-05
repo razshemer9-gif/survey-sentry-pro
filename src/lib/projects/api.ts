@@ -62,7 +62,8 @@ export interface EventDetails {
 export type FileRole =
   | "base" | "marking" | "site_photo" | "aerial" | "reference" | "voice" | "other"
   | "markup_json" | "markup_png" | "correction_attachment"
-  | "review_pdf" | "final_pdf" | "final_dwg" | "final_dwf" | "final_zip";
+  | "review_pdf" | "final_pdf" | "final_dwg" | "final_dwf" | "final_zip"
+  | "answer_attachment" | "previous_plan";
 
 export interface ProjectFile {
   id: string;
@@ -357,6 +358,22 @@ export async function listCorrectionFiles(messageIds: string[]): Promise<Correct
 /** The owner links an input file (photo, marking, plan) to one correction. Linking again changes nothing. */
 export async function attachFileToCorrection(fileId: string, messageId: string): Promise<void> {
   await rpc<null>("attach_file_to_correction", { p_file: fileId, p_message: messageId });
+}
+
+/** A photo or a marking sent with an answer (the one who answered, the owner and the PC see it). */
+export interface AnswerFile { message_id: string; file_id: string; linked_at: string }
+
+export async function listAnswerFiles(messageIds: string[]): Promise<AnswerFile[]> {
+  if (messageIds.length === 0) return [];
+  const { data, error } = await db().from("answer_files").select("message_id,file_id,linked_at")
+    .in("message_id", messageIds).order("linked_at");
+  if (error) fail(error);
+  return (data ?? []) as AnswerFile[];
+}
+
+/** The one who answered links a file to his answer. Linking again changes nothing. */
+export async function attachFileToAnswer(fileId: string, messageId: string): Promise<void> {
+  await rpc<null>("attach_file_to_answer", { p_file: fileId, p_message: messageId });
 }
 
 export async function setUserPermissions(userId: string, canCreate: boolean, isStation: boolean, active: boolean): Promise<void> {

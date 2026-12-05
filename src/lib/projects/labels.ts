@@ -105,8 +105,11 @@ export const INSTRUCTION_ROLES: { role: FileRole; label: string }[] = [
   { role: "site_photo", label: "תמונה מהגלריה" },
 ];
 
-export function categoryOf(role: FileRole): FileCategory | "office" | "other" {
+export function categoryOf(role: FileRole): FileCategory | "office" | "other" | "previous" | "answer" {
   if (role === "base" || role === "aerial") return "base";
+  // A previous plan is a reference to verify, never this year's base: kept apart (stage 4e).
+  if (role === "previous_plan") return "previous";
+  if (role === "answer_attachment") return "answer";
   if (role === "marking" || role === "markup_png" || role === "site_photo" || role === "markup_json") return "instructions";
   if (role.startsWith("final_") || role === "review_pdf") return "office";
   return "other";
@@ -128,6 +131,8 @@ export const ROLE_LABEL: Record<FileRole, string> = {
   final_dwg: "DWG סופי",
   final_dwf: "DWF סופי",
   final_zip: "ZIP סופי",
+  answer_attachment: "קובץ לתשובה",
+  previous_plan: "תוכנית קודמת",
 };
 
 /** Whether a worker may add files now (the database says the same). */

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { createHash } from "node:crypto";
 import { sendName, sha256Plain, uuid } from "./files";
-import { leaksInternal, matchesFilter, ownerActions, workerCanAddFiles } from "./labels";
+import { categoryOf, leaksInternal, matchesFilter, ownerActions, ROLE_LABEL, workerCanAddFiles } from "./labels";
 import { projectsEnabled } from "./enabled";
 import type { ProjectStatus } from "./api";
 
@@ -68,5 +68,20 @@ describe("worker rules", () => {
 describe("projectsEnabled", () => {
   it("is off in unit tests (no flag set)", () => {
     expect(projectsEnabled()).toBe(false);
+  });
+});
+
+describe("stage 4e file roles", () => {
+  it("keeps a previous plan apart from the base (never marked on, never a parent)", () => {
+    expect(categoryOf("previous_plan")).toBe("previous");
+    expect(categoryOf("base")).toBe("base");
+  });
+  it("keeps answer files apart from the drawing instructions", () => {
+    expect(categoryOf("answer_attachment")).toBe("answer");
+    expect(categoryOf("markup_png")).toBe("instructions");
+  });
+  it("has a Hebrew label for every new role", () => {
+    expect(ROLE_LABEL.previous_plan).toBe("תוכנית קודמת");
+    expect(ROLE_LABEL.answer_attachment).toBe("קובץ לתשובה");
   });
 });

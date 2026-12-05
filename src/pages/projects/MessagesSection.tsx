@@ -5,21 +5,27 @@
  * him, their answers, and notes. An answer may honestly be "לא ידוע": the
  * office then knows it is unknown instead of guessing.
  */
-import { useState } from "react";
-import { HelpCircle, Loader2, MessageSquare, Send } from "lucide-react";
+import { useRef, useState } from "react";
+import { useQuery } from "@tanstack/react-query";
+import { Camera, HelpCircle, Loader2, MessageSquare, Paperclip, PenLine, Send, X } from "lucide-react";
 import { toast } from "sonner";
 import { Section, Hint } from "@/components/ds";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
-import { postMessage, type Project, type ProjectMessage } from "@/lib/projects/api";
+import {
+  attachFileToAnswer, listAnswerFiles, postMessage, type Project, type ProjectFile, type ProjectMessage,
+} from "@/lib/projects/api";
 import { uuid } from "@/lib/projects/files";
-import { shortDate } from "@/lib/projects/labels";
+import { categoryOf, shortDate } from "@/lib/projects/labels";
 import { cn } from "@/lib/utils";
 import { errorText, QUIET, StatusChip } from "./shared";
+import { addFileGetId, markupName, useBaseMarkup } from "./FilesSection";
 
-export function QuestionsSection({ project, messages, isOwner, onChanged }: {
+export function QuestionsSection({ project, messages, files, isOwner, onChanged }: {
   project: Project;
   messages: ProjectMessage[];
+  /** The project's files: the base plans to mark on, and the files sent with answers. */
+  files: ProjectFile[];
   isOwner: boolean;
   onChanged: () => void;
 }) {
@@ -28,6 +34,15 @@ export function QuestionsSection({ project, messages, isOwner, onChanged }: {
   if (questions.length === 0) return null;
   const open = questions.filter((q) => q.status === "open");
   const answersOf = (id: string) => messages.filter((m) => m.kind === "answer" && m.parent_id === id);
+  const answerIds = messages.filter((m) => m.kind === "answer").map((m) => m.id);
+  // Files sent with answers (4e). Row level security: the one who answered, the owner and the PC.
+  const linked = useQuery({
+    queryKey: ["projects", "answer-files", project.id, answerIds.join(",")],
+    queryFn: () => listAnswerFiles(answerIds),
+    enabled: answerIds.length > 0,
+  });
+  const filesOf = (answerId: string) => (linked.data ?? []).filter((l) => l.message_id === answerId)
+    .map((l) => files.find((f) => f.id === l.file_id)).filter((f): f is ProjectFile => !!f);
 
   return (
     <Section
@@ -49,12 +64,18 @@ export function QuestionsSection({ project, messages, isOwner, onChanged }: {
             {isOwner && <StatusChip tone="muted">{q.audience === "owner" ? "אליך" : "לעובד"}</StatusChip>}
           </div>
           {answersOf(q.id).map((a) => (
-            <p key={a.id} className="mt-2 whitespace-pre-wrap rounded-xl bg-muted/60 p-2.5 text-sm">
-              <span className="font-bold">תשובה: </span>{a.body}
-            </p>
+            <div key={a.id} className="mt-2 rounded-xl bg-muted/60 p-2.5 text-sm">
+              <p className="whitespace-pre-wrap"><span className="font-bold">תשובה: </span>{a.body}</p>
+              {filesOf(a.id).map((f) => (
+                <p key={f.id} className="mt-1 flex items-center gap-1 text-xs text-muted-foreground" dir="auto">
+                  <Paperclip className="h-3.5 w-3.5 shrink-0" aria-hidden /> {f.original_name}
+                  <span>· {f.transfer_state === "received_verified" ? "התקבל במשרד" : "ממתין להעברה למשרד"}</span>
+                </p>
+              ))}
+            </div>
           ))}
           {q.status === "open" && (isOwner || q.audience === "worker") && (
-            <AnswerBox project={project} q={q} onDone={onChanged} />
+            <AnswerBox project={project} q={q} files={files} onDone={onChanged} />
           )}
         </div>
       ))}
@@ -67,26 +88,115 @@ const UNIT_HE: Record<string, string> = {
   m: "מטר", cm: "ס\"מ", m2: "מ\"ר", "m²": "מ\"ר", km: "ק\"מ", people: "אנשים", pcs: "יחידות", units: "יחידות",
 };
 
-function AnswerBox({ project, q, onDone }: { project: Project; q: ProjectMessage; onDone: () => void }) {
+/**
+ * Files added to an answer before it is sent: a photo, or a marking drawn on a base plan. Each is declared at once
+ * (role answer_attachment, while the question is open) and linked to the answer when it is sent.
+ */
+function AnswerFiles({ project, q, files, att, setAtt, busy }: {
+  project: Project; q: ProjectMessage; files: ProjectFile[];
+  att: { id: string; name: string }[]; setAtt: (f: (a: { id: string; name: string }[]) => { id: string; name: string }[]) => void;
+  busy: boolean;
+}) {
+  const bases = files.filter((f) => categoryOf(f.role) === "base");
+  const camRef = useRef<HTMLInputElement>(null);
+  const galRef = useRef<HTMLInputElement>(null);
+  const [adding, setAdding] = useState(false);
+  const word = `תשובה${q.ref_code ? `-${q.ref_code}` : ""}`;
+  const markup = useBaseMarkup(project, async (blob, parent, page) => {
+    const n = att.length + 1;
+    const name = markupName(parent, n, page, word);
+    const r = await addFileGetId(project, blob, name, "answer_attachment", {
+      parentId: parent.id, version: n, note: page ? `עמוד ${page}` : undefined,
+    });
+    if (r.fileId && r.result !== "refused") setAtt((a) => [...a, { id: r.fileId!, name }]);
+  });
+  const markable = bases.filter((b) => markup.canMark(b));
+
+  async function onPicked(list: FileList | null) {
+    const picked = Array.from(list ?? []);
+    if (camRef.current) camRef.current.value = "";
+    if (galRef.current) galRef.current.value = "";
+    if (picked.length === 0) return;
+    setAdding(true);
+    try {
+      for (const f of picked) {
+        const name = f.name || `${word}-${Date.now()}.jpg`;
+        const r = await addFileGetId(project, f, name, "answer_attachment");
+        if (r.fileId && r.result !== "refused") setAtt((a) => [...a, { id: r.fileId!, name }]);
+      }
+    } catch (err) {
+      toast.error(errorText(err));
+    } finally {
+      setAdding(false);
+      void markup.refreshLocal();
+    }
+  }
+
+  return (
+    <div className="space-y-2">
+      {att.length > 0 && (
+        <ul className="space-y-1">
+          {att.map((f) => (
+            <li key={f.id} className="flex items-center gap-1.5 rounded-lg bg-muted/50 px-2 py-1 text-xs" dir="auto">
+              <Paperclip className="h-3.5 w-3.5 shrink-0" aria-hidden />
+              <span className="flex-1 truncate">{f.name}</span>
+              <button className="grid h-8 w-8 place-items-center" aria-label={`הורדת ${f.name} מהתשובה`} onClick={() => setAtt((a) => a.filter((x) => x.id !== f.id))}>
+                <X className="h-4 w-4" />
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+      <div className="grid grid-cols-2 gap-2">
+        <button className={QUIET} disabled={busy || adding} onClick={() => camRef.current?.click()}>
+          {adding ? <Loader2 className="h-4 w-4 animate-spin" /> : <Camera className="h-4 w-4" />} צירוף תמונה
+        </button>
+        {markable.length > 0 ? markable.map((b) => (
+          <button key={b.id} className={QUIET} disabled={busy || markup.busyId === b.id} onClick={() => markup.open(b)}>
+            {markup.busyId === b.id ? <Loader2 className="h-4 w-4 animate-spin" /> : <PenLine className="h-4 w-4" />}
+            {markable.length > 1 ? `סימון על ${b.original_name}` : "סימון על התוכנית"}
+          </button>
+        )) : (
+          <button className={QUIET} disabled={busy || adding} onClick={() => galRef.current?.click()}>
+            <Paperclip className="h-4 w-4" /> מהגלריה
+          </button>
+        )}
+      </div>
+      {q.answer_type === "mark" && markable.length === 0 && (
+        <p className="text-xs text-muted-foreground">תוכנית הבסיס לא שמורה בטלפון הזה. אפשר לצלם דף מודפס שסימנתם בעט.</p>
+      )}
+      <input ref={camRef} type="file" accept="image/*" className="hidden" multiple onChange={(e) => onPicked(e.target.files)} />
+      <input ref={galRef} type="file" accept="image/*,application/pdf,.pdf" className="hidden" multiple onChange={(e) => onPicked(e.target.files)} />
+      {markup.ui}
+    </div>
+  );
+}
+
+function AnswerBox({ project, q, files, onDone }: { project: Project; q: ProjectMessage; files: ProjectFile[]; onDone: () => void }) {
   const [text, setText] = useState("");
   const [busy, setBusy] = useState(false);
   const [msgId] = useState(uuid);
+  const [att, setAtt] = useState<{ id: string; name: string }[]>([]);
   const rawUnit = typeof q.payload?.unit === "string" ? q.payload.unit : "";
   const unit = UNIT_HE[rawUnit] ?? rawUnit;
   const options = Array.isArray(q.payload?.options) ? (q.payload!.options as unknown[]).map(String) : [];
 
   async function answer(body: string, type: ProjectMessage["answer_type"], payload?: Record<string, unknown>) {
-    if (!body.trim()) {
-      toast.error("כתבו תשובה, או בחרו \"לא ידוע\"");
+    // A photo or a marking may be the whole answer; the database keeps a short line with it.
+    const line = body.trim() || (att.length > 0 ? "ראו את הקובץ המצורף" : "");
+    if (!line) {
+      toast.error("כתבו תשובה, צרפו תמונה או סמנו על התוכנית. או בחרו \"לא ידוע\"");
       return;
     }
     setBusy(true);
     try {
-      await postMessage({
-        projectId: project.id, clientMsgId: msgId, kind: "answer", audience: q.audience, body: body.trim(),
-        parent: q.id, answerType: type, payload: payload ?? null,
+      const id = await postMessage({
+        projectId: project.id, clientMsgId: msgId, kind: "answer", audience: q.audience, body: line,
+        parent: q.id, answerType: type,
+        payload: att.length > 0 ? { ...(payload ?? {}), files: att.length } : payload ?? null,
       });
-      toast.success("התשובה נשלחה");
+      for (const f of att) await attachFileToAnswer(f.id, id);
+      toast.success(att.length > 0 ? "התשובה והקבצים נשלחו. העבירו את הקבצים למשרד" : "התשובה נשלחה");
       onDone();
     } catch (err) {
       toast.error(errorText(err));
@@ -104,26 +214,33 @@ function AnswerBox({ project, q, onDone }: { project: Project; q: ProjectMessage
 
   if (q.answer_type === "yes_no") {
     return (
-      <div className="mt-3 grid grid-cols-3 gap-2">
+      <div className="mt-3 space-y-2">
+      <AnswerFiles project={project} q={q} files={files} att={att} setAtt={setAtt} busy={busy} />
+      <div className="grid grid-cols-3 gap-2">
         <button className={QUIET} disabled={busy} onClick={() => answer("כן", "yes_no", { value: true })}>כן</button>
         <button className={QUIET} disabled={busy} onClick={() => answer("לא", "yes_no", { value: false })}>לא</button>
         {unknown}
+      </div>
       </div>
     );
   }
   if (q.answer_type === "choice" && options.length > 0) {
     return (
-      <div className="mt-3 grid grid-cols-2 gap-2">
+      <div className="mt-3 space-y-2">
+      <AnswerFiles project={project} q={q} files={files} att={att} setAtt={setAtt} busy={busy} />
+      <div className="grid grid-cols-2 gap-2">
         {options.map((o) => (
           <button key={o} className={QUIET} disabled={busy} onClick={() => answer(o, "choice", { value: o })}>{o}</button>
         ))}
         {unknown}
+      </div>
       </div>
     );
   }
   if (q.answer_type === "number_unit") {
     return (
       <div className="mt-3 space-y-2">
+        <AnswerFiles project={project} q={q} files={files} att={att} setAtt={setAtt} busy={busy} />
         <div className="flex items-center gap-2">
           <Input inputMode="decimal" dir="ltr" value={text} onChange={(e) => setText(e.target.value.replace(/[^\d.]/g, ""))} placeholder="מספר" />
           {unit && <span className="shrink-0 text-sm font-semibold">{unit}</span>}
@@ -139,9 +256,12 @@ function AnswerBox({ project, q, onDone }: { project: Project; q: ProjectMessage
   }
   return (
     <div className="mt-3 space-y-2">
-      <Textarea rows={2} value={text} maxLength={10000} onChange={(e) => setText(e.target.value)} placeholder="התשובה שלך" />
+      <Textarea rows={2} value={text} maxLength={10000} onChange={(e) => setText(e.target.value)}
+        placeholder={q.answer_type === "mark" ? "סמנו על התוכנית או צרפו תמונה. אפשר גם לכתוב" : "התשובה שלך"} />
+      <AnswerFiles project={project} q={q} files={files} att={att} setAtt={setAtt} busy={busy} />
       <div className="grid grid-cols-2 gap-2">
-        <button className={QUIET} disabled={busy || !text.trim()} onClick={() => answer(text, "text")}>
+        <button className={QUIET} disabled={busy || (!text.trim() && att.length === 0)}
+          onClick={() => answer(text, q.answer_type === "mark" || q.answer_type === "photo" ? q.answer_type : "text")}>
           {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Send className="h-4 w-4" />} שליחה
         </button>
         {unknown}
