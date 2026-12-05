@@ -154,6 +154,12 @@ export class ProjectsError extends Error {
 
 const KNOWN: [RegExp, string][] = [
   [/essentials missing/, "חסרים פרטי חובה. השלימו אותם ונסו שוב."],
+  [/remove the drawing instructions on this plan first/, "על התוכנית הזו יש הוראות שרטוט. הסירו אותן קודם."],
+  [/the office already has this file/, "הקובץ כבר התקבל במשרד. כדי להסיר אותו, פנו למשרד."],
+  [/only who added the file/, "רק מי שצירף את הקובץ יכול להסיר אותו."],
+  [/files can be removed only while/, "אפשר להסיר קבצים רק כשהפרויקט פתוח לעדכון."],
+  [/only the owner decides not to draw/, "\"לא לשרטט\" הוא החלטה של מנהל המערכת. בחרו \"המשרד ימקם\"."],
+  [/drawing station only/, "רק מחשב המשרד מאשר קבלת קובץ."],
   [/linked file is not a base plan of this project/, "אפשר לקשר רק לתוכנית בסיס של הפרויקט הזה."],
   [/no permission to open projects/, "אין לך הרשאה לפתוח פרויקט. אפשר לבקש מהמשרד."],
   [/conflict, the project changed/, "הפרויקט השתנה בינתיים. רעננו ונסו שוב."],
@@ -195,7 +201,7 @@ export async function getProject(id: string): Promise<Project | null> {
 export async function listFiles(projectId: string): Promise<ProjectFile[]> {
   const { data, error } = await db().from("files")
     .select("id,project_id,round_no,role,parent_file_id,markup_version,original_name,mime_type,size_bytes,sha256,transfer_state,uploaded_by,note,created_at")
-    .eq("project_id", projectId).order("created_at");
+    .eq("project_id", projectId).neq("transfer_state", "cancelled").order("created_at");
   if (error) fail(error);
   return (data ?? []) as ProjectFile[];
 }
@@ -282,6 +288,11 @@ export async function updateDetails(p: Project, d: ProjectDetails): Promise<Proj
 
 export async function setDetails(p: Project, details: EventDetails): Promise<Project> {
   return rpc<Project>("set_details", { p_project: p.id, p_expected_version: p.row_version, p_details: details });
+}
+
+/** Remove a file added by mistake (kept in the log; the same file may be added again). */
+export async function cancelFile(fileId: string): Promise<void> {
+  await rpc<null>("cancel_file", { p_file: fileId });
 }
 
 /** What is still missing before the project may go for review or drawing (empty = nothing). */

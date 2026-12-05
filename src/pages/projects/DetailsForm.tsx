@@ -52,8 +52,8 @@ export const PLACEMENTS: { key: keyof EventDetails; label: string }[] = [
 
 const Required = () => <span className="text-red-600" aria-label="חובה"> *</span>;
 
-export function DetailsForm({ value, onChange, showInstructionsHint }: {
-  value: FormValue; onChange: (v: FormValue) => void; showInstructionsHint?: boolean;
+export function DetailsForm({ value, onChange, showInstructionsHint, isOwner = false }: {
+  value: FormValue; onChange: (v: FormValue) => void; showInstructionsHint?: boolean; isOwner?: boolean;
 }) {
   const [attendance, setAttendance] = useState(value.base.expected_attendance?.toString() ?? "");
   const b = value.base;
@@ -122,17 +122,34 @@ export function DetailsForm({ value, onChange, showInstructionsHint }: {
       <div className="space-y-3 rounded-2xl border border-border/70 p-3">
         <p className="text-[13px] font-bold">איפה לשים?<Required /></p>
         <Hint>"סימנתי" = מסומן בהוראות השרטוט. אם לא יודעים, "המשרד ימקם".</Hint>
-        {PLACEMENTS.map((pl) => (
-          <div key={pl.key} className="space-y-1.5">
-            <p className="text-[13px] font-semibold">{pl.label}</p>
-            <ChoiceGroup
-              label={pl.label}
-              value={e[pl.key] as Placement | undefined}
-              onChange={(v) => setE({ [pl.key]: v } as Partial<EventDetails>)}
-              options={PLACE}
-            />
-          </div>
-        ))}
+        {PLACEMENTS.map((pl) => {
+          const v = e[pl.key] as Placement | undefined;
+          // "לא לשרטט" may leave out an item the regulations require: the owner's decision alone.
+          if (!isOwner && v === "none") {
+            return (
+              <div key={pl.key} className="space-y-1">
+                <p className="text-[13px] font-semibold">{pl.label}</p>
+                <p className="text-sm">לא לשרטט (החלטת המשרד)</p>
+              </div>
+            );
+          }
+          return (
+            <div key={pl.key} className="space-y-1.5">
+              <p className="text-[13px] font-semibold">{pl.label}</p>
+              <ChoiceGroup
+                label={pl.label}
+                value={v}
+                onChange={(nv) => setE({ [pl.key]: nv } as Partial<EventDetails>)}
+                options={isOwner ? PLACE : PLACE.filter((o) => o.value !== "none")}
+              />
+              {isOwner && v === "none" && (
+                <Hint>
+                  ההחלטה נרשמת על שמך. אם התקנה מחייבת את הפריט לפי האירוע, המשרד לא ישמיט אותו בשקט: הוא יוצג כנקודה פתוחה וישאלו אותך.
+                </Hint>
+              )}
+            </div>
+          );
+        })}
       </div>
 
       <Field label="מלל חופשי">

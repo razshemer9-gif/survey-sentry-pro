@@ -61,7 +61,7 @@ export default function NewProject() {
               </div>
             </Section>
             <Section title="פרטי חובה ומלל חופשי">
-              <DetailsForm value={form} onChange={setForm} showInstructionsHint />
+              <DetailsForm value={form} onChange={setForm} showInstructionsHint isOwner={!!access.data?.isOwner} />
             </Section>
             <button className={CTA} onClick={create} disabled={busy}>
               {busy && <Loader2 className="h-5 w-5 animate-spin" />} פתיחת הפרויקט

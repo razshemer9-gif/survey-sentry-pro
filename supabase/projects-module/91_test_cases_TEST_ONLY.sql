@@ -64,7 +64,7 @@ select bridge_test.fails('F09 emp2 cannot add files to emp1 project', 'emp2', $q
 select bridge_test.fails('F10 zero-size file refused', 'emp1', $q$select (projects.register_file(bridge_test.c('P1')::uuid, 'aaaaaaaa-0000-4000-8000-000000000007', 'base', 'x.pdf', 'application/pdf', 0, repeat('e', 64))) ->> 'file_id'$q$, 'check constraint');
 
 -- ── Received only after the PC confirms the same hash ──────
-select bridge_test.fails('R01 worker cannot confirm a receipt', 'emp1', $q$select projects.confirm_file_received(bridge_test.c('F1')::uuid, repeat('a', 64), 'src\app\R01\01-base-TEST-base.pdf')$q$, 'owner or station only');
+select bridge_test.fails('R01 worker cannot confirm a receipt', 'emp1', $q$select projects.confirm_file_received(bridge_test.c('F1')::uuid, repeat('a', 64), 'src\app\R01\01-base-TEST-base.pdf')$q$, 'drawing station only');
 select bridge_test.fails('R02 local_only: phone cannot mark a cloud upload', 'emp1', $q$select projects.mark_file_in_transit(bridge_test.c('F1')::uuid, 'mass_event/x/inputs/y/original.pdf')::text$q$, 'local_only');
 select bridge_test.ok('R03 PC reports a different hash', 'station', $q$select projects.confirm_file_received(bridge_test.c('F1')::uuid, repeat('f', 64), 'src\app\R01\01-base-TEST-base.pdf')$q$, 'hash_mismatch');
 select bridge_test.ok('R04 after a wrong hash the file is failed, not received', 'owner', $q$select transfer_state from projects.files where id = bridge_test.c('F1')::uuid$q$, 'failed');

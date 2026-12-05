@@ -19,19 +19,20 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
-  Camera, CheckCircle2, FileText, Image as ImageIcon, Images, Layers, Loader2, PenLine, Send, Trash2, TriangleAlert,
+  Camera, CheckCircle2, FileText, X, Image as ImageIcon, Images, Layers, Loader2, PenLine, Send, Trash2, TriangleAlert,
 } from "lucide-react";
 import { toast } from "sonner";
 import { Hint, Section } from "@/components/ds";
 import { Textarea } from "@/components/ui/textarea";
 import { PhotoEditor } from "@/components/PhotoEditor";
-import { registerFile, setDetails, type FileRole, type Project, type ProjectFile } from "@/lib/projects/api";
+import { cancelFile, registerFile, setDetails, type FileRole, type Project, type ProjectFile } from "@/lib/projects/api";
+import { useAuth } from "@/contexts/AuthContext";
 import {
   dataUrlToBlob, forgetLocal, keepLocal, localFiles, markShared, sendToOffice, sha256, uuid, type LocalFile,
 } from "@/lib/projects/files";
 import { BASE_ROLES, categoryOf, fileSize, INSTRUCTION_ROLES, ROLE_LABEL } from "@/lib/projects/labels";
 import { cn } from "@/lib/utils";
-import { errorText, QUIET } from "./shared";
+import { errorText, QUIET, useProjectsAccess } from "./shared";
 
 // A phone tab reads the whole file to hash it and keeps a copy: 50 MB is safe on an iPhone.
 const MAX_BYTES = 50 * 1024 * 1024;
@@ -57,6 +58,39 @@ function useLocal(projectId: string) {
   const byId = useMemo(() => new Map((q.data ?? []).map((f) => [f.id, f])), [q.data]);
   const refresh = () => qc.invalidateQueries({ queryKey: ["projects", "local", projectId] });
   return { byId, refresh };
+}
+
+/**
+ * Removing a file added by mistake. The worker: his own files, while the
+ * project is open for input and before the office received them. The owner:
+ * any worker file until the project is closed. The database checks again.
+ */
+function useRemove(canAdd: boolean, onDone: () => void) {
+  const { user } = useAuth();
+  const isOwner = !!useProjectsAccess().data?.isOwner;
+  const [busy, setBusy] = useState<string | null>(null);
+  const allowed = (f: ProjectFile) =>
+    canAdd && !OFFICE_ROLES.includes(f.role)
+    && (isOwner || (f.uploaded_by === user?.id && f.transfer_state !== "received_verified"));
+  async function remove(f: ProjectFile, linked: number) {
+    if (linked > 0) {
+      toast.error("על התוכנית הזו יש הוראות שרטוט. הסירו אותן קודם.");
+      return;
+    }
+    if (!window.confirm(`להסיר את "${f.original_name}" מהפרויקט?`)) return;
+    setBusy(f.id);
+    try {
+      await cancelFile(f.id);
+      await forgetLocal(f.id);
+      toast.success("הקובץ הוסר");
+    } catch (err) {
+      toast.error(errorText(err));
+    } finally {
+      setBusy(null);
+      onDone();
+    }
+  }
+  return { allowed, remove, busy };
 }
 
 type AddResult = "added" | "duplicate" | "refused";
@@ -136,6 +170,7 @@ export function BaseSection({ project, files, canAdd, onChanged }: {
   project: Project; files: ProjectFile[]; canAdd: boolean; onChanged: () => void;
 }) {
   const local = useLocal(project.id);
+  const rm = useRemove(canAdd, () => { void local.refresh(); onChanged(); });
   const [role, setRole] = useState<FileRole>("base");
   const [busy, setBusy] = useState<string | null>(null);
   const [editing, setEditing] = useState<{ src: string; parent: ProjectFile; page?: number } | null>(null);
@@ -245,6 +280,9 @@ export function BaseSection({ project, files, canAdd, onChanged }: {
               local={local.byId.get(f.id)}
               onFree={() => forgetLocal(f.id).then(local.refresh)}
               extra={linkedCount(f.id) > 0 ? `${linkedCount(f.id)} הוראות שרטוט על התוכנית הזו` : undefined}
+              onRemove={rm.allowed(f) ? () => rm.remove(f, linkedCount(f.id)) : undefined}
+              removing={rm.busy === f.id}
+              onLocalChanged={() => void local.refresh()}
               action={canAdd && (isImage(f) || isPdf(f)) && local.byId.has(f.id) ? (
                 <button onClick={() => openMarkup(f)} disabled={busy === f.id} className="flex min-h-11 shrink-0 items-center gap-1 rounded-xl border border-border px-3 text-[13px] font-bold">
                   {busy === f.id ? <Loader2 className="h-4 w-4 animate-spin" /> : <PenLine className="h-4 w-4" />} סימון
@@ -302,6 +340,7 @@ export function InstructionsSection({ project, files, canAdd, canEditText, onCha
   onTextDirty?: (dirty: boolean) => void;
 }) {
   const local = useLocal(project.id);
+  const rm = useRemove(canAdd, () => { void local.refresh(); onChanged(); });
   const bases = files.filter((f) => categoryOf(f.role) === "base");
   const items = files.filter((f) => categoryOf(f.role) === "instructions");
   const [role, setRole] = useState<FileRole>("marking");
@@ -357,6 +396,9 @@ export function InstructionsSection({ project, files, canAdd, canEditText, onCha
               local={local.byId.get(f.id)}
               onFree={() => forgetLocal(f.id).then(local.refresh)}
               extra={f.parent_file_id ? `על התוכנית: ${baseName(f.parent_file_id)}` : "כללי (לא על תוכנית מסוימת)"}
+              onRemove={rm.allowed(f) ? () => rm.remove(f, 0) : undefined}
+              removing={rm.busy === f.id}
+              onLocalChanged={() => void local.refresh()}
             />
           ))}
         </ul>
@@ -496,7 +538,9 @@ export function SendToOffice({ project, files }: { project: Project; files: Proj
       )}
       {missingHere.length > 0 && (
         <p className="mt-2 text-xs text-amber-900/80 dark:text-amber-200/80">
-          {missingHere.length === 1 ? "קובץ אחד נוסף" : `${missingHere.length} קבצים נוספו`} לא נמצאים בטלפון הזה ועוד לא התקבלו במשרד. שלחו אותם מהמכשיר שבו צורפו, או צרפו אותם שוב.
+          {missingHere.length === 1
+            ? "קובץ אחד לא נמצא בטלפון הזה ועוד לא התקבל במשרד. שלחו אותו מהמכשיר שבו צורף, או לחצו \"צירוף מחדש\" ובחרו את אותו קובץ."
+            : `${missingHere.length} קבצים לא נמצאים בטלפון הזה ועוד לא התקבלו במשרד. שלחו אותם מהמכשיר שבו צורפו, או לחצו "צירוף מחדש" ובחרו את אותם קבצים.`}
         </p>
       )}
     </div>
@@ -505,10 +549,14 @@ export function SendToOffice({ project, files }: { project: Project; files: Proj
 
 // ── שורת קובץ ───────────────────────────────────────────────
 
-function FileRow({ f, local, onFree, extra, action }: {
+function FileRow({ f, local, onFree, extra, action, onRemove, removing, onLocalChanged }: {
   f: ProjectFile; local?: LocalFile; onFree?: () => void; extra?: string; action?: React.ReactNode;
+  onRemove?: () => void; removing?: boolean;
+  /** Given: a file not on this phone and not yet received can be picked again here. */
+  onLocalChanged?: () => void;
 }) {
   const Icon = isImage(f) || f.role === "markup_png" ? ImageIcon : FileText;
+  const canReattach = !!onLocalChanged && !local && !OFFICE_ROLES.includes(f.role) && f.transfer_state !== "received_verified";
   return (
     <li className="flex items-center gap-3 px-3 py-2.5">
       <Icon className="h-5 w-5 shrink-0 text-muted-foreground" aria-hidden />
@@ -523,13 +571,57 @@ function FileRow({ f, local, onFree, extra, action }: {
         {extra && <div className="mt-0.5 truncate text-xs text-muted-foreground" dir="auto">{extra}</div>}
         <TransferLine f={f} local={local} />
       </div>
+      {canReattach && <Reattach f={f} onDone={onLocalChanged} />}
       {action}
-      {local && onFree && f.transfer_state === "received_verified" && (
+      {onRemove && (
+        <button onClick={onRemove} disabled={removing} className="grid h-11 w-11 shrink-0 place-items-center rounded-lg text-muted-foreground" aria-label={`הסרת ${f.original_name} מהפרויקט`} title="הסרה מהפרויקט">
+          {removing ? <Loader2 className="h-4 w-4 animate-spin" /> : <X className="h-5 w-5" />}
+        </button>
+      )}
+      {!onRemove && local && onFree && f.transfer_state === "received_verified" && (
         <button onClick={onFree} className="grid h-11 w-11 shrink-0 place-items-center rounded-lg text-muted-foreground" aria-label="מחיקה מהטלפון (נשמר במשרד)" title="מחיקה מהטלפון (נשמר במשרד)">
           <Trash2 className="h-4 w-4" />
         </button>
       )}
     </li>
+  );
+}
+
+/**
+ * The phone lost its copy (another phone, cleared storage): pick the same
+ * file again. Only its sha256 is compared with the one on record; nothing is
+ * sent to the database, and a different file is refused.
+ */
+function Reattach({ f, onDone }: { f: ProjectFile; onDone: () => void }) {
+  const ref = useRef<HTMLInputElement>(null);
+  const [busy, setBusy] = useState(false);
+  async function onPicked(list: FileList | null) {
+    const file = list?.[0];
+    if (ref.current) ref.current.value = "";
+    if (!file) return;
+    setBusy(true);
+    try {
+      const hash = await sha256(file);
+      if (hash !== f.sha256) {
+        toast.error("זה לא אותו קובץ. בחרו את הקובץ המקורי, או הוסיפו את החדש כקובץ נוסף.");
+        return;
+      }
+      await keepLocal({ id: f.id, projectId: f.project_id, name: f.original_name, mime: file.type || f.mime_type || "", sha256: hash, blob: file, savedAt: Date.now() });
+      toast.success("הקובץ חזר לטלפון. אפשר להעביר אותו למשרד.");
+      onDone();
+    } catch (err) {
+      toast.error(errorText(err));
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <>
+      <button onClick={() => ref.current?.click()} disabled={busy} className="flex min-h-11 shrink-0 items-center gap-1 rounded-xl border border-border px-3 text-[13px] font-bold">
+        {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <FileText className="h-4 w-4" />} צירוף מחדש
+      </button>
+      <input ref={ref} type="file" className="hidden" onChange={(e) => onPicked(e.target.files)} />
+    </>
   );
 }
 

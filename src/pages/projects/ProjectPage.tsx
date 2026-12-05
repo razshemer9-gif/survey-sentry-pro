@@ -96,7 +96,7 @@ export default function ProjectPage() {
 
             <QuestionsSection project={p} messages={messages.data ?? []} isOwner={isOwner} onChanged={refresh} />
 
-            <DetailsSection p={p} canEdit={canEdit} onSaved={refresh} />
+            <DetailsSection p={p} canEdit={canEdit} isOwner={isOwner} onSaved={refresh} />
 
             <BaseSection project={p} files={fileList} canAdd={canAddFiles} onChanged={refresh} />
 
@@ -132,9 +132,9 @@ function MissingList({ items }: { items: string[] }) {
 }
 
 const YN: Record<string, string> = { yes: "כן", no: "לא" };
-const PLACE_HE: Record<string, string> = { marked: "מסומן בהוראות", you_place: "המשרד ימקם", none: "לא לשרטט" };
+const PLACE_HE: Record<string, string> = { marked: "מסומן בהוראות", you_place: "המשרד ימקם", none: "לא לשרטט (החלטת המשרד)" };
 
-function DetailsSection({ p, canEdit, onSaved }: { p: Project; canEdit: boolean; onSaved: () => void }) {
+function DetailsSection({ p, canEdit, isOwner, onSaved }: { p: Project; canEdit: boolean; isOwner: boolean; onSaved: () => void }) {
   // The project as it was when editing began: its row_version guards against
   // overwriting a change someone else saved meanwhile.
   const [editing, setEditing] = useState<{ form: FormValue; from: Project } | null>(null);
@@ -168,7 +168,7 @@ function DetailsSection({ p, canEdit, onSaved }: { p: Project; canEdit: boolean;
   if (editing) {
     return (
       <Section title="פרטי חובה ומלל חופשי" icon={Info}>
-        <DetailsForm value={editing.form} onChange={(form) => setEditing({ ...editing, form })} />
+        <DetailsForm value={editing.form} isOwner={isOwner} onChange={(form) => setEditing({ ...editing, form })} />
         <div className="grid grid-cols-2 gap-2">
           <button className={QUIET} onClick={save} disabled={busy}>{busy && <Loader2 className="h-4 w-4 animate-spin" />} שמירה</button>
           <button className={QUIET} onClick={() => setEditing(null)} disabled={busy}>ביטול</button>
