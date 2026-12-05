@@ -13,8 +13,9 @@ import { Section, Hint } from "@/components/ds";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import {
-  attachFileToAnswer, listAnswerFiles, postMessage, type Project, type ProjectFile, type ProjectMessage,
+  attachFileToAnswer, cancelFile, listAnswerFiles, postMessage, type Project, type ProjectFile, type ProjectMessage,
 } from "@/lib/projects/api";
+import { useAuth } from "@/contexts/AuthContext";
 import { uuid } from "@/lib/projects/files";
 import { categoryOf, shortDate } from "@/lib/projects/labels";
 import { cn } from "@/lib/utils";
@@ -29,20 +30,28 @@ export function QuestionsSection({ project, messages, files, isOwner, onChanged 
   isOwner: boolean;
   onChanged: () => void;
 }) {
+  const { user } = useAuth();
   const questions = messages.filter((m) => m.kind === "question" && m.status !== "withdrawn"
     && (isOwner || m.audience === "worker"));
-  if (questions.length === 0) return null;
-  const open = questions.filter((q) => q.status === "open");
-  const answersOf = (id: string) => messages.filter((m) => m.kind === "answer" && m.parent_id === id);
   const answerIds = messages.filter((m) => m.kind === "answer").map((m) => m.id);
   // Files sent with answers (4e). Row level security: the one who answered, the owner and the PC.
+  // Before the early return below: a hook must run on every render.
   const linked = useQuery({
     queryKey: ["projects", "answer-files", project.id, answerIds.join(",")],
     queryFn: () => listAnswerFiles(answerIds),
     enabled: answerIds.length > 0,
   });
+  if (questions.length === 0) return null;
+  const open = questions.filter((q) => q.status === "open");
+  const answersOf = (id: string) => messages.filter((m) => m.kind === "answer" && m.parent_id === id);
   const filesOf = (answerId: string) => (linked.data ?? []).filter((l) => l.message_id === answerId)
     .map((l) => files.find((f) => f.id === l.file_id)).filter((f): f is ProjectFile => !!f);
+  // An answer sent while a file link failed (network): the ids are in its payload, so the link can be finished later.
+  const unlinkedOf = (a: ProjectMessage) => {
+    const ids = Array.isArray(a.payload?.file_ids) ? (a.payload!.file_ids as unknown[]).map(String) : [];
+    if (!linked.isSuccess || a.author !== user?.id) return [];
+    return ids.filter((id) => !(linked.data ?? []).some((l) => l.message_id === a.id && l.file_id === id));
+  };
 
   return (
     <Section
@@ -72,6 +81,9 @@ export function QuestionsSection({ project, messages, files, isOwner, onChanged 
                   <span>· {f.transfer_state === "received_verified" ? "התקבל במשרד" : "ממתין להעברה למשרד"}</span>
                 </p>
               ))}
+              {unlinkedOf(a).length > 0 && (
+                <FinishLinks answerId={a.id} fileIds={unlinkedOf(a)} onDone={() => void linked.refetch()} />
+              )}
             </div>
           ))}
           {q.status === "open" && (isOwner || q.audience === "worker") && (
@@ -80,6 +92,33 @@ export function QuestionsSection({ project, messages, files, isOwner, onChanged 
         </div>
       ))}
     </Section>
+  );
+}
+
+/** The answer was sent but linking a file failed (e.g. no network): link the rest. Linking again changes nothing. */
+function FinishLinks({ answerId, fileIds, onDone }: { answerId: string; fileIds: string[]; onDone: () => void }) {
+  const [busy, setBusy] = useState(false);
+  async function run() {
+    setBusy(true);
+    try {
+      for (const id of fileIds) await attachFileToAnswer(id, answerId);
+      toast.success("הקבצים צורפו לתשובה");
+      onDone();
+    } catch (err) {
+      toast.error(errorText(err));
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <div className="mt-2 space-y-1">
+      <p className="text-xs font-semibold text-amber-700 dark:text-amber-300">
+        {fileIds.length === 1 ? "קובץ אחד לא צורף לתשובה" : `${fileIds.length} קבצים לא צורפו לתשובה`} (בעיית תקשורת).
+      </p>
+      <button className={QUIET} disabled={busy} onClick={run}>
+        {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Paperclip className="h-4 w-4" />} השלמת צירוף הקבצים
+      </button>
+    </div>
   );
 }
 
@@ -140,7 +179,11 @@ function AnswerFiles({ project, q, files, att, setAtt, busy }: {
             <li key={f.id} className="flex items-center gap-1.5 rounded-lg bg-muted/50 px-2 py-1 text-xs" dir="auto">
               <Paperclip className="h-3.5 w-3.5 shrink-0" aria-hidden />
               <span className="flex-1 truncate">{f.name}</span>
-              <button className="grid h-8 w-8 place-items-center" aria-label={`הורדת ${f.name} מהתשובה`} onClick={() => setAtt((a) => a.filter((x) => x.id !== f.id))}>
+              <button className="grid h-8 w-8 place-items-center" aria-label={`הורדת ${f.name} מהתשובה`} onClick={() => {
+                setAtt((a) => a.filter((x) => x.id !== f.id));
+                // Not part of the answer: removed from the project too, so the office does not wait for it.
+                void cancelFile(f.id).catch(() => undefined);
+              }}>
                 <X className="h-4 w-4" />
               </button>
             </li>
@@ -193,7 +236,8 @@ function AnswerBox({ project, q, files, onDone }: { project: Project; q: Project
       const id = await postMessage({
         projectId: project.id, clientMsgId: msgId, kind: "answer", audience: q.audience, body: line,
         parent: q.id, answerType: type,
-        payload: att.length > 0 ? { ...(payload ?? {}), files: att.length } : payload ?? null,
+        // The file ids go with the answer: if a link below fails, the answer still says which files are its own.
+        payload: att.length > 0 ? { ...(payload ?? {}), files: att.length, file_ids: att.map((f) => f.id) } : payload ?? null,
       });
       for (const f of att) await attachFileToAnswer(f.id, id);
       toast.success(att.length > 0 ? "התשובה והקבצים נשלחו. העבירו את הקבצים למשרד" : "התשובה נשלחה");

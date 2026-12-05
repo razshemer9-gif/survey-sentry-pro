@@ -128,6 +128,11 @@ export async function addFileGetId(project: Project, blob: Blob, name: string, r
     parentFileId: extra?.parentId ?? null, markupVersion: extra?.version ?? null, note: extra?.note ?? null,
   });
   if (res.duplicate) {
+    // The first try may have reached the database while its answer was lost: the phone then has no copy. The bytes
+    // are the same (same sha256), so keep them now; a copy already on the phone is left as it is.
+    if (res.transfer_state !== "received_verified" && !(await localFiles(project.id)).some((l) => l.id === res.file_id)) {
+      await keepLocal({ id: res.file_id, projectId: project.id, name, mime: blob.type, sha256: hash, blob, savedAt: Date.now() });
+    }
     toast.message(`${name}: הקובץ הזה כבר נמצא בפרויקט, לא נוסף שוב`);
     return { result: "duplicate", fileId: res.file_id };
   }

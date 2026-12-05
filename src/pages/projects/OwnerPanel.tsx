@@ -27,7 +27,9 @@ const EVENT_LABEL: Record<string, string> = {
   created: "נפתח", status: "שינוי מצב", details_updated: "עדכון פרטים", file_registered: "קובץ נוסף",
   file_received: "קובץ התקבל במשרד", file_hash_mismatch: "קובץ לא תקין", file_duplicate: "קובץ כפול",
   message: "הודעה", message_status: "עדכון הודעה", build: "גרסה", member: "שיוך עובד",
-  correction_file: "קובץ קושר לתיקון",
+  correction_file: "קובץ קושר לתיקון", answer_file: "קובץ צורף לתשובה", file_cancelled: "קובץ הוסר",
+  file_in_transit: "קובץ בדרך למשרד", permissions: "שינוי הרשאות", qualification: "הסמכה מקצועית",
+  storage_mode: "שינוי שיטת שמירה", transit_deleted: "עותק זמני נמחק",
 };
 
 /** Moves the database refuses while a required detail is missing. */
@@ -244,7 +246,7 @@ function AskWorker({ project, messages, onChanged }: { project: Project; message
     <Section title="שאלה לעובד" icon={MessageCirclePlus}>
       <Textarea rows={3} value={text} maxLength={10000} onChange={(e) => setText(e.target.value)} placeholder="מה צריך לדעת?" />
       <div className="flex flex-wrap gap-1.5">
-        {([["text", "תשובה חופשית"], ["yes_no", "כן / לא"], ["number_unit", "מספר"]] as [AnswerType, string][]).map(([v, l]) => (
+        {([["text", "תשובה חופשית"], ["yes_no", "כן / לא"], ["number_unit", "מספר"], ["mark", "סימון על התוכנית או תמונה"]] as [AnswerType, string][]).map(([v, l]) => (
           <button
             key={v}
             onClick={() => setType(v)}
