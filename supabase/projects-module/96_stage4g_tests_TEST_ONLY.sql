@@ -65,3 +65,18 @@ select bridge_test.ok('G48 the approval stays in the history', 'owner', $q$selec
 select bridge_test.ok('G49 the revoke is in the log', 'owner', $q$select count(*)::text from projects.events where project_id = bridge_test.c('G_P')::uuid and event_type = 'approval_revoked'$q$, '1');
 select bridge_test.ok('G50 the worker no longer sees final files', 'emp1', $q$select count(*)::text from projects.files where project_id = bridge_test.c('G_P')::uuid and role like 'final_%'$q$, '0');
 select bridge_test.ok('G51 versions 1 and 2 stay', 'owner', $q$select count(*)::text from projects.builds where project_id = bridge_test.c('G_P')::uuid and kind = 'final'$q$, '2');
+
+-- ── the same lock for another drawing type (energy storage): nothing depends on the type ──
+select bridge_test.keep('G_S', bridge_test.ok('G60 a storage project', 'emp1', $q$select id::text from projects.create_project('a7a7a7a7-0060-4a7a-8a7a-000000000060', 'storage', 'TEST 4g אגירה', 'רחוב בדיקה 8, עיר בדיקה', null, null, null)$q$));
+select bridge_test.ok('G61 base', 'emp1', $q$select (projects.register_file(bridge_test.c('G_S')::uuid, 'a7a7a7a7-0061-4a7a-8a7a-000000000061', 'base', 'base-s.pdf', 'application/pdf', 5000, repeat('d', 63) || '1'))->>'transfer_state'$q$, 'declared');
+select bridge_test.ok('G62 submit', 'emp1', $q$select status from projects.set_status(bridge_test.c('G_S')::uuid, 'submitted', bridge_test.v('G_S'))$q$, 'submitted');
+select bridge_test.ok('G63 owner: start', 'owner', $q$select status from projects.set_status(bridge_test.c('G_S')::uuid, 'ready_for_work', bridge_test.v('G_S'))$q$, 'ready_for_work');
+select bridge_test.ok('G64 station: work, review', 'station', $q$select status from projects.set_status(bridge_test.c('G_S')::uuid, 'in_review', (projects.set_status(bridge_test.c('G_S')::uuid, 'in_work', bridge_test.v('G_S'))).row_version)$q$, 'in_review');
+select bridge_test.ok('G65 owner asks for the final', 'owner', $q$select status from projects.set_status(bridge_test.c('G_S')::uuid, 'final_requested', bridge_test.v('G_S'))$q$, 'final_requested');
+select bridge_test.keep('G_SV', bridge_test.ok('G66 four files, one version', 'station', $q$select projects.register_final_build(bridge_test.c('G_S')::uuid, 1, array(
+  select (projects.register_file(bridge_test.c('G_S')::uuid, ('a7a7a7a7-006' || i || '-4a7a-8a7a-00000000007' || i)::uuid, r, 'storage-plan.' || e, null, 100 * i, repeat('d', 62) || '7' || i))->>'file_id'
+    from (values (1,'final_pdf','pdf'),(2,'final_dwg','dwg'),(3,'final_dwf','dwf'),(4,'final_zip','zip')) v(i,r,e))::uuid[], '{}'::jsonb)::text$q$));
+select bridge_test.ok('G67 station: waiting for approval', 'station', $q$select status from projects.set_status(bridge_test.c('G_S')::uuid, 'awaiting_signoff', bridge_test.v('G_S'))$q$, 'awaiting_signoff');
+select bridge_test.ok('G68 owner approves the storage version', 'owner', $q$select status from projects.approve_final(bridge_test.c('G_S')::uuid, bridge_test.c('G_SV')::uuid, bridge_test.v('G_S'))$q$, 'approved');
+select bridge_test.ok('G69 owner delivers', 'owner', $q$select status from projects.set_status(bridge_test.c('G_S')::uuid, 'delivered', bridge_test.v('G_S'))$q$, 'delivered');
+select bridge_test.ok('G70 the worker sees the 4 approved files', 'emp1', $q$select count(*)::text from projects.files where project_id = bridge_test.c('G_S')::uuid and role like 'final_%'$q$, '4');
