@@ -19,7 +19,7 @@ import {
   type AnswerType, type FileRole, type Project, type ProjectFile, type ProjectMessage,
 } from "@/lib/projects/api";
 import { uuid } from "@/lib/projects/files";
-import { leaksInternal, OWNER_STATUS, ownerActions, ROLE_LABEL, shortDate, type OwnerAction } from "@/lib/projects/labels";
+import { FINAL_MOVES, leaksInternal, OWNER_STATUS, ownerActions, ROLE_LABEL, shortDate, type OwnerAction } from "@/lib/projects/labels";
 import { cn } from "@/lib/utils";
 import { addFileGetId } from "./FilesSection";
 import { CTA, DANGER, errorText, QUIET, StatusChip } from "./shared";
@@ -61,6 +61,9 @@ export function OwnerPanel({ project, files, messages, missing, unsent, onChange
   const corrections = messages.filter((m) => m.kind === "correction");
   const lessons = messages.filter((m) => m.kind === "lesson");
   const actions = ownerActions(project.status, project.status_before_hold);
+  // 5a: open blocking questions keep the plan from going final (the database refuses too).
+  const blockers = messages.filter((m) => m.kind === "question" && m.blocking && m.status === "open");
+  const blockedFinal = (a: OwnerAction) => FINAL_MOVES.includes(a.to) && blockers.length > 0;
 
   /** The latest final version: the only one that can be approved. */
   const latestFinal = [...(builds.data ?? [])].filter((b) => b.kind === "final").pop() ?? null;
@@ -149,7 +152,7 @@ export function OwnerPanel({ project, files, messages, missing, unsent, onChange
           {actions.map((a) => (
             <button
               key={a.to + a.label}
-              disabled={busy || (GATED.includes(a.to) && missing.length > 0)}
+              disabled={busy || (GATED.includes(a.to) && missing.length > 0) || blockedFinal(a)}
               className={a.tone === "primary" ? CTA : a.tone === "danger" ? DANGER : QUIET}
               onClick={() => (a.askNote ? setNoteFor(a) : move(a))}
             >
@@ -160,6 +163,13 @@ export function OwnerPanel({ project, files, messages, missing, unsent, onChange
         </div>
         {missing.length > 0 && actions.some((a) => GATED.includes(a.to)) && (
           <Hint>אי אפשר לאשר התחלת עבודה: חסרים פרטי חובה (ברשימה למעלה). אפשר להשלים אותם בעצמך או להחזיר לעובד.</Hint>
+        )}
+        {actions.some(blockedFinal) && (
+          <Hint>
+            אי אפשר להפיק גרסה סופית: {blockers.length === 1 ? "שאלה חוסמת אחת עוד פתוחה" : `${blockers.length} שאלות חוסמות עוד פתוחות`}
+            {blockers.some((b) => b.ref_code) && <> (<span dir="ltr">{blockers.map((b) => b.ref_code).filter(Boolean).join(", ")}</span>)</>}.
+            {" "}ענה עליהן או העבר אותן לעובד, ואז "המשך עם התשובות".
+          </Hint>
         )}
         {noteFor && <NoteBox action={noteFor} busy={busy} onCancel={() => setNoteFor(null)} onSend={(t) => move(noteFor, t)} />}
         <Hint>האישור הסופי נשמר רק אצלך. המחשב במשרד לא יכול לאשר.</Hint>

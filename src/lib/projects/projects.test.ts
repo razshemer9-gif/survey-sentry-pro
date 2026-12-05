@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { createHash } from "node:crypto";
 import { sendName, sha256Plain, uuid } from "./files";
-import { categoryOf, leaksInternal, matchesFilter, ownerActions, ROLE_LABEL, workerCanAddFiles } from "./labels";
+import { categoryOf, FINAL_MOVES, leaksInternal, matchesFilter, ownerActions, ROLE_LABEL, workerCanAddFiles } from "./labels";
 import { projectsEnabled } from "./enabled";
 import type { ProjectStatus } from "./api";
 
@@ -84,5 +84,14 @@ describe("stage 4e file roles", () => {
   it("has a Hebrew label for every new role", () => {
     expect(ROLE_LABEL.previous_plan).toBe("תוכנית קודמת");
     expect(ROLE_LABEL.answer_attachment).toBe("קובץ לתשובה");
+  });
+});
+
+describe("draft with questions (5a)", () => {
+  it("in review the owner can continue with the answers", () => {
+    expect(ownerActions("in_review", null).map((a) => a.to)).toContain("ready_for_work");
+  });
+  it("the final moves are the ones a blocker stops", () => {
+    expect(FINAL_MOVES).toEqual(["final_requested", "approved"]);
   });
 });

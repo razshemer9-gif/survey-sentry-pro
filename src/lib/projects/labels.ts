@@ -47,6 +47,9 @@ export interface OwnerAction {
   confirm?: string;
 }
 
+/** Moves that make the plan final: refused while a blocking question is open (5a; the database refuses too). */
+export const FINAL_MOVES: ProjectStatus[] = ["final_requested", "approved"];
+
 /** The owner's next moves from each status (the "approve" moves are his alone). */
 export function ownerActions(s: ProjectStatus, beforeHold: string | null): OwnerAction[] {
   const hold: OwnerAction = { to: "on_hold", label: "השהיה", tone: "neutral" };
@@ -64,6 +67,8 @@ export function ownerActions(s: ProjectStatus, beforeHold: string | null): Owner
       { to: "ready_for_work", label: "המשך עבודה עם התשובות", tone: "primary" }, hold, cancel];
     case "in_review": return [
       { to: "final_requested", label: "הגרסה תקינה: להפיק קבצים סופיים", tone: "primary" },
+      // 5a: a draft went out with its questions; the owner answered (or the worker did) and the work goes on.
+      { to: "ready_for_work", label: "המשך עם התשובות", tone: "neutral" },
       { to: "corrections", label: "שליחה לתיקון", tone: "neutral", askNote: true },
       hold, cancel];
     case "corrections": return [hold, cancel];

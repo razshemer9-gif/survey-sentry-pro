@@ -7,7 +7,7 @@
  */
 import { useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { Camera, HelpCircle, Loader2, MessageSquare, Paperclip, PenLine, Send, X } from "lucide-react";
+import { Camera, Forward, HelpCircle, Loader2, MessageSquare, Paperclip, PenLine, Send, X } from "lucide-react";
 import { toast } from "sonner";
 import { Section, Hint } from "@/components/ds";
 import { Input } from "@/components/ui/input";
@@ -17,7 +17,7 @@ import {
 } from "@/lib/projects/api";
 import { useAuth } from "@/contexts/AuthContext";
 import { uuid } from "@/lib/projects/files";
-import { categoryOf, shortDate } from "@/lib/projects/labels";
+import { categoryOf, leaksInternal, shortDate } from "@/lib/projects/labels";
 import { cn } from "@/lib/utils";
 import { errorText, QUIET, StatusChip } from "./shared";
 import { addFileGetId, markupName, useBaseMarkup } from "./FilesSection";
@@ -31,8 +31,10 @@ export function QuestionsSection({ project, messages, files, isOwner, onChanged 
   onChanged: () => void;
 }) {
   const { user } = useAuth();
+  // A question the owner passed on to the worker (5a) has his question as parent: the owner sees it under his own.
   const questions = messages.filter((m) => m.kind === "question" && m.status !== "withdrawn"
-    && (isOwner || m.audience === "worker"));
+    && (isOwner ? !m.parent_id : m.audience === "worker"));
+  const passedOn = (id: string) => messages.filter((m) => m.kind === "question" && m.parent_id === id && m.status !== "withdrawn");
   const answerIds = messages.filter((m) => m.kind === "answer").map((m) => m.id);
   // Files sent with answers (4e). Row level security: the one who answered, the owner and the PC.
   // Before the early return below: a hook must run on every render.
@@ -42,7 +44,7 @@ export function QuestionsSection({ project, messages, files, isOwner, onChanged 
     enabled: answerIds.length > 0,
   });
   if (questions.length === 0) return null;
-  const open = questions.filter((q) => q.status === "open");
+  const open = questions.filter((q) => q.status === "open" && (isOwner || q.audience === "worker"));
   const answersOf = (id: string) => messages.filter((m) => m.kind === "answer" && m.parent_id === id);
   const filesOf = (answerId: string) => (linked.data ?? []).filter((l) => l.message_id === answerId)
     .map((l) => files.find((f) => f.id === l.file_id)).filter((f): f is ProjectFile => !!f);
@@ -86,12 +88,84 @@ export function QuestionsSection({ project, messages, files, isOwner, onChanged 
               )}
             </div>
           ))}
+          {isOwner && passedOn(q.id).map((w) => (
+            <div key={w.id} className="mt-2 rounded-xl border border-dashed border-border p-2.5 text-sm">
+              <p className="flex items-center gap-1 text-xs font-semibold text-muted-foreground">
+                <Forward className="h-3.5 w-3.5" aria-hidden /> הועבר לעובד · {w.status === "open" ? "ממתין לתשובה" : "העובד ענה"}
+              </p>
+              <p className="mt-0.5 whitespace-pre-wrap">{w.body}</p>
+              {answersOf(w.id).map((a) => (
+                <div key={a.id} className="mt-1.5 rounded-lg bg-muted/60 p-2">
+                  <p className="whitespace-pre-wrap"><span className="font-bold">תשובת העובד: </span>{a.body}</p>
+                  {filesOf(a.id).map((f) => (
+                    <p key={f.id} className="mt-1 flex items-center gap-1 text-xs text-muted-foreground" dir="auto">
+                      <Paperclip className="h-3.5 w-3.5 shrink-0" aria-hidden /> {f.original_name}
+                    </p>
+                  ))}
+                </div>
+              ))}
+              {answersOf(w.id).length > 0 && q.status === "open" && (
+                <p className="mt-1 text-xs text-muted-foreground">בדוק את התשובה וענה על השאלה שלך למטה. רק התשובה שלך נכנסת לעבודה.</p>
+              )}
+            </div>
+          ))}
+          {isOwner && q.audience === "owner" && q.status === "open" && !passedOn(q.id).some((w) => w.status === "open") && (
+            <ForwardBox project={project} q={q} onDone={onChanged} />
+          )}
           {q.status === "open" && (isOwner || q.audience === "worker") && (
             <AnswerBox project={project} q={q} files={files} onDone={onChanged} />
           )}
         </div>
       ))}
     </Section>
+  );
+}
+
+/**
+ * The owner passes one of his questions on to the worker (5a). The text can be edited first; the worker's
+ * answer comes back to the owner, whose own question stays open (and blocking) until he answers it himself.
+ */
+function ForwardBox({ project, q, onDone }: { project: Project; q: ProjectMessage; onDone: () => void }) {
+  const [text, setText] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  if (text === null) {
+    return (
+      <button className={cn(QUIET, "mt-2")} onClick={() => setText(q.body)}>
+        <Forward className="h-4 w-4" aria-hidden /> העבר לעובד
+      </button>
+    );
+  }
+  async function send() {
+    const body = (text ?? "").trim();
+    if (!body) return;
+    if (leaksInternal(body)) { toast.error("בנוסח יש מילה פנימית (למשל שם כלי או נתיב). נסחו מחדש."); return; }
+    setBusy(true);
+    try {
+      const p = q.payload ?? {};
+      await postMessage({
+        projectId: project.id, clientMsgId: uuid(), kind: "question", audience: "worker", body, parent: q.id,
+        answerType: q.answer_type, payload: { unit: p.unit ?? null, options: p.options ?? null, allow: p.allow ?? ["unknown"] },
+      });
+      toast.success("השאלה הועברה לעובד");
+      setText(null);
+      onDone();
+    } catch (err) {
+      toast.error(errorText(err));
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <div className="mt-2 space-y-2 rounded-xl bg-muted/40 p-2.5">
+      <p className="text-xs font-semibold">הנוסח שהעובד יראה (אפשר לערוך):</p>
+      <Textarea rows={3} value={text} maxLength={10000} onChange={(e) => setText(e.target.value)} />
+      <div className="flex flex-wrap gap-2">
+        <button className={QUIET} disabled={busy || !text.trim()} onClick={send}>
+          {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Send className="h-4 w-4" />} שליחה לעובד
+        </button>
+        <button className={QUIET} disabled={busy} onClick={() => setText(null)}>ביטול</button>
+      </div>
+    </div>
   );
 }
 
