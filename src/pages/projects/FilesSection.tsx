@@ -93,29 +93,30 @@ function useRemove(canAdd: boolean, onDone: () => void) {
   return { allowed, remove, busy };
 }
 
-type AddResult = "added" | "duplicate" | "refused";
+export type AddResult = "added" | "duplicate" | "refused";
 
 /**
- * Declare a file to the database and keep its bytes on this phone.
+ * Declare a file to the database and keep its bytes on this phone. Returns the
+ * file's id too (for a duplicate: the file already in the project).
  * The phone's room is checked first, so a file is not declared that the phone
  * then cannot keep. A file already in the project is not added again, and its
  * local copy is left as it is.
  */
-async function addFile(project: Project, blob: Blob, name: string, role: FileRole, extra?: { parentId?: string | null; version?: number; note?: string }): Promise<AddResult> {
+export async function addFileGetId(project: Project, blob: Blob, name: string, role: FileRole, extra?: { parentId?: string | null; version?: number; note?: string }): Promise<{ result: AddResult; fileId?: string }> {
   if (blob.size === 0) {
     toast.error(`הקובץ ${name} ריק`);
-    return "refused";
+    return { result: "refused" };
   }
   if (blob.size > MAX_BYTES) {
     toast.error(`הקובץ ${name} גדול מדי (עד 50MB). אפשר לשלוח אותו למשרד ישירות.`);
-    return "refused";
+    return { result: "refused" };
   }
   try {
     void navigator.storage?.persist?.();
     const est = await navigator.storage?.estimate?.();
     if (est?.quota != null && est.usage != null && est.quota - est.usage < blob.size * 1.2) {
       toast.error("אין מספיק מקום בטלפון לשמור את הקובץ");
-      return "refused";
+      return { result: "refused" };
     }
   } catch {
     // No estimate: keepLocal below still fails loudly if there is no room.
@@ -128,10 +129,14 @@ async function addFile(project: Project, blob: Blob, name: string, role: FileRol
   });
   if (res.duplicate) {
     toast.message(`${name}: הקובץ הזה כבר נמצא בפרויקט, לא נוסף שוב`);
-    return "duplicate";
+    return { result: "duplicate", fileId: res.file_id };
   }
   await keepLocal({ id: res.file_id, projectId: project.id, name, mime: blob.type, sha256: hash, blob, savedAt: Date.now() });
-  return "added";
+  return { result: "added", fileId: res.file_id };
+}
+
+async function addFile(project: Project, blob: Blob, name: string, role: FileRole, extra?: { parentId?: string | null; version?: number; note?: string }): Promise<AddResult> {
+  return (await addFileGetId(project, blob, name, role, extra)).result;
 }
 
 function addedToast(results: AddResult[], one: string, many: (n: number) => string) {

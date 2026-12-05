@@ -7,25 +7,27 @@
  * Shown only to the owner. The database refuses every one of these moves to
  * anyone else anyway (set_status, post_message, set_message_status).
  */
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { ClipboardList, GitBranch, History, Lightbulb, Loader2, MessageCirclePlus, Wrench } from "lucide-react";
+import { Camera, ClipboardList, GitBranch, History, Lightbulb, Link2, Loader2, MessageCirclePlus, Paperclip, Wrench } from "lucide-react";
 import { toast } from "sonner";
 import { Check, Hint, Section } from "@/components/ds";
 import { Textarea } from "@/components/ui/textarea";
 import {
-  listBuilds, listEvents, postMessage, setMessageStatus, setStatus,
-  type AnswerType, type Project, type ProjectFile, type ProjectMessage,
+  attachFileToCorrection, listBuilds, listCorrectionFiles, listEvents, postMessage, setMessageStatus, setStatus,
+  type AnswerType, type FileRole, type Project, type ProjectFile, type ProjectMessage,
 } from "@/lib/projects/api";
 import { uuid } from "@/lib/projects/files";
-import { leaksInternal, OWNER_STATUS, ownerActions, shortDate, type OwnerAction } from "@/lib/projects/labels";
+import { leaksInternal, OWNER_STATUS, ownerActions, ROLE_LABEL, shortDate, type OwnerAction } from "@/lib/projects/labels";
 import { cn } from "@/lib/utils";
+import { addFileGetId } from "./FilesSection";
 import { CTA, DANGER, errorText, QUIET, StatusChip } from "./shared";
 
 const EVENT_LABEL: Record<string, string> = {
   created: "נפתח", status: "שינוי מצב", details_updated: "עדכון פרטים", file_registered: "קובץ נוסף",
   file_received: "קובץ התקבל במשרד", file_hash_mismatch: "קובץ לא תקין", file_duplicate: "קובץ כפול",
   message: "הודעה", message_status: "עדכון הודעה", build: "גרסה", member: "שיוך עובד",
+  correction_file: "קובץ קושר לתיקון",
 };
 
 /** Moves the database refuses while a required detail is missing. */
@@ -129,17 +131,7 @@ export function OwnerPanel({ project, files, messages, missing, unsent, onChange
       <AskWorker project={project} messages={messages} onChanged={onChanged} />
 
       {corrections.length > 0 && (
-        <Section title="תיקונים" icon={Wrench}>
-          {corrections.map((c) => (
-            <div key={c.id} className="flex items-start gap-2 rounded-2xl border border-border/70 p-3">
-              <span className="text-xs font-bold text-muted-foreground" dir="ltr">{c.ref_code}</span>
-              <p className="flex-1 whitespace-pre-wrap text-sm">{c.body}</p>
-              <StatusChip tone={c.status === "done" ? "done" : c.status === "not_done" ? "attention" : "neutral"}>
-                {c.status === "done" ? "בוצע" : c.status === "not_done" ? "לא בוצע" : "פתוח"}
-              </StatusChip>
-            </div>
-          ))}
-        </Section>
+        <CorrectionsSection project={project} files={files} messages={messages} corrections={corrections} onChanged={onChanged} />
       )}
 
       <Section title="גרסאות" icon={GitBranch}>
@@ -269,6 +261,130 @@ function AskWorker({ project, messages, onChanged }: { project: Project; message
         </button>
         <button className={QUIET} onClick={() => setOpen(false)}>ביטול</button>
       </div>
+    </Section>
+  );
+}
+
+/** Input files that may be linked to a correction (the database checks the same list). */
+const LINKABLE: FileRole[] = ["base", "marking", "site_photo", "aerial", "reference", "other", "markup_json", "markup_png", "correction_attachment"];
+
+/**
+ * Each correction with the photos and markings that belong to it. The owner
+ * adds a new photo straight to a correction, or links a file already in the
+ * project. A link is never removed (the database keeps it); the office reads
+ * them under the correction. The office's "not done" reason shows under it.
+ */
+function CorrectionsSection({ project, files, messages, corrections, onChanged }: {
+  project: Project; files: ProjectFile[]; messages: ProjectMessage[]; corrections: ProjectMessage[]; onChanged: () => void;
+}) {
+  const ids = corrections.map((c) => c.id);
+  const links = useQuery({
+    queryKey: ["projects", "correction_files", project.id, ids.join(","), files.length],
+    queryFn: () => listCorrectionFiles(ids),
+  });
+  const [busy, setBusy] = useState<string | null>(null);
+  const [linkFor, setLinkFor] = useState<string | null>(null);
+  const pickFor = useRef<string | null>(null);
+  const input = useRef<HTMLInputElement>(null);
+  const byId = new Map(files.map((f) => [f.id, f]));
+  const linkable = files.filter((f) => LINKABLE.includes(f.role));
+
+  async function attach(fileId: string, c: ProjectMessage) {
+    await attachFileToCorrection(fileId, c.id);
+    await links.refetch();
+  }
+
+  async function onPicked(list: FileList | null) {
+    const c = corrections.find((x) => x.id === pickFor.current);
+    if (!c || !list?.length) return;
+    setBusy(c.id);
+    try {
+      let n = 0;
+      for (const f of Array.from(list)) {
+        const r = await addFileGetId(project, f, f.name || `תיקון-${c.ref_code ?? ""}-${Date.now()}.jpg`, "correction_attachment", { note: `לתיקון ${c.ref_code ?? ""}` });
+        if (r.fileId && r.result !== "refused") { await attach(r.fileId, c); n += 1; }
+      }
+      if (n) toast.success(n === 1 ? `הקובץ צורף ל-${c.ref_code}` : `${n} קבצים צורפו ל-${c.ref_code}`);
+      onChanged();
+    } catch (err) {
+      toast.error(errorText(err));
+    } finally {
+      setBusy(null);
+      if (input.current) input.current.value = "";
+    }
+  }
+
+  async function linkExisting(fileId: string, c: ProjectMessage) {
+    setBusy(c.id);
+    try {
+      await attach(fileId, c);
+      toast.success(`קושר ל-${c.ref_code}`);
+    } catch (err) {
+      toast.error(errorText(err));
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  return (
+    <Section title="תיקונים" icon={Wrench}>
+      <input ref={input} type="file" accept="image/*,application/pdf" multiple hidden onChange={(e) => void onPicked(e.target.files)} />
+      {corrections.map((c) => {
+        const mine = (links.data ?? []).filter((l) => l.message_id === c.id).map((l) => l.file_id);
+        const reasons = messages.filter((m) => m.kind === "note" && m.parent_id === c.id);
+        const others = linkable.filter((f) => !mine.includes(f.id));
+        return (
+          <div key={c.id} className="space-y-2 rounded-2xl border border-border/70 p-3">
+            <div className="flex items-start gap-2">
+              <span className="text-xs font-bold text-muted-foreground" dir="ltr">{c.ref_code}</span>
+              <p className="flex-1 whitespace-pre-wrap text-sm">{c.body}</p>
+              <StatusChip tone={c.status === "done" ? "done" : c.status === "not_done" ? "attention" : "neutral"}>
+                {c.status === "done" ? "בוצע" : c.status === "not_done" ? "לא בוצע" : "פתוח"}
+              </StatusChip>
+            </div>
+            {reasons.map((r) => (
+              <p key={r.id} className="rounded-xl bg-amber-50 p-2 text-xs dark:bg-amber-500/10">למה לא בוצע: {r.body}</p>
+            ))}
+            {mine.length > 0 && (
+              <ul className="space-y-1 text-xs">
+                {mine.map((id) => {
+                  const f = byId.get(id);
+                  return (
+                    <li key={id} className="flex items-center gap-1.5 text-muted-foreground">
+                      <Paperclip className="h-3.5 w-3.5 shrink-0" />
+                      <span className="min-w-0 flex-1 truncate" dir="auto">{f?.original_name ?? "קובץ שהוסר"}</span>
+                      {f && <span>{ROLE_LABEL[f.role]}</span>}
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
+            {c.status === "open" && (
+              <div className="grid grid-cols-2 gap-2">
+                <button className={QUIET} disabled={busy === c.id} onClick={() => { pickFor.current = c.id; input.current?.click(); }}>
+                  {busy === c.id ? <Loader2 className="h-4 w-4 animate-spin" /> : <Camera className="h-4 w-4" />} צרף תמונה
+                </button>
+                <button className={QUIET} disabled={busy === c.id || others.length === 0} onClick={() => setLinkFor(linkFor === c.id ? null : c.id)}>
+                  <Link2 className="h-4 w-4" /> קשר קובץ קיים
+                </button>
+              </div>
+            )}
+            {linkFor === c.id && (
+              <ul className="divide-y divide-border/60 rounded-xl border border-border/70 text-sm">
+                {others.map((f) => (
+                  <li key={f.id}>
+                    <button className="flex min-h-11 w-full items-center gap-2 px-3 py-2 text-start" disabled={busy === c.id} onClick={() => void linkExisting(f.id, c)}>
+                      <span className="min-w-0 flex-1 truncate" dir="auto">{f.original_name}</span>
+                      <span className="text-xs text-muted-foreground">{ROLE_LABEL[f.role]}</span>
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+        );
+      })}
+      <Hint>תמונה או סימון שמקושרים לתיקון מופיעים במשרד ליד התיקון הזה. תמונה חדשה נשמרת בטלפון, ונשלחת למשרד עם שאר הקבצים.</Hint>
     </Section>
   );
 }

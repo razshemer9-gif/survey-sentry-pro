@@ -342,6 +342,23 @@ export async function setMessageStatus(messageId: string, status: ProjectMessage
   await rpc<null>("set_message_status", { p_message: messageId, p_status: status });
 }
 
+/** A photo or marking linked to the correction it belongs to (owner and the PC only). */
+export interface CorrectionFile { message_id: string; file_id: string; linked_at: string }
+
+/** Owner and the PC only; a worker gets an empty list. */
+export async function listCorrectionFiles(messageIds: string[]): Promise<CorrectionFile[]> {
+  if (messageIds.length === 0) return [];
+  const { data, error } = await db().from("correction_files").select("message_id,file_id,linked_at")
+    .in("message_id", messageIds).order("linked_at");
+  if (error) fail(error);
+  return (data ?? []) as CorrectionFile[];
+}
+
+/** The owner links an input file (photo, marking, plan) to one correction. Linking again changes nothing. */
+export async function attachFileToCorrection(fileId: string, messageId: string): Promise<void> {
+  await rpc<null>("attach_file_to_correction", { p_file: fileId, p_message: messageId });
+}
+
 export async function setUserPermissions(userId: string, canCreate: boolean, isStation: boolean, active: boolean): Promise<void> {
   await rpc<null>("set_user_permissions", {
     p_user: userId, p_can_create: canCreate, p_is_station: isStation, p_active: active,
