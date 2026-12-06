@@ -282,14 +282,35 @@ export async function workerLabel(projectId: string): Promise<string | null> {
 }
 
 /** What I may do here: open projects, and whether I am the owner. */
-export async function myAccess(userId: string): Promise<{ isOwner: boolean; canCreate: boolean }> {
-  const isOwner = await rpc<boolean>("is_owner", {});
-  if (isOwner) return { isOwner, canCreate: true };
+/**
+ * The caller's own access (stage 6.0): whether the module is open to him at all (projects.module_allows, decided
+ * in the database by the owner's rollout setting), whether he is the owner, and whether he may open projects.
+ */
+export type Access = { allowed: boolean; isOwner: boolean; canCreate: boolean; mode: RolloutMode | null };
+export type RolloutMode = "off" | "owner_only" | "selected" | "open";
+
+export async function myAccess(userId: string): Promise<Access> {
+  const a = await rpc<{ allowed: boolean; is_owner: boolean; mode: RolloutMode | null }>("my_module_access", {});
+  const allowed = !!a?.allowed;
+  const isOwner = allowed && !!a?.is_owner;
+  if (!allowed) return { allowed: false, isOwner: false, canCreate: false, mode: a?.mode ?? null };
+  if (isOwner) return { allowed, isOwner, canCreate: true, mode: a?.mode ?? null };
   const { data, error } = await db().from("user_permissions")
     .select("can_create_projects,active").eq("user_id", userId).maybeSingle();
   if (error) fail(error);
   const row = data as { can_create_projects: boolean; active: boolean } | null;
-  return { isOwner: false, canCreate: !!row && row.can_create_projects && row.active };
+  return { allowed, isOwner: false, canCreate: !!row && row.can_create_projects && row.active, mode: null };
+}
+
+/** Owner only: the rollout mode and the users the module is open to (no code change needed to open it to one more). */
+export async function rolloutStatus(): Promise<{ mode: RolloutMode; users: { user_id: string; added_at: string; note: string | null }[] }> {
+  return rpc("rollout_status", {});
+}
+export async function setRollout(mode: Exclude<RolloutMode, "off">): Promise<void> {
+  await rpc<string>("set_rollout", { p_mode: mode });
+}
+export async function setRolloutUser(userId: string, allowed: boolean): Promise<void> {
+  await rpc<boolean>("set_rollout_user", { p_user: userId, p_allowed: allowed, p_note: null });
 }
 
 export async function storageMode(): Promise<string> {

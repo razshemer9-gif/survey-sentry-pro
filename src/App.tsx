@@ -32,6 +32,8 @@ const ProjectsList   = lazy(() => importWithReload(() => import("./pages/project
 const NewProject     = lazy(() => importWithReload(() => import("./pages/projects/NewProject.tsx")));
 const ProjectPage    = lazy(() => importWithReload(() => import("./pages/projects/ProjectPage.tsx")));
 const ProjectPeople  = lazy(() => importWithReload(() => import("./pages/projects/ProjectPeople.tsx")));
+// Every projects screen: shown only to a user the database opens the module to (stage 6.0).
+const ProjectsGate   = lazy(() => importWithReload(() => import("./pages/projects/shared.tsx").then((m) => ({ default: m.ProjectsGate }))));
 
 const queryClient = new QueryClient();
 
@@ -132,10 +134,10 @@ const App = () => (
                 {/* ADD ALL CUSTOM ROUTES ABOVE THE CATCH-ALL "*" ROUTE */}
                 {projectsEnabled() && (
                   <>
-                    <Route path="/projects" element={<ProtectedRoute><ProjectsList /></ProtectedRoute>} />
-                    <Route path="/projects/new" element={<ProtectedRoute><NewProject /></ProtectedRoute>} />
-                    <Route path="/projects/people" element={<ProtectedRoute><ProjectPeople /></ProtectedRoute>} />
-                    <Route path="/projects/:id" element={<ProtectedRoute><ProjectPage /></ProtectedRoute>} />
+                    <Route path="/projects" element={<ProtectedRoute><ProjectsGate><ProjectsList /></ProjectsGate></ProtectedRoute>} />
+                    <Route path="/projects/new" element={<ProtectedRoute><ProjectsGate><NewProject /></ProjectsGate></ProtectedRoute>} />
+                    <Route path="/projects/people" element={<ProtectedRoute><ProjectsGate><ProjectPeople /></ProjectsGate></ProtectedRoute>} />
+                    <Route path="/projects/:id" element={<ProtectedRoute><ProjectsGate><ProjectPage /></ProjectsGate></ProtectedRoute>} />
                   </>
                 )}
                 <Route path="*" element={<NotFound />} />

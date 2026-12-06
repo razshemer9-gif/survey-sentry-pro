@@ -3,20 +3,29 @@
  * status chip and the "something went wrong" line. Same look as the reports
  * app (home-cta, ds-section), nothing new to learn.
  */
-import { useQuery } from "@tanstack/react-query";
 import { Loader2 } from "lucide-react";
-import { useAuth } from "@/contexts/AuthContext";
-import { myAccess, ProjectsError } from "@/lib/projects/api";
+import { ProjectsError } from "@/lib/projects/api";
+import { useModuleAccess } from "@/lib/projects/access";
 import { cn } from "@/lib/utils";
 
 export function useProjectsAccess() {
-  const { user } = useAuth();
-  return useQuery({
-    queryKey: ["projects", "access", user?.id],
-    queryFn: () => myAccess(user!.id),
-    enabled: !!user,
-    staleTime: 60_000,
-  });
+  return useModuleAccess();
+}
+
+/**
+ * Every projects screen sits behind this: a user the database does not open the module to sees one line and
+ * nothing else (owner only until the owner opens it to others, stage 6.0). The database refuses him anyway.
+ */
+export function ProjectsGate({ children }: { children: React.ReactNode }) {
+  const access = useProjectsAccess();
+  if (access.isLoading) return <Spinner />;
+  if (access.data?.allowed) return <>{children}</>;
+  return (
+    <div className="px-4 pt-10 text-center" dir="rtl">
+      <p className="rounded-2xl bg-muted p-4 text-sm font-semibold">{access.error ? errorText(access.error) : "המסך הזה עדיין לא פתוח."}</p>
+      <a href="#/" className="mt-4 inline-block text-sm font-bold text-primary underline">חזרה לדף הבית</a>
+    </div>
+  );
 }
 
 export const CTA =

@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { Plus, Calculator, CalendarDays, ChevronLeft, Clock, ExternalLink, FolderKanban, UserRound } from "lucide-react";
 import { projectsEnabled } from "@/lib/projects/enabled";
+import { useModuleAccess } from "@/lib/projects/access";
 import { AppShell } from "@/components/AppShell";
 import {
   Dialog, DialogContent, DialogHeader, DialogTitle,
@@ -28,6 +29,8 @@ import logoLight from "@/assets/logo-shemer-light.webp";
 const Index = () => {
   const navigate = useNavigate();
   const { user } = useAuth();
+  // Asked only when the build carries the projects module; otherwise no request at all.
+  const projectsAccess = useModuleAccess();
   const [typeDialogOpen, setTypeDialogOpen] = useState(false);
   const [selectedType, setSelectedType] = useState<SurveyType | null>(null);
   const [creating, setCreating] = useState(false);

@@ -1,10 +1,10 @@
 /**
- * Whether this build shows the projects module (SHEMER Bridge, stage 4).
+ * Whether this build carries the projects module (SHEMER Bridge).
  *
- * Off unless the build asks for it (VITE_PROJECTS_MODULE=true), and never
- * against the live company database: until the owner approves going live,
- * the module exists only in the test environment. With it off, the reports
- * app is exactly what it was — no button, no screen, no request.
+ * Off unless the build asks for it (VITE_PROJECTS_MODULE=true). With it off, the reports app is exactly what it
+ * was: no button, no screen, no request. With it on, the button and the screens still show only to a user the
+ * database opens the module to (projects.my_module_access: owner only until the owner opens it to others,
+ * stage 6.0, 6.12.2026). The lock itself is in the database (09_rollout_gate.sql), not here.
  */
 import { supabaseConfig } from "@/lib/supabase-config";
 
@@ -17,5 +17,5 @@ function flag(): string | undefined {
 }
 
 export function projectsEnabled(): boolean {
-  return flag() === "true" && supabaseConfig.ok && !supabaseConfig.isProduction;
+  return flag() === "true" && supabaseConfig.ok;
 }
