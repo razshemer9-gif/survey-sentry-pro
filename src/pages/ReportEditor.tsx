@@ -53,7 +53,7 @@ import { appendItemPhotosPatch, itemPhotoLarge, itemPhotoLargePatch, itemPhotoNo
 import { allowPinchZoom } from "@/lib/pinch-zoom";
 import { AutoTextarea } from "@/components/AutoTextarea";
 import { BUS_STOP_STATUS, BUS_STOP_TYPES, BusStopPatch, addBusStop, addBusStopRow, busStopExtraItem, busStops, isBusStopTemplateRow, removeBusStop, updateBusStop } from "@/lib/bus-stop";
-import { safetyControllerExtraItem, safetyControllerExtras, safetyControllerGroups } from "@/lib/safety-controller";
+import { SAFETY_CONTROLLER_SIGNATORIES, SAFETY_CONTROLLER_STATUS, safetyControllerExtraItem, safetyControllerExtras, safetyControllerGroups, safetyControllerStatus } from "@/lib/safety-controller";
 import { PhotoStrip } from "@/components/PhotoStrip";
 import { RISK_APPROVALS_DEFAULT, RISK_SURVEY_DEFAULT_FENCING_NOTE, riskApprovals, riskDisclaimerDrafts } from "@/lib/risk-survey";
 import { cn } from "@/lib/utils";
@@ -105,6 +105,8 @@ export default function ReportEditor() {
   const [zipping, setZipping] = useState(false);
   const [settings, setSettings] = useState<ConsultantSettings>({ ...DEFAULT_SETTINGS });
   const [signatureOpen, setSignatureOpen] = useState(false);
+  /** בקר בטיחות: whose signature is being drawn — a role, or "" for the inspector. */
+  const [scSigning, setScSigning] = useState<string | null>(null);
   const [refPickerItemId, setRefPickerItemId] = useState<string | null>(null);
   const [croppedCoverPhoto, setCroppedCoverPhoto] = useState<string | null>(null);
   const [customApprovalInput, setCustomApprovalInput] = useState("");
@@ -1609,6 +1611,16 @@ export default function ReportEditor() {
                 ) : (
                   <p className="text-sm font-semibold leading-snug">{item.title}</p>
                 )}
+                <ChoiceGroup
+                  clearable
+                  label="מצב"
+                  value={safetyControllerStatus(item)}
+                  onChange={(v) => updateItem(item.id, { status: v ?? "pending" })}
+                  options={[
+                    { value: "compliant", label: SAFETY_CONTROLLER_STATUS.compliant, tone: "positive" },
+                    { value: "non_compliant", label: SAFETY_CONTROLLER_STATUS.non_compliant, tone: "negative" },
+                  ] as const}
+                />
                 <AutoTextarea
                   value={item.fieldNotes || ""}
                   onChange={(e) => updateItem(item.id, { fieldNotes: e.target.value })}
@@ -2405,6 +2417,53 @@ export default function ReportEditor() {
             );
           })()}
 
+          {/* בקר בטיחות: the inspector and the site's people sign here, on
+              the phone, at the end of the visit. */}
+          {report.surveyType === "safety_controller" && (() => {
+            const signatures = report.safetyControllerSignatures ?? {};
+            const rows = [
+              { key: "", role: "הבודק", name: report.safetyControllerInspector, setName: (v: string) => update({ safetyControllerInspector: v }), image: report.signatureDataUrl },
+              ...SAFETY_CONTROLLER_SIGNATORIES.map((s) => ({
+                key: s.role,
+                role: s.role,
+                name: report[s.name],
+                setName: (v: string) => update({ [s.name]: v }),
+                image: signatures[s.role],
+              })),
+            ];
+            const clear = (key: string) => {
+              if (!key) return update({ signatureDataUrl: undefined, signatureDate: undefined, signatureConsultantName: undefined });
+              const { [key]: _gone, ...rest } = signatures;
+              update({ safetyControllerSignatures: rest });
+            };
+            return (
+              <Section title="חתימות" bodyClassName="space-y-4">
+                {rows.map((r) => (
+                  <div key={r.role} className="space-y-1.5">
+                    <FieldLabel>{r.role}</FieldLabel>
+                    <div className="flex items-center gap-2">
+                      <Input value={r.name || ""} onChange={(e) => r.setName(e.target.value)} placeholder="שם" className="flex-1" />
+                      {r.image ? (
+                        <div className="relative shrink-0">
+                          <button type="button" onClick={() => setScSigning(r.key)} aria-label={`חתימת ${r.role}`}
+                            className="block h-10 w-24 rounded-md border border-border bg-white">
+                            <img src={r.image} alt={`חתימת ${r.role}`} className="h-full w-full object-contain" />
+                          </button>
+                          <button type="button" onClick={() => clear(r.key)} aria-label="מחק חתימה"
+                            className="absolute -top-1.5 -left-1.5 grid h-5 w-5 place-items-center rounded-full bg-background text-foreground shadow-elev">
+                            <X className="h-3 w-3" />
+                          </button>
+                        </div>
+                      ) : (
+                        <Button type="button" variant="outline" onClick={() => setScSigning(r.key)} className="h-10 w-24 shrink-0 rounded-md">חתום</Button>
+                      )}
+                    </div>
+                  </div>
+                ))}
+              </Section>
+            );
+          })()}
+
           {/* בקר בטיחות: the logo at the top of this report. It starts as the
               one set for the type in הגדרות; whoever writes the report can
               put their own here. */}
@@ -2564,6 +2623,35 @@ export default function ReportEditor() {
                 toast.success("החתימה נשמרה");
               }}
               onCancel={() => setSignatureOpen(false)}
+            />
+          )}
+        </DialogContent>
+      </Dialog>
+
+      {/* בקר בטיחות: one signature, drawn on the screen. */}
+      <Dialog open={scSigning !== null} onOpenChange={(o) => !o && setScSigning(null)}>
+        <DialogContent className="max-w-sm" dir="rtl">
+          <DialogHeader>
+            <DialogTitle>{scSigning ? `חתימת ${scSigning}` : "חתימת הבודק"}</DialogTitle>
+          </DialogHeader>
+          {scSigning !== null && (
+            <SignaturePad
+              consultantName={scSigning
+                ? report[SAFETY_CONTROLLER_SIGNATORIES.find((s) => s.role === scSigning)?.name ?? "safetyControllerContractor"]
+                : report.safetyControllerInspector}
+              onSave={(dataUrl) => {
+                if (scSigning) {
+                  update({ safetyControllerSignatures: { ...(report.safetyControllerSignatures ?? {}), [scSigning]: dataUrl } });
+                } else {
+                  update({
+                    signatureDataUrl: dataUrl,
+                    signatureDate: new Date().toLocaleDateString("he-IL"),
+                    signatureConsultantName: report.safetyControllerInspector || "",
+                  });
+                }
+                setScSigning(null);
+              }}
+              onCancel={() => setScSigning(null)}
             />
           )}
         </DialogContent>

@@ -25,10 +25,12 @@ import {
   SAFETY_CONTROLLER_EXTRA_TOPIC,
   SAFETY_CONTROLLER_NOTE,
   SAFETY_CONTROLLER_SIGNATORIES,
+  SAFETY_CONTROLLER_STATUS,
   SAFETY_CONTROLLER_SUBTITLE,
   SAFETY_CONTROLLER_TITLE,
   safetyControllerExtras,
   safetyControllerGroups,
+  safetyControllerStatus,
 } from "@/lib/safety-controller";
 import React, { forwardRef } from "react";
 
@@ -1307,7 +1309,8 @@ export const PrintableReport = forwardRef<HTMLDivElement, Props>(({ report, sett
     const rule = "1px solid #94a3b8";
     const stamp = report.signatureDataUrl || fmt.signatureImage;
     const dateText = report.surveyDate ? formatHebrewDate(report.surveyDate) : "";
-    const cols = "230px 1fr";
+    // תת נושא | מצב | ממצאים ותמונות
+    const cols = "220px 78px 1fr";
     const td: React.CSSProperties = { padding: "8px 10px", lineHeight: 1.55, whiteSpace: "pre-wrap", unicodeBidi: "plaintext", overflowWrap: "anywhere" };
 
     const Detail = ({ label, value }: { label: string; value?: string }) => (
@@ -1323,10 +1326,14 @@ export const PrintableReport = forwardRef<HTMLDivElement, Props>(({ report, sett
     const splittable = (item: typeof report.items[0]) => itemPhotos(item).length >= 3;
     const Line = ({ item }: { item: typeof report.items[0] }) => {
       const { regular, enlarged } = splitLarge(item);
+      const status = safetyControllerStatus(item);
       return (
         <div data-pdf-no-break={splittable(item) ? undefined : ""} style={{ display: "grid", gridTemplateColumns: cols, borderTop: rule }}>
           <div style={{ ...td, borderLeft: rule }}>
             <div data-pdf-no-break="">{item.title}</div>
+          </div>
+          <div style={{ ...td, borderLeft: rule, textAlign: "center", fontWeight: 800, color: status === "non_compliant" ? "#b91c1c" : "#15803d" }}>
+            {status && <div data-pdf-no-break="">{SAFETY_CONTROLLER_STATUS[status]}</div>}
           </div>
           <div style={td}>
             {item.fieldNotes?.trim() && (
@@ -1373,10 +1380,7 @@ export const PrintableReport = forwardRef<HTMLDivElement, Props>(({ report, sett
     const extras = safetyControllerExtras(report.items).filter(
       (it) => it.title.trim() || it.fieldNotes?.trim() || itemPhotos(it).length,
     );
-    const roleName: Record<string, string | undefined> = {
-      "מנהל עבודה": report.safetyControllerWorkManager,
-      "מבצע הבנייה": report.safetyControllerContractor,
-    };
+    const signatures = report.safetyControllerSignatures ?? {};
 
     return (
       <div ref={ref} dir="rtl" lang="he" data-pdf-page-numbers=""
@@ -1407,6 +1411,7 @@ export const PrintableReport = forwardRef<HTMLDivElement, Props>(({ report, sett
           <div style={{ marginTop: 22, border: rule, borderTop: "none", fontSize: 12.5 }}>
             <div data-pdf-no-break="" style={{ display: "grid", gridTemplateColumns: cols, borderTop: rule, background: ink, color: "#ffffff", fontWeight: 800, fontSize: 13 }}>
               <div style={{ padding: "8px 10px", borderLeft: "1px solid #ffffff55" }}>תת נושא</div>
+              <div style={{ padding: "8px 4px", borderLeft: "1px solid #ffffff55", textAlign: "center" }}>מצב</div>
               <div style={{ padding: "8px 10px" }}>ממצאים ותמונות</div>
             </div>
             {groups.map((g, gi) => <Group key={`${gi}-${g.topic}`} topic={g.topic} items={g.items} />)}
@@ -1439,15 +1444,23 @@ export const PrintableReport = forwardRef<HTMLDivElement, Props>(({ report, sett
                 <span style={{ fontWeight: 700 }}>תאריך: </span>{dateText}
               </div>
             </div>
-            {SAFETY_CONTROLLER_SIGNATORIES.map((role) => (
-              <div key={role} style={{ display: "grid", gridTemplateColumns: "130px 1fr 1fr", gap: 16, alignItems: "end", marginTop: 18 }}>
-                <span style={{ fontWeight: 700 }}>{role}</span>
-                {roleName[role]?.trim()
-                  ? <span style={{ borderBottom: `1px solid ${ink}`, paddingBottom: 2, minHeight: 20 }}>{roleName[role]}</span>
-                  : <span style={{ borderBottom: `1px solid ${ink}`, paddingBottom: 2, minHeight: 20, color: "#94a3b8", fontSize: 11 }}>שם</span>}
-                <span style={{ borderBottom: `1px solid ${ink}`, paddingBottom: 2, minHeight: 20, color: "#94a3b8", fontSize: 11 }}>חתימה</span>
-              </div>
-            ))}
+            {SAFETY_CONTROLLER_SIGNATORIES.map(({ role, name }) => {
+              const who = report[name]?.trim();
+              const sig = signatures[role];
+              const line: React.CSSProperties = { borderBottom: `1px solid ${ink}`, paddingBottom: 2, minHeight: 20 };
+              const hint: React.CSSProperties = { ...line, color: "#94a3b8", fontSize: 11 };
+              return (
+                <div key={role} style={{ display: "grid", gridTemplateColumns: "130px 1fr 1fr", gap: 16, alignItems: "end", marginTop: 18 }}>
+                  <span style={{ fontWeight: 700 }}>{role}</span>
+                  {who ? <span style={line}>{who}</span> : <span style={hint}>שם</span>}
+                  {sig ? (
+                    <span style={{ ...line, display: "flex", justifyContent: "center" }}>
+                      <img src={sig} alt={`חתימת ${role}`} crossOrigin="anonymous" style={{ maxHeight: 48, maxWidth: 200, height: "auto", width: "auto", display: "block" }} />
+                    </span>
+                  ) : <span style={hint}>חתימה</span>}
+                </div>
+              );
+            })}
           </div>
         </section>
       </div>

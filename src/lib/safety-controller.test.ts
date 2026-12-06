@@ -8,6 +8,7 @@ import {
   safetyControllerGroups,
   safetyControllerItems,
   safetyControllerPrefill,
+  safetyControllerStatus,
 } from "./safety-controller";
 import { DEFAULT_SETTINGS } from "./types";
 
@@ -47,5 +48,13 @@ describe("בקר בטיחות", () => {
     });
     expect(safetyControllerPrefill(DEFAULT_SETTINGS)).toEqual({});
     expect(safetyControllerPrefill(null)).toEqual({});
+  });
+
+  it("leaves every line unjudged until somebody marks it", () => {
+    const [a] = safetyControllerItems();
+    expect(safetyControllerStatus(a)).toBeUndefined();
+    expect(safetyControllerStatus({ ...a, status: "compliant" })).toBe("compliant");
+    expect(safetyControllerStatus({ ...a, status: "non_compliant" })).toBe("non_compliant");
+    expect(safetyControllerStatus({ ...a, status: "not_applicable" })).toBeUndefined();
   });
 });
