@@ -68,6 +68,29 @@ export default function SettingsType() {
           )}
         </Section>
 
+        {/* בקר בטיחות: the logo at the top of the report. Copied into a
+            report when it is created, and changeable there at the bottom. */}
+        {id === "safety_controller" && (
+          <Section title="לוגו" bodyClassName="space-y-2">
+            <PhotoPicker
+              value={fmt.companyLogo}
+              onChange={(u) => upd({ companyLogo: u || undefined })}
+              aspect="video"
+              label="העלה לוגו"
+            />
+            {fmt.companyLogo && (
+              <Button
+                onClick={() => upd({ companyLogo: undefined })}
+                variant="outline" size="sm"
+                className="w-full text-destructive hover:bg-destructive/10"
+              >
+                הסר
+              </Button>
+            )}
+            <Hint>מודפס בראש כל דוח חדש. אפשר להחליף אותו גם בתוך הדוח עצמו.</Hint>
+          </Section>
+        )}
+
         {/* Two registrations, one person. טופס 8 prints both, three times
             over — in the expert's table, beside the signature, and in the
             details table — and no other report prints either. */}
@@ -183,7 +206,7 @@ export default function SettingsType() {
           );
         })()}
 
-        {id !== "accessibility_form_8" && id !== "bus_stop_accessibility" && (
+        {id !== "accessibility_form_8" && id !== "bus_stop_accessibility" && id !== "safety_controller" && (
           <>
             <Section title="בדוח" flush>
               <Row label="תפקיד / הסמכה">

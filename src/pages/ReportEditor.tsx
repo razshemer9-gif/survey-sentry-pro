@@ -53,6 +53,8 @@ import { appendItemPhotosPatch, itemPhotoLarge, itemPhotoLargePatch, itemPhotoNo
 import { allowPinchZoom } from "@/lib/pinch-zoom";
 import { AutoTextarea } from "@/components/AutoTextarea";
 import { BUS_STOP_STATUS, BUS_STOP_TYPES, BusStopPatch, addBusStop, addBusStopRow, busStopExtraItem, busStops, isBusStopTemplateRow, removeBusStop, updateBusStop } from "@/lib/bus-stop";
+import { safetyControllerExtraItem, safetyControllerExtras, safetyControllerGroups } from "@/lib/safety-controller";
+import { PhotoStrip } from "@/components/PhotoStrip";
 import { RISK_APPROVALS_DEFAULT, RISK_SURVEY_DEFAULT_FENCING_NOTE, riskApprovals, riskDisclaimerDrafts } from "@/lib/risk-survey";
 import { cn } from "@/lib/utils";
 import { SignaturePad } from "@/components/SignaturePad";
@@ -636,9 +638,35 @@ export default function ReportEditor() {
             const isForm8 = report.surveyType === "accessibility_form_8";
             const isForm8Event = report.surveyType === "accessibility_form_8_event";
             const isBusStop = report.surveyType === "bus_stop_accessibility";
+            const isSafetyController = report.surveyType === "safety_controller";
             return (
               <>
-                {isBusStop ? (
+                {isSafetyController ? (
+                  <Section title="פרטי הבדיקה">
+                    <Field label="האתר">
+                      <Input value={report.placeName} onChange={(e) => update({ placeName: e.target.value })} placeholder="שם הפרויקט / כתובת" autoComplete="off" />
+                    </Field>
+                    <FieldPair>
+                      <Field label="תאריך הבדיקה">
+                        <DateInput value={report.surveyDate} onChange={(v) => update({ surveyDate: v })} />
+                      </Field>
+                      <Field label="שם הבודק">
+                        <Input value={report.safetyControllerInspector || ""} onChange={(e) => update({ safetyControllerInspector: e.target.value })} autoComplete="name" />
+                      </Field>
+                    </FieldPair>
+                    <Field label="שם היזם">
+                      <Input value={report.clientName} onChange={(e) => update({ clientName: e.target.value })} autoComplete="organization" />
+                    </Field>
+                    <FieldPair>
+                      <Field label="שם הקבלן">
+                        <Input value={report.safetyControllerContractor || ""} onChange={(e) => update({ safetyControllerContractor: e.target.value })} />
+                      </Field>
+                      <Field label="שם מנהל העבודה">
+                        <Input value={report.safetyControllerWorkManager || ""} onChange={(e) => update({ safetyControllerWorkManager: e.target.value })} />
+                      </Field>
+                    </FieldPair>
+                  </Section>
+                ) : isBusStop ? (
                   <>
                     {/* What the whole tour shares — its date, who came along,
                         and for whom. Each stop's own number, type and address
@@ -1017,7 +1045,7 @@ export default function ReportEditor() {
               below as its own dedicated section. */}
           {report.surveyType !== "accessibility_form_8" && report.surveyType !== "accessibility_form_8_event" && (
           <>
-          {report.surveyType !== "bus_stop_accessibility" && (
+          {report.surveyType !== "bus_stop_accessibility" && report.surveyType !== "safety_controller" && (
           <SectionHeading count={report.items.length} className="pt-2">
             {report.surveyType === "element_stability" ? "אלמנטים"
               : report.surveyType === "risk_survey" ? "מפגעים"
@@ -1564,6 +1592,62 @@ export default function ReportEditor() {
             );
           };
 
+          // ── בקר בטיחות: the form's topics, each line with its findings ──
+          if (report.surveyType === "safety_controller") {
+            const row = (item: ChecklistItem, extra: boolean) => (
+              <div key={item.id} data-item-id={item.id} className="space-y-2">
+                {extra ? (
+                  <div className="flex items-center gap-2">
+                    <Input
+                      value={item.title}
+                      onChange={(e) => updateItem(item.id, { title: e.target.value })}
+                      placeholder="נושא"
+                      className="h-9 flex-1 text-sm font-semibold"
+                    />
+                    <button onClick={() => removeItem(item.id)} className="text-muted-foreground hover:text-destructive" aria-label="מחק נושא"><Trash2 className="h-4 w-4" /></button>
+                  </div>
+                ) : (
+                  <p className="text-sm font-semibold leading-snug">{item.title}</p>
+                )}
+                <AutoTextarea
+                  value={item.fieldNotes || ""}
+                  onChange={(e) => updateItem(item.id, { fieldNotes: e.target.value })}
+                  placeholder="ממצאים"
+                  rows={1}
+                  className="text-sm"
+                />
+                <PhotoStrip
+                  photos={itemPhotos(item)}
+                  large={itemPhotoLarge(item)}
+                  alt={item.title || "נושא"}
+                  onAdd={(urls) => addItemPhotos(item.id, urls)}
+                  onEdit={(i) => setPhotoEdit({ itemId: item.id, index: i })}
+                  onRemove={(i) => removeItemPhoto(item.id, i)}
+                />
+              </div>
+            );
+            const extras = safetyControllerExtras(report.items);
+            return (
+              <>
+                {safetyControllerGroups(report.items).map((g, gi) => (
+                  <Section key={`${gi}-${g.topic}`} title={g.topic} bodyClassName="space-y-5">
+                    {g.items.map((it) => row(it, false))}
+                  </Section>
+                ))}
+                <Section title="נושאים נוספים" bodyClassName="space-y-5">
+                  {extras.map((it) => row(it, true))}
+                  <button
+                    type="button"
+                    onClick={() => editReport((r) => (r ? { ...r, items: [...r.items, safetyControllerExtraItem()] } : r))}
+                    className="w-full rounded-md border border-dashed border-border py-2 text-xs font-semibold text-muted-foreground hover:border-primary/50 hover:text-primary"
+                  >
+                    + הוסף נושא
+                  </button>
+                </Section>
+              </>
+            );
+          }
+
           if (report.surveyType !== "bus_stop_accessibility") return report.items.map((item, idx) => renderItem(item, idx));
 
           // ── Bus stop: each stop — its details, then its rows ──
@@ -1652,7 +1736,7 @@ export default function ReportEditor() {
           {/* Risk surveys had no way to add a hazard at all: every one of
               them had to arrive as a photograph, so a hazard noticed without
               a camera to hand could not be written down. */}
-          {report.surveyType !== "bus_stop_accessibility" && (
+          {report.surveyType !== "bus_stop_accessibility" && report.surveyType !== "safety_controller" && (
           <Button onClick={() => { setFindingQuery(""); addItem(); }} variant="outline" className="w-full gap-2 rounded-md border-primary/60 font-bold text-primary hover:bg-primary/10 hover:text-primary">
             <Plus className="h-4 w-4" /> {report.surveyType === "element_stability"
               ? "אלמנט חדש"
@@ -1673,7 +1757,7 @@ export default function ReportEditor() {
             </Section>
           )}
 
-          {report.surveyType !== "element_stability" && report.surveyType !== "risk_survey" && report.surveyType !== "general_safety" && report.surveyType !== "bus_stop_accessibility" && (
+          {report.surveyType !== "element_stability" && report.surveyType !== "risk_survey" && report.surveyType !== "general_safety" && report.surveyType !== "bus_stop_accessibility" && report.surveyType !== "safety_controller" && (
           <div className="editor-total rounded-2xl bg-primary text-primary-foreground p-4 shadow-glow">
             <div className="flex items-center justify-between">
               <span className="text-sm opacity-90">אומדן תיקונים כולל</span>
@@ -2320,6 +2404,21 @@ export default function ReportEditor() {
               </>
             );
           })()}
+
+          {/* בקר בטיחות: the logo at the top of this report. It starts as the
+              one set for the type in הגדרות; whoever writes the report can
+              put their own here. */}
+          {report.surveyType === "safety_controller" && (
+            <Section title="לוגו" bodyClassName="space-y-2">
+              <PhotoPicker
+                value={report.safetyControllerLogo}
+                onChange={(u) => update({ safetyControllerLogo: u || undefined })}
+                aspect="video"
+                label="העלה לוגו"
+              />
+              <Hint>מודפס בראש הדוח.</Hint>
+            </Section>
+          )}
 
           <Button
             variant="outline"

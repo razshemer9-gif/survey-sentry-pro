@@ -20,6 +20,16 @@ import { printableHazards, RISK_SURVEY_DEFAULT_FENCING_NOTE, RISK_SURVEY_SUBTITL
 import { RISK_SURVEY_HEADER_BANNER } from "@/lib/risk-survey-banner";
 import { BUS_STOP_DIAGRAM, BUS_STOP_HEADER_BANNER } from "@/lib/bus-stop-assets";
 import { BUS_STOP_STATUS, BusStopView, busStopRegulation, busStopTypeLabel, busStops, busStopViewTypeLabel, isBusStopTemplateRow } from "@/lib/bus-stop";
+import {
+  SAFETY_CONTROLLER_CLOSING_NOTES,
+  SAFETY_CONTROLLER_EXTRA_TOPIC,
+  SAFETY_CONTROLLER_NOTE,
+  SAFETY_CONTROLLER_SIGNATORIES,
+  SAFETY_CONTROLLER_SUBTITLE,
+  SAFETY_CONTROLLER_TITLE,
+  safetyControllerExtras,
+  safetyControllerGroups,
+} from "@/lib/safety-controller";
 import React, { forwardRef } from "react";
 
 interface Props {
@@ -1286,6 +1296,160 @@ export const PrintableReport = forwardRef<HTMLDivElement, Props>(({ report, sett
             </div>
           </div>
         </div>
+      </div>
+    );
+  }
+
+  // ── בקר בטיחות: the office's form, plainly — no company banner or footer,
+  // since it may be written by contractors who use the app for this alone.
+  if (report.surveyType === "safety_controller") {
+    const ink = "#0f172a";
+    const rule = "1px solid #94a3b8";
+    const stamp = report.signatureDataUrl || fmt.signatureImage;
+    const dateText = report.surveyDate ? formatHebrewDate(report.surveyDate) : "";
+    const cols = "230px 1fr";
+    const td: React.CSSProperties = { padding: "8px 10px", lineHeight: 1.55, whiteSpace: "pre-wrap", unicodeBidi: "plaintext", overflowWrap: "anywhere" };
+
+    const Detail = ({ label, value }: { label: string; value?: string }) => (
+      <div style={{ padding: "7px 12px", borderTop: rule, fontSize: 13.5, lineHeight: 1.6 }}>
+        <span style={{ fontWeight: 700 }}>{label}: </span>
+        <span style={{ unicodeBidi: "plaintext" }}>{value || ""}</span>
+      </div>
+    );
+
+    // One line of the table: what is checked, and what was found — the
+    // words, then the photos two to a line. A line with photos may break
+    // between them; each photo, and the words, stay whole.
+    const splittable = (item: typeof report.items[0]) => itemPhotos(item).length >= 3;
+    const Line = ({ item }: { item: typeof report.items[0] }) => {
+      const { regular, enlarged } = splitLarge(item);
+      return (
+        <div data-pdf-no-break={splittable(item) ? undefined : ""} style={{ display: "grid", gridTemplateColumns: cols, borderTop: rule }}>
+          <div style={{ ...td, borderLeft: rule }}>
+            <div data-pdf-no-break="">{item.title}</div>
+          </div>
+          <div style={td}>
+            {item.fieldNotes?.trim() && (
+              <div data-pdf-no-break="" style={{ marginBottom: regular.length ? 8 : 0 }}>{item.fieldNotes.trim()}</div>
+            )}
+            {regular.length > 0 && (
+              <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
+                {regular.map((p) => (
+                  <div key={p.i} data-pdf-no-break="" style={{ width: regular.length === 1 ? "100%" : "calc(50% - 4px)", display: "flex", flexDirection: "column", alignItems: "center" }}>
+                    <img src={p.src} alt={`${item.title} ${p.i + 1}`} crossOrigin="anonymous"
+                      style={{ maxWidth: "100%", maxHeight: regular.length === 1 ? 300 : 220, width: "auto", height: "auto", display: "block", borderRadius: 4, border: "1px solid #e2e8f0", boxSizing: "border-box" }} />
+                    {p.note.trim() && (
+                      <div style={{ alignSelf: "stretch", marginTop: 4, fontSize: 11.5, lineHeight: 1.5, color: "#334155", whiteSpace: "pre-wrap", unicodeBidi: "plaintext" }}>{p.note.trim()}</div>
+                    )}
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+          <EnlargedBand photos={enlarged} alt={item.title} border={rule} fontSize={11.5} />
+        </div>
+      );
+    };
+
+    // A topic as a shaded line over its lines. The topic and its first line
+    // are kept on one page, so a topic never stands alone at a page's foot —
+    // unless that line may itself run past a page, and must be free to break.
+    const Group = ({ topic, items }: { topic: string; items: typeof report.items }) => {
+      const head = <div style={{ padding: "6px 10px", borderTop: rule, background: "#f1f5f9", fontWeight: 800, fontSize: 13.5 }}>{topic}</div>;
+      return splittable(items[0]) ? (
+        <>
+          <div data-pdf-no-break="">{head}</div>
+          {items.map((it) => <Line key={it.id} item={it} />)}
+        </>
+      ) : (
+        <>
+          <div data-pdf-no-break="">{head}<Line item={items[0]} /></div>
+          {items.slice(1).map((it) => <Line key={it.id} item={it} />)}
+        </>
+      );
+    };
+
+    const groups = safetyControllerGroups(report.items);
+    const extras = safetyControllerExtras(report.items).filter(
+      (it) => it.title.trim() || it.fieldNotes?.trim() || itemPhotos(it).length,
+    );
+    const roleName: Record<string, string | undefined> = {
+      "מנהל עבודה": report.safetyControllerWorkManager,
+      "מבצע הבנייה": report.safetyControllerContractor,
+    };
+
+    return (
+      <div ref={ref} dir="rtl" lang="he" data-pdf-page-numbers=""
+        style={{ width: "794px", background: "#ffffff", color: ink, fontFamily: "Heebo, Assistant, sans-serif" }}>
+        <section style={{ padding: "32px 48px 36px" }}>
+          {/* The heading, as the form sets it, and the logo beside it. */}
+          <div data-pdf-no-break="" style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 24, paddingBottom: 14, borderBottom: `2px solid ${ink}` }}>
+            <div>
+              <h1 style={{ margin: 0, fontSize: 30, fontWeight: 800, lineHeight: 1.2 }}>{SAFETY_CONTROLLER_TITLE}</h1>
+              <div style={{ marginTop: 8, fontSize: 15, fontWeight: 700, lineHeight: 1.5 }}>{SAFETY_CONTROLLER_SUBTITLE}</div>
+              <div style={{ marginTop: 6, fontSize: 12.5, color: "#334155" }}>{SAFETY_CONTROLLER_NOTE}</div>
+            </div>
+            {report.safetyControllerLogo && (
+              <img src={report.safetyControllerLogo} alt="לוגו" crossOrigin="anonymous"
+                style={{ maxHeight: 90, maxWidth: 190, width: "auto", height: "auto", display: "block", flexShrink: 0 }} />
+            )}
+          </div>
+
+          <div data-pdf-no-break="" style={{ marginTop: 22, display: "grid", gridTemplateColumns: "1fr 1fr", border: rule, borderTop: "none" }}>
+            <div style={{ gridColumn: "1 / -1" }}><Detail label="האתר" value={report.placeName} /></div>
+            <div style={{ borderLeft: rule }}><Detail label="שם הבודק" value={report.safetyControllerInspector} /></div>
+            <Detail label="תאריך הבדיקה" value={dateText} />
+            <div style={{ borderLeft: rule }}><Detail label="שם היזם" value={report.clientName} /></div>
+            <Detail label="שם הקבלן" value={report.safetyControllerContractor} />
+            <div style={{ gridColumn: "1 / -1" }}><Detail label="שם מנהל העבודה" value={report.safetyControllerWorkManager} /></div>
+          </div>
+
+          <div style={{ marginTop: 22, border: rule, borderTop: "none", fontSize: 12.5 }}>
+            <div data-pdf-no-break="" style={{ display: "grid", gridTemplateColumns: cols, borderTop: rule, background: ink, color: "#ffffff", fontWeight: 800, fontSize: 13 }}>
+              <div style={{ padding: "8px 10px", borderLeft: "1px solid #ffffff55" }}>תת נושא</div>
+              <div style={{ padding: "8px 10px" }}>ממצאים ותמונות</div>
+            </div>
+            {groups.map((g, gi) => <Group key={`${gi}-${g.topic}`} topic={g.topic} items={g.items} />)}
+            {extras.length > 0 && <Group topic={SAFETY_CONTROLLER_EXTRA_TOPIC} items={extras} />}
+          </div>
+
+          <div data-pdf-no-break="" style={{ marginTop: 24, fontSize: 13, lineHeight: 1.7 }}>
+            {SAFETY_CONTROLLER_CLOSING_NOTES.map((n, i) => (
+              <div key={i} style={{ display: "flex", gap: 8, marginTop: i ? 6 : 0 }}>
+                <span style={{ fontWeight: 800 }}>•</span>
+                <span>{n}</span>
+              </div>
+            ))}
+          </div>
+
+          {/* The inspector's stamp, then the lines the site's people sign. */}
+          <div data-pdf-no-break="" style={{ marginTop: 30, fontSize: 13.5 }}>
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-end", marginBottom: 26 }}>
+              <div style={{ textAlign: "center", minWidth: 220 }}>
+                {stamp ? (
+                  <img src={stamp} alt="חתימה" crossOrigin="anonymous" style={{ maxHeight: 80, maxWidth: 220, height: "auto", display: "block", margin: "0 auto" }} />
+                ) : (
+                  <div style={{ height: 50 }} />
+                )}
+                <div style={{ borderTop: `1px solid ${ink}`, marginTop: 4, paddingTop: 4, color: "#334155" }}>
+                  חתימת הבודק{report.safetyControllerInspector ? ` — ${report.safetyControllerInspector}` : ""}
+                </div>
+              </div>
+              <div style={{ color: "#334155", paddingBottom: 4 }}>
+                <span style={{ fontWeight: 700 }}>תאריך: </span>{dateText}
+              </div>
+            </div>
+            {SAFETY_CONTROLLER_SIGNATORIES.map((role) => (
+              <div key={role} style={{ display: "grid", gridTemplateColumns: "130px 1fr 1fr", gap: 16, alignItems: "end", marginTop: 18 }}>
+                <span style={{ fontWeight: 700 }}>{role}</span>
+                {roleName[role]?.trim()
+                  ? <span style={{ borderBottom: `1px solid ${ink}`, paddingBottom: 2, minHeight: 20 }}>{roleName[role]}</span>
+                  : <span style={{ borderBottom: `1px solid ${ink}`, paddingBottom: 2, minHeight: 20, color: "#94a3b8", fontSize: 11 }}>שם</span>}
+                <span style={{ borderBottom: `1px solid ${ink}`, paddingBottom: 2, minHeight: 20, color: "#94a3b8", fontSize: 11 }}>חתימה</span>
+              </div>
+            ))}
+          </div>
+        </section>
       </div>
     );
   }
