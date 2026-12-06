@@ -1,6 +1,0 @@
-import{c as l}from"./index-LvQUFEvL.js";import{g as f}from"./storage-BbyC-Y1L.js";/**
- * @license lucide-react v0.462.0 - ISC
- *
- * This source code is licensed under the ISC license.
- * See the LICENSE file in the root directory of this source tree.
- */const m=l("Circle",[["circle",{cx:"12",cy:"12",r:"10",key:"1mglay"}]]);function u(){return typeof navigator>"u"?!1:/iPhone|iPad|iPod|Android/i.test(navigator.userAgent)?!0:/Mac/i.test(navigator.userAgent)&&navigator.maxTouchPoints>1}let a;function d(){var e;return a===void 0&&(a=u()&&typeof File<"u"&&!!((e=navigator.canShare)!=null&&e.call(navigator,{files:[new File([new Blob([])],"x.pdf",{type:"application/pdf"})]}))),a}function n(e){return e.normalize("NFD").replace(/[̀-֑ͯ-ׇֽֿׁׂׅׄ]/g,"").replace(/[־‐-―]/g,"-").replace(/[׳״‘-‟'"]/g,"").replace(/[​-‏‪-‮⁦-⁩﻿]/g,"").replace(/[^א-תa-zA-Z0-9 _-]/g," ").replace(/\s+/g," ").replace(/-{2,}/g,"-").replace(/^[\s-]+|[\s-]+$/g,"")}function y(e){const c=e.surveyType==="accessibility_form_8"?e.form8BusinessName||e.placeName:e.surveyType==="accessibility_form_8_event"&&e.form8EventName||e.placeName,r=e.surveyDate||new Date().toISOString().slice(0,10),i=f(e.surveyType),s=e.reportMode==="approval",t=n(c||""),o=s?i.filePrefix.replace(/^(סקר|דוח)/,"אישור"):i.filePrefix;return`${[n(o),t,r].filter(Boolean).join("-")}.pdf`}export{m as C,y as b,d as c,u as i,n as s};
