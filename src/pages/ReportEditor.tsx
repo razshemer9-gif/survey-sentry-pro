@@ -698,6 +698,17 @@ export default function ReportEditor() {
                     </Section>
 
                     <Section title="חלק ג' — חוות הדעת">
+                    <Field label="בחוות דעת זו אני">
+                      <ChoiceGroup
+                      label="חוות הדעת"
+                      value={report.form8Approval ?? "approved"}
+                      onChange={(v) => v && update({ form8Approval: v })}
+                      options={[
+                        { value: "approved", label: "מאשר/ת", tone: "positive" },
+                        { value: "not_approved", label: "לא מאשר/ת", tone: "negative" },
+                      ] as const}
+                    />
+                    </Field>
                     <div className="space-y-3">
                       <CheckOption checked={!!report.form8BuildingApproved} onChange={(v) => update({ form8BuildingApproved: v })}>
                         הוראות הנגישות מכוח תקנות הנגישות לבניין קיים/חדש — מקום שאינו בניין.
@@ -1703,6 +1714,17 @@ export default function ReportEditor() {
             return (
               <>
                 <Section title="חלק ג' — חוות הדעת" bodyClassName="space-y-3">
+                  <Field label="בחוות דעת זו אני">
+                    <ChoiceGroup
+                    label="חוות הדעת"
+                    value={report.form8Approval ?? "approved"}
+                    onChange={(v) => v && update({ form8Approval: v })}
+                    options={[
+                      { value: "approved", label: "מאשר/ת", tone: "positive" },
+                      { value: "not_approved", label: "לא מאשר/ת", tone: "negative" },
+                    ] as const}
+                    />
+                  </Field>
                   <div className="space-y-3">
                     <CheckOption checked={!!report.form8BuildingApproved} onChange={(v) => update({ form8BuildingApproved: v })}>
                       הוראות הנגישות החלות על העסק מכוח תקנות הנגישות לבניין קיים/חדש מתקיימות.

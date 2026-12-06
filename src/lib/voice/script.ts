@@ -659,6 +659,13 @@ function form8(): ScriptStep[] {
     text("form8BusinessOwnerId", "ת.ז. / ח.פ", "מה תעודת הזהות או החברה של בעל העסק?"),
     surveyDate("תאריך הבדיקה"),
     yesno(
+      "form8Approval",
+      "מאשר/ת את חוות הדעת",
+      "חוות הדעת מאשרת שהוראות הנגישות מתקיימות?",
+      (r) => (r.form8Approval ?? "approved") === "approved",
+      (r, v) => ({ ...r, form8Approval: v ? "approved" : "not_approved" }),
+    ),
+    yesno(
       "form8BuildingApproved",
       "הוראות הנגישות לבניין מתקיימות",
       "הוראות הנגישות לבניין מתקיימות בעסק?",
@@ -710,6 +717,13 @@ function form8Event(): ScriptStep[] {
     text("form8EventPhone", "טלפון", "אפשר לדלג. מה הטלפון?"),
     text("form8EventCompanyId", "ח.פ", "אפשר לדלג. מה הח.פ?"),
     text("form8FileNumber", "מס' תיק / בקשה", "אפשר לדלג. מה מספר התיק או הבקשה לרישיון עסק?"),
+    yesno(
+      "form8Approval",
+      "מאשר/ת את חוות הדעת",
+      "חוות הדעת מאשרת שהוראות הנגישות מתקיימות?",
+      (r) => (r.form8Approval ?? "approved") === "approved",
+      (r, v) => ({ ...r, form8Approval: v ? "approved" : "not_approved" }),
+    ),
     yesno(
       "form8BuildingApproved",
       "הוראות הנגישות לבניין",

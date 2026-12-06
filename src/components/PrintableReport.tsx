@@ -395,6 +395,19 @@ export const PrintableReport = forwardRef<HTMLDivElement, Props>(({ report, sett
       </span>
     );
 
+    // חלק ג' opens with a choice the מורשה makes: מאשר/ת or לא מאשר/ת. Both
+    // are printed, the chosen one marked with the same V as the statements.
+    const approved = report.form8Approval !== "not_approved";
+    const ApprovalChoice = ({ approved }: { approved: boolean }) => (
+      <span style={{ whiteSpace: "nowrap" }}>
+        <span style={{ fontWeight: 700, color: "#1f3fa8", visibility: approved ? "visible" : "hidden" }}>V</span>
+        <span style={{ fontWeight: approved ? 700 : 400 }}>{" מאשר/ת"}</span>
+        {" / "}
+        <span style={{ fontWeight: 700, color: "#1f3fa8", visibility: approved ? "hidden" : "visible" }}>V</span>
+        <span style={{ fontWeight: approved ? 400 : 700 }}>{" לא מאשר/ת"}</span>
+      </span>
+    );
+
     // חלק א' — one row about the event, in the template's seven columns and
     // its own column widths; the label sits above the value in each cell.
     const EventCell = ({ label, value, last }: { label: string; value?: string; last?: boolean }) => (
@@ -471,7 +484,11 @@ export const PrintableReport = forwardRef<HTMLDivElement, Props>(({ report, sett
           {/* ── חלק ג' ── */}
           <Part>{"חלק ג' - חוות הדעת של מורשה הנגישות"}</Part>
           <div data-pdf-no-break="">
-            <div style={{ marginBottom: 12 }}>בחוות דעת זו אני מאשר/ת כי מתקיימות בעסק (נא לסמן את המשבצות הרלבנטיות):</div>
+            <div style={{ marginBottom: 12 }}>
+              {"בחוות דעת זו אני "}
+              <ApprovalChoice approved={approved} />
+              {" כי מתקיימות בעסק (נא לסמן את המשבצות הרלבנטיות):"}
+            </div>
             <div style={{ display: "flex", alignItems: "flex-start", gap: 10, marginBottom: 12 }}>
               <Mark checked={report.form8BuildingApproved} />
               <span>
@@ -489,7 +506,9 @@ export const PrintableReport = forwardRef<HTMLDivElement, Props>(({ report, sett
               {opinionDate || "__________"}
               {" ולאחר שווידאתי את התקיימותן של הוראות הנגישות שסומנו לעיל."}
             </div>
-            <div style={{ marginTop: 18 }}>סיכום: המקום עומד בדרישות הנגישות !</div>
+            <div style={{ marginTop: 18 }}>
+              {approved ? "סיכום: המקום עומד בדרישות הנגישות !" : "סיכום: המקום אינו עומד בדרישות הנגישות."}
+            </div>
           </div>
 
           {/* The stamp is set down ON the signature line, as a stamp is: the
@@ -559,6 +578,9 @@ export const PrintableReport = forwardRef<HTMLDivElement, Props>(({ report, sett
         {children}
       </h2>
     );
+
+    // מאשר/ת or לא מאשר/ת, ticked in חלק ג'. Unset is מאשר/ת.
+    const approved = report.form8Approval !== "not_approved";
 
     const Checkbox = ({ checked }: { checked?: boolean }) => (
       <span style={{ display: "inline-flex", alignItems: "center", justifyContent: "center", width: 16, height: 16, border: "1.5px solid #0f172a", borderRadius: 2, boxSizing: "border-box", flexShrink: 0 }}>
@@ -667,7 +689,17 @@ export const PrintableReport = forwardRef<HTMLDivElement, Props>(({ report, sett
           <div data-pdf-page-break="" style={{ marginTop: 18 }} />
           <SectionTitle>{"חלק ג' - חוות הדעת של מורשה הנגישות"}</SectionTitle>
           <div data-pdf-no-break="" style={{ fontSize: 13, lineHeight: 1.8 }}>
-            <p style={{ margin: "0 0 10px" }}>בחוות דעת זו אני מאשר/ת כי מתקיימות בעסק (נא לסמן את המשבצות הרלבנטיות):</p>
+            <p style={{ margin: "0 0 10px" }}>
+              {"בחוות דעת זו אני "}
+              <span style={{ display: "inline-flex", alignItems: "center", gap: 6, verticalAlign: "middle", whiteSpace: "nowrap" }}>
+                <Checkbox checked={approved} />
+                <strong style={{ fontWeight: approved ? 800 : 400 }}>מאשר/ת</strong>
+                <span style={{ width: 6 }} />
+                <Checkbox checked={!approved} />
+                <strong style={{ fontWeight: approved ? 400 : 800 }}>לא מאשר/ת</strong>
+              </span>
+              {" כי מתקיימות בעסק (נא לסמן את המשבצות הרלבנטיות):"}
+            </p>
             <div style={{ display: "flex", alignItems: "flex-start", gap: 8, marginBottom: 10 }}>
               <Checkbox checked={report.form8BuildingApproved} />
               <span>
