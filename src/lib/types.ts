@@ -350,6 +350,11 @@ export interface SurveyReport {
   safetyControllerInspector?: string;       // שם הבודק
   safetyControllerContractor?: string;      // שם הקבלן
   safetyControllerWorkManager?: string;     // שם מנהל העבודה
+  safetyControllerProjectManager?: string;  // שם מנהל הפרויקט
+  safetyControllerSafetyOfficer?: string;   // שם ממונה הבטיחות
+  /** The signatures of the site's people, by role (see
+   *  SAFETY_CONTROLLER_SIGNATORIES). The inspector's is signatureDataUrl. */
+  safetyControllerSignatures?: Record<string, string>; // role → dataURL
   /** The logo printed at the top: copied from this type's settings when
    *  the report is created, changeable at the bottom of the editor. */
   safetyControllerLogo?: string;            // dataURL

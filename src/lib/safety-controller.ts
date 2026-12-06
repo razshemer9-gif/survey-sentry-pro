@@ -70,13 +70,30 @@ export const SAFETY_CONTROLLER_CLOSING_NOTES: readonly string[] = [
   'באיתור סיכון "בלתי קביל", על בקר הבטיחות לעדכן מיידית (בטלפון + בהודעת וואטסאפ + בדו"ח) את: המזמין, מבצע הבנייה, מנהל הפרויקט, מנהל העבודה וממונה הבטיחות.',
 ];
 
-/** Who signs the form, in its order. */
-export const SAFETY_CONTROLLER_SIGNATORIES: readonly string[] = [
-  "מנהל עבודה",
-  "מנהל פרויקט",
-  "ממונה בטיחות",
-  "מבצע הבנייה",
-];
+/** A line's verdict, in the order it is offered. */
+export const SAFETY_CONTROLLER_STATUS = {
+  compliant: "תקין",
+  non_compliant: "לא תקין",
+} as const;
+
+export type SafetyControllerStatus = keyof typeof SAFETY_CONTROLLER_STATUS;
+
+export function safetyControllerStatus(it: ChecklistItem): SafetyControllerStatus | undefined {
+  return it.status in SAFETY_CONTROLLER_STATUS ? (it.status as SafetyControllerStatus) : undefined;
+}
+
+/**
+ * Who signs the form besides the inspector, in its order, and where each
+ * one's name is kept. מנהל העבודה and מבצע הבנייה are the names asked for
+ * in פרטי הבדיקה; the other two are asked for beside their signatures.
+ * Their signatures are kept in safetyControllerSignatures, by role.
+ */
+export const SAFETY_CONTROLLER_SIGNATORIES = [
+  { role: "מנהל עבודה", name: "safetyControllerWorkManager" },
+  { role: "מנהל פרויקט", name: "safetyControllerProjectManager" },
+  { role: "ממונה בטיחות", name: "safetyControllerSafetyOfficer" },
+  { role: "מבצע הבנייה", name: "safetyControllerContractor" },
+] as const satisfies readonly { role: string; name: keyof SurveyReport }[];
 
 function item(topic: string, title: string): ChecklistItem {
   return { id: uuid(), topic, title, notes: "", status: "pending", estimatedCost: 0 };
