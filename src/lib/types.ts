@@ -287,6 +287,9 @@ export interface SurveyReport {
   form8BusinessOwnerName?: string;   // בעל/ת העסק
   form8BusinessOwnerId?: string;     // ת.ז./ח.פ
   // חלק ג' — חוות הדעת (report-specific)
+  // "בחוות דעת זו אני מאשר/ת / לא מאשר/ת כי מתקיימות…". Unset reads as
+  // מאשר/ת, which is what every report written before the choice said.
+  form8Approval?: "approved" | "not_approved";
   form8BuildingApproved?: boolean;   // הוראות נגישות לבניין קיים/חדש מתקיימות
   form8ServiceApproved?: boolean;    // הוראות נגישות לשירות מתקיימות
   form8InspectionDataDate?: string;  // יום הכרת הנתונים
