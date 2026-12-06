@@ -6,8 +6,15 @@
 -- ============================================================
 delete from bridge_test.results where name like 'D%';
 
-select bridge_test.keep('D_P', bridge_test.ok('D01 worker opens a test project', 'emp1', $q$select id::text from projects.create_project('d4d4d4d4-0001-4d4d-8d4d-000000000001', 'mass_event', 'TEST 4d קישור תיקונים')$q$));
+select bridge_test.keep('D_P', bridge_test.ok('D01 worker opens a test project', 'emp1', $q$select id::text from projects.create_project('d4d4d4d4-0001-4d4d-8d4d-000000000001', 'mass_event', 'TEST 4d קישור תיקונים', 'רחוב בדיקה 9, עיר בדיקה', date '2027-08-01', 1000, null)$q$));
 select bridge_test.keep('D_F', bridge_test.ok('D02 worker adds a photo', 'emp1', $q$select (projects.register_file(bridge_test.c('D_P')::uuid, 'd4d4d4d4-0002-4d4d-8d4d-000000000002', 'site_photo', 'gate.jpg', 'image/jpeg', 1000, repeat('a', 63) || '1'))->>'file_id'$q$));
+-- Since 4f a review PDF is registered only while drawing or in review (06/07): bring the project to in_work first.
+select bridge_test.ok('D02b details', 'emp1', $q$select status from projects.set_details(bridge_test.c('D_P')::uuid, bridge_test.v('D_P'), '{"stage":"no","pa":"no","emergency_lighting":"no","place_hapak":"marked","place_aran":"marked","place_ev_staging":"marked","place_info_point":"marked","place_crowd_buffer":"marked"}'::jsonb)$q$, 'draft');
+select bridge_test.keep('D_B', bridge_test.ok('D02c base', 'emp1', $q$select (projects.register_file(bridge_test.c('D_P')::uuid, 'd4d4d4d4-0008-4d4d-8d4d-000000000008', 'base', 'base-d.pdf', 'application/pdf', 5000, repeat('d', 63) || '1'))->>'file_id'$q$));
+select bridge_test.ok('D02d marking', 'emp1', $q$select (projects.register_file(bridge_test.c('D_P')::uuid, 'd4d4d4d4-0009-4d4d-8d4d-000000000009', 'markup_png', 'mark-d.png', 'image/png', 900, repeat('d', 63) || '2', bridge_test.c('D_B')::uuid, 1))->>'transfer_state'$q$, 'declared');
+select bridge_test.ok('D02e submit', 'emp1', $q$select status from projects.set_status(bridge_test.c('D_P')::uuid, 'submitted', bridge_test.v('D_P'))$q$, 'submitted');
+select bridge_test.ok('D02f owner: start', 'owner', $q$select status from projects.set_status(bridge_test.c('D_P')::uuid, 'ready_for_work', bridge_test.v('D_P'))$q$, 'ready_for_work');
+select bridge_test.ok('D02g station: in work', 'station', $q$select status from projects.set_status(bridge_test.c('D_P')::uuid, 'in_work', bridge_test.v('D_P'))$q$, 'in_work');
 select bridge_test.keep('D_R', bridge_test.ok('D03 station adds a review PDF', 'station', $q$select (projects.register_file(bridge_test.c('D_P')::uuid, 'd4d4d4d4-0003-4d4d-8d4d-000000000003', 'review_pdf', 'review.pdf', 'application/pdf', 2000, repeat('b', 63) || '1'))->>'file_id'$q$));
 select bridge_test.keep('D_A', bridge_test.ok('D04 owner adds a correction photo', 'owner', $q$select (projects.register_file(bridge_test.c('D_P')::uuid, 'd4d4d4d4-0004-4d4d-8d4d-000000000004', 'correction_attachment', 'fix.jpg', 'image/jpeg', 1500, repeat('c', 63) || '1'))->>'file_id'$q$));
 select bridge_test.keep('D_C1', bridge_test.ok('D05 owner sends correction C1', 'owner', $q$select projects.post_message(bridge_test.c('D_P')::uuid, 'd4d4d4d4-0005-4d4d-8d4d-000000000005', 'correction', 'owner', 'להזיז את השער', null, 'C1')::text$q$));
