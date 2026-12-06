@@ -10,6 +10,7 @@ import { startSyncEngine } from "@/lib/sync-engine";
 import { welfareInspectorPrefill } from "@/lib/welfare-prefill";
 import { form8ExpertPrefill, form8IdentityMissing } from "@/lib/form8-prefill";
 import { busStopIdentity, busStopStartingItems } from "@/lib/bus-stop";
+import { safetyControllerPrefill } from "@/lib/safety-controller";
 import { getSurveyType, SURVEY_TYPES, SurveyReport, SurveyType } from "@/lib/types";
 import { toast } from "sonner";
 import { Loader2 } from "lucide-react";
@@ -154,6 +155,16 @@ const Index = () => {
           ...(settings ? busStopIdentity(settings) : {}),
         };
         const r = await saveReport(draft);
+        setTypeDialogOpen(false);
+        navigate(`/report/${r.id}`);
+        return;
+      }
+
+      // בקר בטיחות opens on the form's table, with the inspector's name and
+      // the logo set for this type already in it.
+      if (selectedType === "safety_controller") {
+        const settings = user ? await loadUserSettings(user.id) : null;
+        const r = await saveReport({ ...newReport(selectedType), ...safetyControllerPrefill(settings) });
         setTypeDialogOpen(false);
         navigate(`/report/${r.id}`);
         return;

@@ -1,7 +1,7 @@
 export type ComplianceStatus = "compliant" | "non_compliant" | "not_applicable" | "pending";
 
 // ── Survey types registry ──────────────────────────────────────────────────
-export type SurveyType = "accessibility" | "education_safety" | "general_safety" | "welfare_inspection" | "element_stability" | "risk_survey" | "accessibility_form_8" | "accessibility_form_8_event" | "bus_stop_accessibility";
+export type SurveyType = "accessibility" | "education_safety" | "general_safety" | "welfare_inspection" | "element_stability" | "risk_survey" | "accessibility_form_8" | "accessibility_form_8_event" | "bus_stop_accessibility" | "safety_controller";
 
 export interface SurveyTypeConfig {
   id: SurveyType;
@@ -85,6 +85,14 @@ export const SURVEY_TYPES: SurveyTypeConfig[] = [
     filePrefix: "סקר-נגישות-תחנת-אוטובוס",
     color: "#a16207",
   },
+  {
+    id: "safety_controller",
+    label: "בקר בטיחות",
+    shortLabel: "בקר בטיחות",
+    pdfTitle: "טופס מנחה לבקר",
+    filePrefix: "בקר-בטיחות",
+    color: "#b91c1c",
+  },
 ];
 
 // Returns the config for a type, defaulting to accessibility for old reports.
@@ -139,6 +147,9 @@ export interface ChecklistItem {
    *  which is every row of a report written before a report could hold more
    *  than one stop. */
   busStopId?: string;
+  /** בקר בטיחות: the form's נושא the row stands under (title is its תת
+   *  נושא). See lib/safety-controller. */
+  topic?: string;
 }
 
 export interface ChecklistTemplate {
@@ -331,6 +342,14 @@ export interface SurveyReport {
   busStopExpertAddress?: string;
   busStopExpertPhone?: string;
   busStopExpertEmail?: string;
+  // ── בקר בטיחות — see lib/safety-controller. placeName is the site,
+  // clientName the developer (היזם), surveyDate the date of the visit. ──
+  safetyControllerInspector?: string;       // שם הבודק
+  safetyControllerContractor?: string;      // שם הקבלן
+  safetyControllerWorkManager?: string;     // שם מנהל העבודה
+  /** The logo printed at the top: copied from this type's settings when
+   *  the report is created, changeable at the bottom of the editor. */
+  safetyControllerLogo?: string;            // dataURL
 }
 
 /** One stop of a bus-stop survey after the first — see lib/bus-stop. */

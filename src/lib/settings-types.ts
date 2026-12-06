@@ -10,6 +10,7 @@ export const SETTINGS_TYPES: { id: SurveyType; label: string }[] = [
   { id: "risk_survey",          label: "סקר סיכונים" },
   { id: "general_safety",       label: "בטיחות כללי" },
   { id: "bus_stop_accessibility", label: "תחנות אוטובוס" },
+  { id: "safety_controller",    label: "בקר בטיחות" },
 ];
 
 export function labelForType(type: SurveyType): string {
@@ -91,6 +92,8 @@ export function typeFacts(settings: ConsultantSettings | null, type: SurveyType)
       { label: 'מתו"ס', value: settings?.accessibilityMatosRegistration },
       { label: "סעיפים", value: fmt?.busStopRequirementsDefault ? `${fmt.busStopRequirementsDefault.length} סעיפים` : undefined },
     );
+  } else if (type === "safety_controller") {
+    facts.push({ label: "לוגו", value: fmt?.companyLogo ? "הוגדר" : undefined });
   } else {
     facts.push({ label: "תפקיד", value: fmt?.professionalRole });
   }

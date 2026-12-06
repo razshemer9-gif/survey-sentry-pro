@@ -20,6 +20,7 @@ import { supabase } from "./supabase";
 import { RISK_SURVEY_DEFAULT_FENCING_NOTE } from "./risk-survey";
 import { FORM8_REQUIREMENTS } from "./form8-data";
 import { BUS_STOP_DEFAULT_REQUIREMENTS, busStopItem } from "./bus-stop";
+import { safetyControllerItems } from "./safety-controller";
 import { withDeadline, withTimeout } from "./async";
 import { currentUserId, requireUserId as getUserId } from "./current-user";
 import { copyOfReport } from "./duplicate-report";
@@ -328,6 +329,9 @@ export function newReport(
     // template's own, for when there is none.
     : surveyType === "bus_stop_accessibility"
     ? BUS_STOP_DEFAULT_REQUIREMENTS.map(busStopItem)
+    // בקר בטיחות: the form's table of topics.
+    : surveyType === "safety_controller"
+    ? safetyControllerItems()
     : surveyType === "risk_survey" || surveyType === "accessibility_form_8" || surveyType === "accessibility_form_8_event"
     // risk_survey: findings are created from uploaded photos (bulk picker).
     // the form 8 types: content lives in their own fields, not in items.
