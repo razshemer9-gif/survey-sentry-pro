@@ -30,7 +30,7 @@ import { useAuth } from "@/contexts/AuthContext";
 import {
   dataUrlToBlob, forgetLocal, keepLocal, localFiles, markShared, sendToOffice, sha256, uuid, type LocalFile,
 } from "@/lib/projects/files";
-import { BASE_ROLES, categoryOf, fileSize, INSTRUCTION_ROLES, ROLE_LABEL } from "@/lib/projects/labels";
+import { categoryOf, fileSize, ROLE_LABEL } from "@/lib/projects/labels";
 import { cn } from "@/lib/utils";
 import { errorText, QUIET, useProjectsAccess } from "./shared";
 
@@ -277,7 +277,8 @@ export function BaseSection({ project, files, canAdd, onChanged }: {
 }) {
   const local = useLocal(project.id);
   const rm = useRemove(canAdd, () => { void local.refresh(); onChanged(); });
-  const [role, setRole] = useState<FileRole>("base");
+  // One choice (owner, 6.12.2026): a plan or an aerial photo are both "base"; the office checks which by the file itself.
+  const role: FileRole = "base";
   const [busy, setBusy] = useState<string | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
   const camRef = useRef<HTMLInputElement>(null);
@@ -325,7 +326,7 @@ export function BaseSection({ project, files, canAdd, onChanged }: {
 
   return (
     <Section title="תוכנית בסיס" icon={Layers}>
-      <Hint>כאן: התוכנית הנקייה של המקום, בלי סימונים. תוכנית מדידה או אדריכל (PDF / DWG / תמונה). אין תוכנית? כתובת מדויקת מספיקה, ואפשר לצרף תצלום אווירי או רחפן להכרת המקום.</Hint>
+      <Hint>כאן: התוכנית הנקייה של המקום, בלי סימונים. תוכנית מדידה או אדריכל (PDF / DWG / תמונה), או תצלום אווירי / רחפן. אין תוכנית? כתובת מדויקת מספיקה.</Hint>
 
       {bases.length > 0 && (
         <ul className="divide-y divide-border/60 rounded-2xl border border-border/70">
@@ -354,7 +355,6 @@ export function BaseSection({ project, files, canAdd, onChanged }: {
 
       {canAdd && (
         <div className="space-y-2.5">
-          <Chips<FileRole> value={role} onChange={setRole} label="סוג התוכנית" options={BASE_ROLES.map((r) => ({ value: r.role, label: r.label }))} />
           <div className="grid grid-cols-2 gap-2">
             <button className={QUIET} onClick={() => fileRef.current?.click()} disabled={busy === "add"}>
               {busy === "add" ? <Loader2 className="h-4 w-4 animate-spin" /> : <FileText className="h-4 w-4" />} בחירת קובץ
@@ -418,7 +418,8 @@ export function InstructionsSection({ project, files, canAdd, canEditText, onCha
   const rm = useRemove(canAdd, () => { void local.refresh(); onChanged(); });
   const bases = files.filter((f) => categoryOf(f.role) === "base");
   const items = files.filter((f) => categoryOf(f.role) === "instructions");
-  const [role, setRole] = useState<FileRole>("marking");
+  // One choice (owner, 6.12.2026): a marked page, a sketch or a gallery photo are all "marking" (the same for the office).
+  const role: FileRole = "marking";
   const [linkTo, setLinkTo] = useState<string>("");
   const [busy, setBusy] = useState(false);
   const camRef = useRef<HTMLInputElement>(null);
@@ -481,7 +482,6 @@ export function InstructionsSection({ project, files, canAdd, canEditText, onCha
 
       {canAdd && (
         <div className="space-y-2.5">
-          <Chips<FileRole> value={role} onChange={setRole} label="סוג ההוראה" options={INSTRUCTION_ROLES.map((r) => ({ value: r.role, label: r.label }))} />
           {bases.length > 0 && (
             <div className="space-y-1.5">
               <p className="text-[13px] font-semibold">על איזו תוכנית הסימונים?</p>

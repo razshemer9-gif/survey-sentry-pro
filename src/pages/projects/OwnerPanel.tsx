@@ -57,6 +57,8 @@ export function OwnerPanel({ project, files, messages, missing, unsent, onChange
   const events = useQuery({ queryKey: ["projects", "events", project.id, project.row_version], queryFn: () => listEvents(project.id) });
   const [noteFor, setNoteFor] = useState<OwnerAction | null>(null);
   const [busy, setBusy] = useState(false);
+  // The log stays closed until asked for (owner, 6.12.2026).
+  const [showLog, setShowLog] = useState(false);
 
   const corrections = messages.filter((m) => m.kind === "correction");
   const lessons = messages.filter((m) => m.kind === "lesson");
@@ -232,7 +234,11 @@ export function OwnerPanel({ project, files, messages, missing, unsent, onChange
       )}
 
       <Section title="יומן" icon={History}>
-        {(events.data ?? []).slice(0, 25).map((e) => (
+        <button type="button" className={QUIET} onClick={() => setShowLog((v) => !v)} aria-expanded={showLog}>
+          {showLog ? "הסתרת היומן" : "הצג יומן"}
+        </button>
+        {showLog && (events.data ?? []).length === 0 && <Hint>אין עדיין רישומים.</Hint>}
+        {showLog && (events.data ?? []).slice(0, 25).map((e) => (
           <div key={e.id} className="flex items-center gap-2 text-xs">
             <span className="w-20 shrink-0 tabular-nums text-muted-foreground">{shortDate(e.at)}</span>
             <span className="font-semibold">{EVENT_LABEL[e.event_type] ?? e.event_type}</span>
