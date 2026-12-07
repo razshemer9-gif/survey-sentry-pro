@@ -53,7 +53,7 @@ describe("event form v2 logic", () => {
     expect(neededParties({ form: 2, products: { plan: true } }, 5000)).toEqual(["producer"]);
     const r = neededParties({ ...both, generators: 2, activities: ["fireworks"], elements: [{ id: "ST-1", type: "stage" }] }, 1500);
     expect(r).toEqual(["producer", "licensee", "event_manager", "security_manager", "structural_engineer", "electrical_inspector",
-      "generator_operator", "pyro_laser"]);
+      "generator_operator", "pyro_laser", "medical"]);
     expect(neededParties({ ...both, generators: "unknown" }, 200)).not.toContain("generator_operator");
   });
 

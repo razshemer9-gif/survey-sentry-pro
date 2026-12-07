@@ -64,7 +64,7 @@ export const STANDARDS: { code: string; label: string }[] = [{ code: "5688", lab
 export const PARTY_LABEL: Record<PartyRole, string> = {
   producer: "מפיק", licensee: "מבקש הרישיון", event_manager: "מנהל האירוע", security_manager: 'מנהל אבטחה (מנב"ט)',
   structural_engineer: "מהנדס קונסטרוקציה", electrical_inspector: "בודק חשמל", generator_operator: "מפעיל גנרטור",
-  gas_technician: "טכנאי גז", pyro_laser: "אחראי זיקוקים / לייזר", consultant: "בעל המקצוע (יועץ הבטיחות)", other: "תפקיד נוסף",
+  gas_technician: "טכנאי גז", pyro_laser: "אחראי זיקוקים / לייזר", medical: "גורם רפואי (מד\"א / חברה)", consultant: "בעל המקצוע (יועץ הבטיחות)", other: "תפקיד נוסף",
 };
 
 export const isV2 = (d: EventDetails | null | undefined): boolean => d?.form === 2;
@@ -150,6 +150,7 @@ export function neededParties(d: EventDetails, attendance: number | null): Party
   const acts = arr(d.activities);
   if (els.some((e) => e.type === "food" && e.gas === "yes") || acts.includes("open_fire")) roles.push("gas_technician");
   if (acts.includes("fireworks") || acts.includes("laser")) roles.push("pyro_laser");
+  roles.push("medical");
   return roles;
 }
 
@@ -170,12 +171,33 @@ export function withGenerators(d: EventDetails, n: number | "unknown" | undefine
  * What is sent: only what was answered, in the shape the database accepts. Fields of a
  * product that is not chosen are dropped, so a stale answer never travels.
  */
+/** Cash takings are asked (binder) only when something is sold on site: a bar, tickets at the gate, stalls. */
+export function asksCash(d: EventDetails): boolean {
+  const f = Array.isArray(d.facilities) ? d.facilities : [];
+  return wantsBinder(d) && (d.bar === "yes" || d.onsite_sales === "yes" || f.includes("food") || f.includes("booths"));
+}
+
+export const TRANSPORT_LABEL = { parking: "חניון", public: "תחבורה ציבורית", shuttles: "הסעות", none: "אין הסדר" } as const;
+export const FENCE_LABEL = { fixed: "גדר קבועה של המקום", temporary: "גדר ניידת", both: "קבועה וניידת", none: "אין גדר" } as const;
+
 export function cleanV2(d: EventDetails): EventDetails {
   const out: EventDetails = { ...d, form: 2 };
   const binder = wantsBinder(d);
   if (!binder) {
     delete out.gate_open; delete out.audience_profile; delete out.shows_per_day;
+    delete out.venue_desc; delete out.program; delete out.toilets; delete out.transport; delete out.site_visit;
   }
+  if (!asksCash(out)) delete out.cash_50k;
+  if (out.bar !== "yes") delete out.bars;
+  if (out.seats !== "yes") delete out.seat_fixed;
+  if (out.site_visit) {
+    const v = { ...out.site_visit };
+    if (v.visited !== "yes") delete v.date;
+    if (!v.date) delete v.date;
+    if (!v.notes?.trim()) delete v.notes;
+    if (!v.visited && !v.notes) delete out.site_visit; else out.site_visit = v;
+  }
+  if (out.toilets && out.toilets !== "unknown" && out.toilets.count === undefined && out.toilets.accessible === undefined) delete out.toilets;
   if (out.entry !== "tickets") delete out.onsite_sales;
   if (out.seats !== "yes") { delete out.seats_count; delete out.seat_type; }
   if (!wantsPlan(d) || !(typeof out.generators === "number" && out.generators > 0)) delete out.generators_marked;
@@ -196,7 +218,7 @@ export function cleanV2(d: EventDetails): EventDetails {
   if (out.date_mode !== "range") delete out.date_to;
   if (out.date_mode !== "multi") delete out.dates;
   if (!(out.licensing as string[] | undefined)?.includes?.("other")) delete out.licensing_other;
-  for (const k of ["uses", "instructions_text", "licensing_other"] as const) {
+  for (const k of ["uses", "instructions_text", "licensing_other", "venue_desc", "program"] as const) {
     const v = out[k];
     if (typeof v === "string" && !v.trim()) delete out[k];
   }

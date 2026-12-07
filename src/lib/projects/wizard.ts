@@ -15,21 +15,21 @@
  */
 import type { EventDetails, FacilityType, PartyRole, ProjectFile } from "./api";
 import {
-  COUNTED, DIMENSIONED, FACILITIES, FACILITY_LABEL, MULTI_ROW, PARTY_LABEL, UNKNOWN, neededParties, wantsBinder, wantsPlan,
+  asksCash, COUNTED, DIMENSIONED, FACILITIES, FACILITY_LABEL, MULTI_ROW, PARTY_LABEL, UNKNOWN, neededParties, wantsBinder, wantsPlan,
 } from "./eventForm";
 
 export type Category =
-  | "general" | "time" | "crowd" | "elements" | "activities" | "gates" | "power" | "surroundings" | "licensing"
+  | "general" | "time" | "crowd" | "elements" | "activities" | "gates" | "power" | "services" | "surroundings" | "licensing"
   | "officials" | "files" | "notes" | "summary";
 
 export const CATEGORY_TITLE: Record<Category, string> = {
   general: "פרטים כלליים", time: "מועד ושעות", crowd: "קהל", elements: "מתקנים ואלמנטים", activities: "פעילויות ואלכוהול",
-  gates: "כניסות, יציאות ומושבים", power: "חשמל ותאורה", surroundings: "סביבת האירוע", licensing: "רישוי ותקנים",
+  gates: "כניסות, יציאות ומושבים", power: "חשמל ותאורה", services: "שירותים והגעה", surroundings: "השטח וסביבתו", licensing: "רישוי ותקנים",
   officials: "בעלי תפקידים", files: "קבצים והוראות", notes: "הערות", summary: "סיכום",
 };
 
 export type StepId =
-  | "general" | "dates" | "hours" | "audience" | "entry" | "facilities" | `el:${FacilityType}` | `el:${FacilityType}#${string}`
+  | "general" | "program" | "services" | "site_visit" | "dates" | "hours" | "audience" | "entry" | "facilities" | `el:${FacilityType}` | `el:${FacilityType}#${string}`
   | "activities" | "gates" | "power" | "surroundings" | "licensing" | "standards" | `party:${PartyRole}` | "party_other" | "base" | "instructions"
   | "placements" | "docs" | "notes" | "summary";
 
@@ -43,6 +43,7 @@ export function wizardSteps(d: EventDetails, attendance: number | null): Step[] 
   const binder = wantsBinder(d);
   const s: Step[] = [
     S("general", "general", "שם ומיקום"),
+    ...(binder ? [S("program", "general", "תוכנית האירוע")] : []),
     S("dates", "time", "מועד"),
     S("hours", "time", "שעות"),
     S("audience", "crowd", "כמות ואופי הקהל"),
@@ -61,7 +62,9 @@ export function wizardSteps(d: EventDetails, attendance: number | null): Step[] 
     S("activities", "activities", "פעילויות מיוחדות ובר"),
     S("gates", "gates", "כניסות, יציאות ומושבים"),
     S("power", "power", "גנרטורים ותאורת חירום"),
-    S("surroundings", "surroundings", "מה יש ליד האירוע"),
+    ...(binder ? [S("services", "services", "שירותים והגעה")] : []),
+    S("surroundings", "surroundings", "גדר ומה יש ליד האירוע"),
+    ...(binder ? [S("site_visit", "surroundings", "ביקור בשטח")] : []),
     S("licensing", "licensing", "פריטי רישוי"),
     S("standards", "licensing", "תקנים ובדיקת המשרד"),
   );
@@ -140,16 +143,27 @@ export function stepStatus(id: StepId, d: EventDetails, b: Base, x: Extra = {}):
       ans(d.entry), ...(d.entry === "tickets" ? [ans(d.onsite_sales)] : []), ...(binder ? [ans(d.shows_per_day)] : []),
     ]);
     case "facilities": return fold([ans(d.facilities)]);
-    case "activities": return fold([ans(d.activities), ans(d.bar)]);
+    case "activities": return fold([
+      ans(d.activities), ans(d.bar), ...(d.bar === "yes" ? [ans(d.bars)] : []), ...(asksCash(d) ? [ans(d.cash_50k)] : []),
+    ]);
     case "gates": return fold([
-      ans(d.entrances), ans(d.exits), ans(d.seats), ...(d.seats === "yes" ? [ans(d.seats_count), ans(d.seat_type)] : []),
+      ans(d.entrances), ans(d.exits), ans(d.seats),
+      ...(d.seats === "yes" ? [ans(d.seats_count), ans(d.seat_type), ans(d.seat_fixed)] : []),
+    ]);
+    case "program": return d.program ? fold([]) : { state: "optional", unknown: 0 };
+    case "services": {
+      const t = d.toilets === UNKNOWN ? "unknown" : d.toilets?.count !== undefined ? ans(d.toilets.count) : "no";
+      return fold([t as Answer, ans(d.transport)]);
+    }
+    case "site_visit": return fold([
+      ans(d.site_visit?.visited), ...(d.site_visit?.visited === "yes" ? [ans(d.site_visit.date)] : []),
     ]);
     case "power": {
       const n = typeof d.generators === "number" ? d.generators : 0;
       const marked = plan ? Array.from({ length: n }, (_, i) => ans(d.generators_marked?.[i])) : [];
       return fold([ans(d.generators), ans(d.emergency_lighting), ...marked]);
     }
-    case "surroundings": return fold([ans(d.surroundings)]);
+    case "surroundings": return fold([ans(d.fence), ans(d.surroundings)]);
     case "licensing": return fold([ans(d.licensing)]);
     case "standards": return fold([ans(d.standards)]);
     case "placements": return fold([
@@ -202,7 +216,7 @@ export function categoryStatus(cat: Category, steps: Step[], d: EventDetails, b:
 /** The first wizard screen of a category of the project page's summary. */
 export const STEP_OF_SECTION: Record<string, StepId> = {
   products: "general", event: "general", licensing: "licensing", elements: "facilities", activities: "activities",
-  crowd: "gates", power: "power", surroundings: "surroundings", plan: "placements", notes: "notes", officials: "party_other",
+  crowd: "gates", power: "power", services: "services", site_visit: "site_visit", surroundings: "surroundings", plan: "placements", notes: "notes", officials: "party_other",
 };
 
 export const wizardUrl = (projectId: string, step?: StepId, from?: "page" | "summary") =>

@@ -23,7 +23,7 @@ import {
 import { uuid } from "@/lib/projects/files";
 import {
   ACTIVITY_LABEL, AUDIENCE_LABEL, FACILITIES, FACILITY_LABEL, LICENSING, PARTY_LABEL, STANDARDS, SURROUNDINGS_LABEL,
-  UNKNOWN, cleanV2, exitsAB, neededParties, wantsBinder, wantsPlan,
+  UNKNOWN, asksCash, cleanV2, exitsAB, FENCE_LABEL, TRANSPORT_LABEL, neededParties, wantsBinder, wantsPlan,
 } from "@/lib/projects/eventForm";
 import { ownerActions, ROLE_LABEL, shortDate } from "@/lib/projects/labels";
 import { cn } from "@/lib/utils";
@@ -187,6 +187,7 @@ const YNU: Record<string, string> = { yes: "כן", no: "לא" };
 const ENTRY: Record<string, string> = { free: "חופשית", tickets: "בכרטיסים", registration: "בהרשמה" };
 const DN: Record<string, string> = { day: "יום", night: "לילה", both: "יום ולילה" };
 const LIGHT: Record<string, string> = { needed: "נדרשת", not_needed: "לא נדרשת", yes: "נדרשת", no: "לא נדרשת" };
+const FIXED: Record<string, string> = { fixed: "קבועים", movable: "ניידים", both: "קבועים וניידים" };
 const SEAT: Record<string, string> = { chairs: "כיסאות", benches: "ספסלים", picnic: "פיקניק" };
 const PLACE_HE: Record<string, string> = { marked: "מסומן בהוראות", you_place: "המשרד ימקם", none: "לא לשרטט (החלטת המשרד)" };
 const LIC: Record<string, string> = Object.fromEntries([...LICENSING, ...STANDARDS].map((l) => [l.code, l.label]));
@@ -264,6 +265,8 @@ export function EventSummary({ p, files, missing, canEdit, isOwner, canSeeIds, u
         <Rows rows={[
           ["סוג", "אירוע המוני"],
           ["מיקום", p.site_address ?? <NotEntered />],
+          ...(binder && d.venue_desc ? [["איפה בדיוק", d.venue_desc] as [string, React.ReactNode]] : []),
+          ...(binder ? [["תוכנית האירוע", d.program ?? <span className="font-normal text-muted-foreground">לא נכתבה</span>] as [string, React.ReactNode]] : []),
           ["מועד", dateText],
           ["שעות", hours],
           ["יום / לילה", show(d.day_night, DN)],
@@ -312,7 +315,11 @@ export function EventSummary({ p, files, missing, canEdit, isOwner, canSeeIds, u
       </Section>
 
       <Section title={EF_TITLE.activities} actions={edit("activities")}>
-        <Rows rows={[["פעילויות", show(d.activities, ACTIVITY_LABEL)], ["בר / אלכוהול", show(d.bar, YNU)]]} />
+        <Rows rows={[
+          ["פעילויות", show(d.activities, ACTIVITY_LABEL)], ["בר / אלכוהול", show(d.bar, YNU)],
+          ...(d.bar === "yes" ? [["כמה ברים", show(d.bars)] as [string, React.ReactNode]] : []),
+          ...(asksCash(d) ? [["פדיון 50,000 ₪+", show(d.cash_50k, YNU)] as [string, React.ReactNode]] : []),
+        ]} />
       </Section>
 
       <Section title={EF_TITLE.crowd} actions={edit("crowd")}>
@@ -320,7 +327,7 @@ export function EventSummary({ p, files, missing, canEdit, isOwner, canSeeIds, u
           ["כניסות מתוכננות", show(d.entrances)],
           ["יציאות מתוכננות", show(d.exits)],
           ["מושבים", show(d.seats, YNU)],
-          ...(d.seats === "yes" ? [["כמה ואיזה", <>{show(d.seats_count)} · {show(d.seat_type, SEAT)}</>] as [string, React.ReactNode]] : []),
+          ...(d.seats === "yes" ? [["כמה ואיזה", <>{show(d.seats_count)} · {show(d.seat_type, SEAT)} · {show(d.seat_fixed, FIXED)}</>] as [string, React.ReactNode]] : []),
         ]} />
         {isOwner && ex && <ExitsDecision p={p} a={ex.a} b={ex.b} onChanged={onChanged} />}
       </Section>
@@ -336,9 +343,28 @@ export function EventSummary({ p, files, missing, canEdit, isOwner, canSeeIds, u
         {plan && d.generators_marked?.includes("no") && <Hint>גנרטור שלא סומן: המשרד יציע מיקום וישאל לפני שמשרטטים.</Hint>}
       </Section>
 
+      {binder && (
+        <Section title={EF_TITLE.services} actions={edit("services")}>
+          <Rows rows={[
+            ["שירותים", d.toilets === UNKNOWN ? <Unk /> : d.toilets?.count !== undefined
+              ? <>{show(d.toilets.count)} · נגישים: {show(d.toilets.accessible)}</> : <NotEntered />],
+            ["איך מגיעים", show(d.transport, TRANSPORT_LABEL)],
+          ]} />
+        </Section>
+      )}
+
       <Section title={EF_TITLE.surroundings} actions={edit("surroundings")}>
-        <Rows rows={[["ליד האירוע", show(d.surroundings, SURROUNDINGS_LABEL)]]} />
+        <Rows rows={[["גדר המתחם", show(d.fence, FENCE_LABEL)], ["ליד האירוע", show(d.surroundings, SURROUNDINGS_LABEL)]]} />
       </Section>
+
+      {binder && (
+        <Section title={EF_TITLE.site_visit} actions={edit("site_visit")}>
+          <Rows rows={[
+            ["ביקור בשטח", d.site_visit?.visited === "yes" ? (d.site_visit.date ? `כן, ${shortDate(d.site_visit.date)}` : "כן") : d.site_visit?.visited === "no" ? "עוד לא" : <NotEntered />],
+            ["מה נמצא", d.site_visit?.notes ?? <span className="font-normal text-muted-foreground">לא נכתב</span>],
+          ]} />
+        </Section>
+      )}
 
       <OfficialsSection p={p} canEdit={canEdit} canSeeIds={canSeeIds} onChanged={onChanged} />
 

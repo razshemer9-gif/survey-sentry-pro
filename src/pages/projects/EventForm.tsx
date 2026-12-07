@@ -17,24 +17,28 @@ import { Check, ChoiceGroup, DateInput, Field, FieldPair, Hint } from "@/compone
 import type { EventDetails, EventElement, FacilityType, Maybe, Placement, YesNoUnknown } from "@/lib/projects/api";
 import {
   ACTIVITY_LABEL, AUDIENCE_LABEL, COUNTED, DIMENSIONED, FACILITIES, FACILITY_LABEL, LICENSING, MULTI_ROW, STANDARDS,
-  SURROUNDINGS_LABEL, UNKNOWN, dayNightOf, nextElementId, suggestedLicensing, toggleFacility, wantsBinder, wantsPlan,
+  SURROUNDINGS_LABEL, UNKNOWN, asksCash, dayNightOf, FENCE_LABEL, TRANSPORT_LABEL, nextElementId, suggestedLicensing, toggleFacility, wantsBinder, wantsPlan,
   withGenerators,
 } from "@/lib/projects/eventForm";
 import { cn } from "@/lib/utils";
 import { PLACEMENTS, type FormValue } from "./DetailsForm";
 
 export type EfSection =
-  | "products" | "event" | "licensing" | "elements" | "activities" | "crowd" | "power" | "surroundings" | "plan" | "notes";
+  | "products" | "event" | "licensing" | "elements" | "activities" | "crowd" | "power" | "services" | "surroundings"
+  | "site_visit" | "plan" | "notes";
 
 export const EF_TITLE: Record<EfSection, string> = {
   products: "מה מזמינים", event: "פרטי האירוע", licensing: "רישוי ותקנים", elements: "מתקנים ואלמנטים הנדסיים",
   activities: "פעילויות מיוחדות", crowd: "קהל, כניסות ויציאות", power: "חשמל ותאורה", surroundings: "סביבת האירוע",
-  plan: "מיקומים בתוכנית", notes: "מלל חופשי",
+  plan: "מיקומים בתוכנית", notes: "מלל חופשי", services: "שירותים והגעה", site_visit: "ביקור בשטח",
 };
 
 /** The sections a project shows, in order, by the products chosen. */
 export function sectionsOf(d: EventDetails): EfSection[] {
-  const s: EfSection[] = ["products", "event", "licensing", "elements", "activities", "crowd", "power", "surroundings"];
+  const s: EfSection[] = ["products", "event", "licensing", "elements", "activities", "crowd", "power"];
+  if (wantsBinder(d)) s.push("services");
+  s.push("surroundings");
+  if (wantsBinder(d)) s.push("site_visit");
   if (wantsPlan(d)) s.push("plan");
   s.push("notes");
   return s;
@@ -162,7 +166,7 @@ const PLACE = [
 
 /** One screen of the wizard inside a section: a part of "event", or the picker / one facility type of "elements". */
 export type EventPart =
-  | "general" | "dates" | "hours" | "audience" | "entry" | "picker" | "lic_items" | "lic_standards" | FacilityType
+  | "general" | "dates" | "hours" | "audience" | "entry" | "program" | "picker" | "lic_items" | "lic_standards" | FacilityType
   | `${FacilityType}#${string}`;
 
 export function EventForm({ value, onChange, isOwner, sections, part }: {
@@ -258,6 +262,14 @@ export function EventForm({ value, onChange, isOwner, sections, part }: {
           <Field label={<>בר / מכירת אלכוהול<Required /></>}>
             <ChoiceGroup label="בר" value={e.bar} onChange={(v) => setE({ bar: v })} options={YNU} clearable />
           </Field>
+          {e.bar === "yes" && (
+            <Field label="כמה ברים"><NumberBox value={e.bars} max={200} onChange={(v) => setE({ bars: v })} /></Field>
+          )}
+          {asksCash(e) && (
+            <Field label="פדיון במזומן של 50,000 ₪ ומעלה?" hint="מכל המכירות באירוע יחד.">
+              <ChoiceGroup label="פדיון במזומן" clearable value={e.cash_50k} onChange={(v) => setE({ cash_50k: v })} options={YNU} />
+            </Field>
+          )}
         </>
       )}
 
@@ -285,6 +297,19 @@ export function EventForm({ value, onChange, isOwner, sections, part }: {
                   options={[
                     { value: "chairs" as const, label: "כיסאות" }, { value: "benches" as const, label: "ספסלים" },
                     { value: "picnic" as const, label: "פיקניק" }, { value: UNKNOWN, label: "לא ידוע" },
+                  ]}
+                />
+              </Field>
+              <Field label="קבועים או ניידים">
+                <ChoiceGroup
+                  label="קבועים או ניידים"
+                  layout="wrap"
+                  clearable
+                  value={e.seat_fixed}
+                  onChange={(v) => setE({ seat_fixed: v })}
+                  options={[
+                    { value: "fixed" as const, label: "קבועים" }, { value: "movable" as const, label: "ניידים" },
+                    { value: "both" as const, label: "גם וגם" }, { value: UNKNOWN, label: "לא ידוע" },
                   ]}
                 />
               </Field>
@@ -337,9 +362,54 @@ export function EventForm({ value, onChange, isOwner, sections, part }: {
         </>
       )}
 
+      {show("services") && (
+        <>
+          <Head s="services" />
+          <Field label="תאי שירותים" hint="כמה יוצבו או קיימים במקום. המשרד בודק אם מספיק.">
+            {e.toilets === UNKNOWN ? (
+              <div className="flex"><UnknownChip on onToggle={() => setE({ toilets: undefined })} /></div>
+            ) : (
+              <div className="space-y-2">
+                <FieldPair>
+                  <label className="space-y-1">
+                    <span className="text-xs text-muted-foreground">סה"כ</span>
+                    <NumberBox unknown={false} max={2000} value={e.toilets?.count}
+                      onChange={(v) => setE({ toilets: { ...(e.toilets as object), count: v as number | undefined } })} />
+                  </label>
+                  <label className="space-y-1">
+                    <span className="text-xs text-muted-foreground">מתוכם נגישים</span>
+                    <NumberBox unknown={false} max={2000} value={e.toilets?.accessible}
+                      onChange={(v) => setE({ toilets: { ...(e.toilets as object), accessible: v as number | undefined } })} />
+                  </label>
+                </FieldPair>
+                <div className="flex"><UnknownChip on={false} onToggle={() => setE({ toilets: UNKNOWN })} /></div>
+              </div>
+            )}
+          </Field>
+          <Field label="איך הקהל מגיע">
+            <SetPicker
+              value={e.transport}
+              options={opts(TRANSPORT_LABEL, ["none"]) as { value: "parking" | "public" | "shuttles"; label: string }[]}
+              none={"none" as never}
+              onChange={(v) => setE({ transport: v as EventDetails["transport"] })}
+            />
+          </Field>
+        </>
+      )}
+
       {show("surroundings") && (
         <>
           <Head s="surroundings" />
+          <Field label="גדר המתחם">
+            <ChoiceGroup
+              label="גדר המתחם"
+              layout="wrap"
+              clearable
+              value={e.fence}
+              onChange={(v) => setE({ fence: v })}
+              options={[...opts(FENCE_LABEL), { value: UNKNOWN, label: "לא ידוע" }] as { value: "fixed" | "temporary" | "both" | "none" | "unknown"; label: string }[]}
+            />
+          </Field>
           <Field label="ליד האירוע יש…">
             <SetPicker
               value={e.surroundings}
@@ -348,6 +418,37 @@ export function EventForm({ value, onChange, isOwner, sections, part }: {
               onChange={(v) => setE({ surroundings: v as EventDetails["surroundings"] })}
             />
           </Field>
+        </>
+      )}
+
+      {show("site_visit") && (
+        <>
+          <Head s="site_visit" />
+          <Field label="היית בשטח?" hint="סקר הסיכונים נשען על מה שנכתב כאן. המשרד לא ממציא ממצאים מהשטח.">
+            <ChoiceGroup
+              label="ביקור בשטח"
+              clearable
+              value={e.site_visit?.visited}
+              onChange={(v) => setE({ site_visit: { ...e.site_visit, visited: v } })}
+              options={[{ value: "yes" as const, label: "כן" }, { value: "no" as const, label: "עוד לא" }]}
+            />
+          </Field>
+          {e.site_visit?.visited === "yes" && (
+            <Field label="מתי">
+              <DateInput value={e.site_visit?.date} onChange={(v) => setE({ site_visit: { ...e.site_visit, date: v || undefined } })} />
+            </Field>
+          )}
+          <Field label={e.site_visit?.visited === "yes" ? "מה ראית" : "מה ידוע על השטח"}>
+            <Textarea
+              rows={4}
+              maxLength={3000}
+              className="text-base"
+              value={e.site_visit?.notes ?? ""}
+              placeholder="מפגעים, בורות, כבלים, מדרגות, חניה לא מוסדרת, מכשולים בדרכי היציאה…"
+              onChange={(ev) => setE({ site_visit: { ...e.site_visit, notes: ev.target.value || undefined } })}
+            />
+          </Field>
+          {wantsPlan(e) && <Hint>צילומים מהשטח: במסך "הוראות שרטוט".</Hint>}
         </>
       )}
 
@@ -429,7 +530,19 @@ function EventSection({ value, setB, setE, binder, part }: {
         <Input value={b.site_address ?? ""} maxLength={500} placeholder="רחוב, מספר, עיר"
           onChange={(ev) => setB({ site_address: ev.target.value.trim() ? ev.target.value : null })} />
       </Field>
+      {binder && (
+        <Field label="איפה בדיוק" hint="משפט אחד, כמו שייכתב במכתב שבאוגדן. לא חובה.">
+          <Input value={e.venue_desc ?? ""} maxLength={300} placeholder="למשל: בתוך המתחם המגודר של הפארק"
+            onChange={(ev) => setE({ venue_desc: ev.target.value || undefined })} />
+        </Field>
+      )}
       </>}
+      {binder && at("program") && (
+        <Field label="תוכנית האירוע" hint="מי מופיע ומה קורה, בכמה מילים. לא חובה.">
+          <Textarea rows={4} maxLength={1000} className="text-base" value={e.program ?? ""}
+            onChange={(ev) => setE({ program: ev.target.value || undefined })} />
+        </Field>
+      )}
       {at("dates") && (
       <Field label={<>מועד<Required /></>}>
         <ChoiceGroup

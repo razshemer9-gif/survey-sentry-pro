@@ -155,3 +155,34 @@ describe("wizard screens, several of one type", () => {
     expect(stepStatus("el:stage#ST-2", { ...two, elements: [{ id: "ST-1", type: "stage" }, { id: "ST-2", type: "stage", length: 1, width: 2, height: 3 }] }, BASE).state).toBe("done");
   });
 });
+
+describe("binder fields (owner, 7.12.2026)", () => {
+  it("asks the binder's questions only of a binder, and cash only when something is sold", async () => {
+    const { cleanV2, asksCash, neededParties } = await import("@/lib/projects/eventForm");
+    const plan = wizardSteps({ form: 2, products: { plan: true } }, 100).map((s) => s.id);
+    expect(plan).not.toEqual(expect.arrayContaining(["program"]));
+    expect(plan).not.toContain("services");
+    expect(plan).not.toContain("site_visit");
+    const binder = wizardSteps({ form: 2, products: { binder: true } }, 100).map((s) => s.id);
+    expect(binder).toEqual(expect.arrayContaining(["program", "services", "site_visit", "party:medical"]));
+    expect(asksCash({ form: 2, products: { binder: true }, bar: "no" })).toBe(false);
+    expect(asksCash({ form: 2, products: { binder: true }, bar: "yes" })).toBe(true);
+    expect(asksCash({ form: 2, products: { plan: true }, bar: "yes" })).toBe(false);
+    expect(neededParties({ form: 2, products: { plan: true } }, 100)).not.toContain("medical");
+    // A plan alone keeps none of the binder's answers; a site visit not made keeps no date.
+    const c = cleanV2({ form: 2, products: { plan: true }, program: "להקה", toilets: { count: 4 }, site_visit: { visited: "no", date: "2027-01-01" }, bar: "no", bars: 3 });
+    expect(c.program).toBeUndefined();
+    expect(c.toilets).toBeUndefined();
+    expect(c.site_visit).toBeUndefined();
+    expect(c.bars).toBeUndefined();
+    const b = cleanV2({ form: 2, products: { binder: true }, site_visit: { visited: "no", date: "2027-01-01", notes: "בור" } });
+    expect(b.site_visit).toEqual({ visited: "no", notes: "בור" });
+  });
+
+  it("a site visit counts as answered only with its date", () => {
+    const d: EventDetails = { form: 2, products: { binder: true }, site_visit: { visited: "yes" } };
+    expect(stepStatus("site_visit", d, BASE).state).toBe("partial");
+    expect(stepStatus("site_visit", { ...d, site_visit: { visited: "yes", date: "2027-05-01" } }, BASE).state).toBe("done");
+    expect(stepStatus("program", d, BASE).state).toBe("optional");
+  });
+});

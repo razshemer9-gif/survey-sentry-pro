@@ -255,7 +255,7 @@ function Progress({ cats, at }: { cats: Category[]; at: number }) {
 }
 
 const SECTION_OF: Partial<Record<StepId, EfSection>> = {
-  general: "event", dates: "event", hours: "event", audience: "event", entry: "event", facilities: "elements",
+  general: "event", program: "event", services: "services", site_visit: "site_visit", dates: "event", hours: "event", audience: "event", entry: "event", facilities: "elements",
   activities: "activities", gates: "crowd", power: "power", surroundings: "surroundings", licensing: "licensing",
   standards: "licensing", placements: "plan", notes: "notes",
 };

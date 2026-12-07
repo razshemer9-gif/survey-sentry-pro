@@ -112,6 +112,25 @@ export interface EventDetails {
   surroundings?: ("water" | "hazmat" | "emergency_station" | "heritage" | "none")[] | Unknown;
   /** The owner alone, when the two exit formulas differ in compliance. */
   exits_formula?: "A" | "B";
+  // Binder fields (owner, 7.12.2026): asked only where they apply; none blocks sending.
+  /** The venue in one sentence, as the binder's letter says it (binder). */
+  venue_desc?: string;
+  /** Programme / artists (binder; 7.7ה 3). */
+  program?: string;
+  /** Number of bars, when there is a bar. */
+  bars?: Maybe<number>;
+  /** Cash takings of ₪50,000 or more (binder; chapter 43), when something is sold on site. */
+  cash_50k?: YesNoUnknown;
+  /** Toilets planned (binder). */
+  toilets?: { count?: Maybe<number>; accessible?: Maybe<number> } | Unknown;
+  /** How the audience arrives (binder). */
+  transport?: ("parking" | "public" | "shuttles" | "none")[] | Unknown;
+  /** The site's perimeter fence. */
+  fence?: Maybe<"fixed" | "temporary" | "both" | "none">;
+  /** Seats fixed to the ground or movable, when there are seats. */
+  seat_fixed?: Maybe<"fixed" | "movable" | "both">;
+  /** What the worker saw on site: the risk survey rests on it and never invents a finding (binder). */
+  site_visit?: { visited?: "yes" | "no"; date?: string; notes?: string };
   stage?: YesNo;
   stage_details?: string;
   pa?: YesNo;
@@ -531,7 +550,7 @@ export async function setUserPermissions(userId: string, canCreate: boolean, isS
 
 export type PartyRole =
   | "producer" | "licensee" | "event_manager" | "security_manager" | "structural_engineer" | "electrical_inspector"
-  | "generator_operator" | "gas_technician" | "pyro_laser" | "consultant" | "other";
+  | "generator_operator" | "gas_technician" | "pyro_laser" | "medical" | "consultant" | "other";
 
 export interface Party {
   id: string;
