@@ -754,8 +754,11 @@
     }
   }
 
-  // The artifact's frame may not download or share by itself: the file goes
-  // through the viewer, who confirms it (in the Claude app, the share sheet).
+  // Where the file goes. On a site of its own (top window): the phone's share
+  // sheet, or a download where there is none. Inside a Claude artifact the
+  // frame may do neither, so the file goes through the viewer's `downloads`
+  // capability, which confirms it (in the Claude app, the share sheet).
+  const framed = (() => { try { return window.self !== window.top; } catch { return true; } })();
   let dlp = null;
   const downloads = () => {
     if (!dlp && window.claude?.use) dlp = window.claude.use("downloads").catch(() => null);
@@ -770,6 +773,12 @@
     (el, close) => {
       const dl = $("[data-dl]", el), no = $(".nosave", el);
       const unavailable = () => { dl.hidden = true; no.hidden = false; };
+      if (!framed) {
+        dl.textContent = "שליחה / שמירה של ה-PDF";
+        dl.onclick = () => nativeSave(blob, name);
+        $("[data-n]", el).onclick = close;
+        return;
+      }
       downloads().then((d) => { if (!d) unavailable(); });
       dl.onclick = async () => {
         const d = await downloads();
@@ -788,6 +797,28 @@
     });
   }
 
+  /** Called straight from the click: the share sheet wants the tap that asked for it. */
+  function nativeSave(blob, name) {
+    const file = new File([blob], name, { type: "application/pdf" });
+    if (navigator.canShare?.({ files: [file] })) {
+      navigator.share({ files: [file], title: name }).catch((err) => { if (err?.name !== "AbortError") download(blob, name); });
+    } else download(blob, name);
+  }
+
+  function download(blob, name) {
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = name;
+    document.body.append(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 60_000);
+  }
+
   // ── Start ──────────────────────────────────────────────────────────────────
+  // On its own site it also works with no signal on a building site.
+  if (!framed && "serviceWorker" in navigator && location.protocol === "https:") {
+    navigator.serviceWorker.register("sw.js").catch(() => {});
+  }
   renderList();
 })();
