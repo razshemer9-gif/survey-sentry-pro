@@ -160,12 +160,19 @@ const PLACE = [
   { value: "none" as Placement, label: "לא לשרטט" },
 ];
 
-export function EventForm({ value, onChange, isOwner, sections }: {
+/** One screen of the wizard inside a section: a part of "event", or the picker / one facility type of "elements". */
+export type EventPart =
+  | "general" | "dates" | "hours" | "audience" | "entry" | "picker" | "lic_items" | "lic_standards" | FacilityType
+  | `${FacilityType}#${string}`;
+
+export function EventForm({ value, onChange, isOwner, sections, part }: {
   value: FormValue;
   onChange: (v: FormValue) => void;
   isOwner: boolean;
   /** Only these sections (editing one category from the summary). Default: all that apply. */
   sections?: EfSection[];
+  /** Only this part of the one section shown (a wizard screen). */
+  part?: EventPart;
 }) {
   const b = value.base;
   const e = value.event;
@@ -192,11 +199,12 @@ export function EventForm({ value, onChange, isOwner, sections }: {
         </>
       )}
 
-      {show("event") && <EventSection value={value} setB={setB} setE={setE} binder={binder} />}
+      {show("event") && <EventSection value={value} setB={setB} setE={setE} binder={binder} part={part} />}
 
       {show("licensing") && (
         <>
           <Head s="licensing" />
+          {(!part || part === "lic_items") && (
           <Field label={<>פריטי רישוי<Required /></>} hint='"מוצע" = לפי מה שסומן בטופס. שום פריט לא חל לפני שבודקים.'>
             <SetPicker
               value={e.licensing as string[] | "unknown" | undefined}
@@ -208,6 +216,8 @@ export function EventForm({ value, onChange, isOwner, sections }: {
               <Input value={e.licensing_other ?? ""} maxLength={300} placeholder="איזה פריט?" onChange={(ev) => setE({ licensing_other: ev.target.value || undefined })} />
             )}
           </Field>
+          )}
+          {(!part || part === "lic_standards") && <>
           <Field label="תקנים">
             <SetPicker
               value={e.standards as string[] | "unknown" | undefined}
@@ -223,13 +233,14 @@ export function EventForm({ value, onChange, isOwner, sections }: {
           ) : (
             <Hint>{e.licensing_confirmed === "yes" ? "המשרד בדק ואישר את פריטי הרישוי." : "המשרד יבדוק את פריטי הרישוי לפני האישור הסופי."}</Hint>
           )}
+          </>}
         </>
       )}
 
       {show("elements") && (
         <>
           <Head s="elements" />
-          <ElementsSection e={e} setEvent={setEvent} />
+          <ElementsSection e={e} setEvent={setEvent} only={part} />
         </>
       )}
 
@@ -390,12 +401,14 @@ export function EventForm({ value, onChange, isOwner, sections }: {
   );
 }
 
-function EventSection({ value, setB, setE, binder }: {
+function EventSection({ value, setB, setE, binder, part }: {
   value: FormValue;
   setB: (p: Partial<FormValue["base"]>) => void;
   setE: (p: Partial<EventDetails>) => void;
   binder: boolean;
+  part?: EventPart;
 }) {
+  const at = (x: EventPart) => !part || part === x;
   const b = value.base;
   const e = value.event;
   const [attendance, setAttendance] = useState(b.expected_attendance?.toString() ?? "");
@@ -407,7 +420,8 @@ function EventSection({ value, setB, setE, binder }: {
 
   return (
     <>
-      <h3 className="pt-2 text-[15px] font-bold">פרטי האירוע</h3>
+      {!part && <h3 className="pt-2 text-[15px] font-bold">פרטי האירוע</h3>}
+      {at("general") && <>
       <Field label={<>שם האירוע<Required /></>}>
         <Input value={b.title} maxLength={200} onChange={(ev) => setB({ title: ev.target.value })} placeholder="למשל: פסטיבל קיץ בפארק" />
       </Field>
@@ -415,6 +429,8 @@ function EventSection({ value, setB, setE, binder }: {
         <Input value={b.site_address ?? ""} maxLength={500} placeholder="רחוב, מספר, עיר"
           onChange={(ev) => setB({ site_address: ev.target.value.trim() ? ev.target.value : null })} />
       </Field>
+      </>}
+      {at("dates") && (
       <Field label={<>מועד<Required /></>}>
         <ChoiceGroup
           label="מועד"
@@ -460,6 +476,8 @@ function EventSection({ value, setB, setE, binder }: {
           </div>
         )}
       </Field>
+      )}
+      {at("hours") && <>
       <Field label="שעות">
         {e.hours === UNKNOWN ? (
           <div className="flex"><UnknownChip on onToggle={() => setE({ hours: undefined })} /></div>
@@ -498,6 +516,8 @@ function EventSection({ value, setB, setE, binder }: {
           <TimeBox label="שעת פתיחת שערים" value={e.gate_open} onChange={(v) => setE({ gate_open: v })} />
         </Field>
       )}
+      </>}
+      {at("audience") && <>
       <Field label={<>תפוסת קהל מתוכננת<Required /></>} hint="המספר שהמפיק מתכנן. המשרד מחשב כמה המקום מכיל ומתריע.">
         <Input inputMode="numeric" dir="ltr" className="text-right" placeholder="מספר" value={attendance}
           onChange={(ev) => {
@@ -514,6 +534,8 @@ function EventSection({ value, setB, setE, binder }: {
           <SetPicker value={e.audience_profile} options={opts(AUDIENCE_LABEL)} onChange={(v) => setE({ audience_profile: v })} />
         </Field>
       )}
+      </>}
+      {at("entry") && <>
       <Field label="כניסה">
         <ChoiceGroup
           label="כניסה"
@@ -537,6 +559,7 @@ function EventSection({ value, setB, setE, binder }: {
           <NumberBox value={e.shows_per_day} max={50} onChange={(v) => setE({ shows_per_day: v })} />
         </Field>
       )}
+      </>}
     </>
   );
 }
@@ -549,7 +572,9 @@ function AddButton({ onClick, children }: { onClick: () => void; children: React
   );
 }
 
-function ElementsSection({ e, setEvent }: { e: EventDetails; setEvent: (d: EventDetails) => void }) {
+function ElementsSection({ e, setEvent, only: onlyPart }: { e: EventDetails; setEvent: (d: EventDetails) => void; only?: EventPart }) {
+  // A wizard screen: the picker, one facility type, or one element of a type with several ("stage#ST-2").
+  const [only, rowId] = (onlyPart ?? "").split("#") as [string, string | undefined];
   const facilities = e.facilities;
   const list = Array.isArray(facilities) ? facilities : [];
   const elements = e.elements ?? [];
@@ -567,7 +592,8 @@ function ElementsSection({ e, setEvent }: { e: EventDetails; setEvent: (d: Event
 
   return (
     <>
-      <Field label="מה יהיה באירוע?">
+      {(!only || only === "picker") && (
+      <Field label="מה יהיה באירוע?" hint={only ? "בכל סוג שתסמנו יהיה מסך משלו לפרטים." : undefined}>
         <div className="grid grid-cols-2 gap-x-3 gap-y-2.5">
           {FACILITIES.map((f) => (
             <Check key={f} checked={list.includes(f)} disabled={isUnknown} onChange={(on) => setEvent(toggleFacility(e, f, on))}>{FACILITY_LABEL[f]}</Check>
@@ -578,15 +604,18 @@ function ElementsSection({ e, setEvent }: { e: EventDetails; setEvent: (d: Event
           <UnknownChip on={isUnknown} onToggle={(on) => setEvent({ ...e, facilities: on ? UNKNOWN : undefined, elements: on ? undefined : e.elements })} />
         </div>
       </Field>
-      {FACILITIES.filter((f) => list.includes(f)).map((t) => {
-        const rows = elements.filter((x) => x.type === t);
+      )}
+      {only !== "picker" && FACILITIES.filter((f) => list.includes(f) && (!only || only === f)).map((t) => {
+        const all = elements.filter((x) => x.type === t);
+        const rows = rowId ? all.filter((x) => x.id === rowId) : all;
+        const last = !rowId || all[all.length - 1]?.id === rowId;
         return (
-          <div key={t} className="space-y-2.5 rounded-2xl border border-border/70 p-3">
-            <p className="text-[13px] font-bold">{FACILITY_LABEL[t]}</p>
+          <div key={t} className={cn("space-y-2.5", !only && "rounded-2xl border border-border/70 p-3")}>
+            {!only && <p className="text-[13px] font-bold">{FACILITY_LABEL[t]}</p>}
             {rows.map((row, i) => (
-              <ElementRow key={row.id} row={row} index={rows.length > 1 ? i + 1 : null} onChange={(p) => setRow(row.id, p)} onRemove={() => removeRow(row.id)} />
+              <ElementRow key={row.id} row={row} index={all.length > 1 ? (rowId ? all.indexOf(row) + 1 : i + 1) : null} onChange={(p) => setRow(row.id, p)} onRemove={() => removeRow(row.id)} />
             ))}
-            {MULTI_ROW.includes(t) && <AddButton onClick={() => addRow(t)}>הוסף עוד {FACILITY_LABEL[t]}</AddButton>}
+            {MULTI_ROW.includes(t) && last && <AddButton onClick={() => addRow(t)}>הוסף עוד {FACILITY_LABEL[t]}</AddButton>}
           </div>
         );
       })}

@@ -30,11 +30,13 @@ import { cn } from "@/lib/utils";
 import { formOf, PLACEMENTS, type FormValue } from "./DetailsForm";
 import { EF_TITLE, EventForm, sectionsOf, type EfSection } from "./EventForm";
 import { CTA, errorText, QUIET } from "./shared";
+import { useNavigate } from "react-router-dom";
+import { savedStep, STEP_OF_SECTION, wizardSteps, wizardUrl, type StepId } from "@/lib/projects/wizard";
 
 // ── Saving ───────────────────────────────────────────────────
 
 /** JSON with sorted keys: the database returns the same object in another key order. */
-function stable(v: unknown): string {
+export function stable(v: unknown): string {
   if (Array.isArray(v)) return `[${v.map(stable).join(",")}]`;
   if (v && typeof v === "object") {
     return `{${Object.keys(v as object).sort().map((k) => `${JSON.stringify(k)}:${stable((v as Record<string, unknown>)[k])}`).join(",")}}`;
@@ -49,7 +51,7 @@ function cleanBase(b: FormValue["base"]): FormValue["base"] {
 
 type SaveState = "saved" | "dirty" | "saving" | "error" | "no_title";
 
-const draftKey = (id: string) => `shemer-event-form-${id}`;
+export const draftKey = (id: string) => `shemer-event-form-${id}`;
 
 /**
  * Saves the form a second after the last change. The project's row_version
@@ -117,7 +119,7 @@ export function useAutosave(p: Project, form: FormValue, onSaved: () => void) {
   return { state, flush };
 }
 
-function SaveBadge({ state }: { state: SaveState }) {
+export function SaveBadge({ state }: { state: SaveState }) {
   const m: Record<SaveState, [React.ReactNode, string]> = {
     saved: [<Cloud key="i" className="h-3.5 w-3.5" />, "נשמר"],
     dirty: [<Loader2 key="i" className="h-3.5 w-3.5 animate-spin" />, "שומר…"],
@@ -217,7 +219,8 @@ export function EventSummary({ p, files, missing, canEdit, isOwner, canSeeIds, u
   /** Open with the whole form (a worker's new draft). */
   startEditing?: boolean;
 }) {
-  const [editing, setEditing] = useState<EfSection[] | "all" | "officials" | null>(startEditing ? "all" : null);
+  const [editing, setEditing] = useState<EfSection[] | "all" | "officials" | null>(null);
+  const navigate = useNavigate();
   const finalList = useQuery({ queryKey: ["projects", "final_missing", p.id, p.row_version], queryFn: () => finalMissing(p.id) });
   const d = p.details ?? {};
   const plan = wantsPlan(d);
@@ -227,8 +230,9 @@ export function EventSummary({ p, files, missing, canEdit, isOwner, canSeeIds, u
     return <EventEditor p={p} isOwner={isOwner} sections={editing === "all" ? undefined : editing} onDone={() => setEditing(null)} onSaved={onChanged} />;
   }
 
+  // Editing a category opens the wizard at its first screen; "שמירה וחזרה" brings the user back here.
   const edit = (s: EfSection) => (canEdit ? (
-    <button className="flex min-h-11 items-center gap-1 px-2 text-sm font-bold text-primary" onClick={() => setEditing([s])}>
+    <button className="flex min-h-11 items-center gap-1 px-2 text-sm font-bold text-primary" onClick={() => navigate(wizardUrl(p.id, STEP_OF_SECTION[s], "page"))}>
       <Pencil className="h-3.5 w-3.5" /> עריכה
     </button>
   ) : undefined);
@@ -254,9 +258,7 @@ export function EventSummary({ p, files, missing, canEdit, isOwner, canSeeIds, u
 
       {isOwner && <StartWork p={p} missing={missing} unsent={unsent} onChanged={onChanged} />}
 
-      {canEdit && (
-        <button className={QUIET} onClick={() => setEditing("all")}><Pencil className="h-4 w-4" /> עריכת כל הטופס</button>
-      )}
+      {canEdit && <ResumeForm p={p} prominent={!!startEditing} />}
 
       <Section title={EF_TITLE.event} actions={edit("event")}>
         <Rows rows={[
@@ -355,6 +357,21 @@ export function EventSummary({ p, files, missing, canEdit, isOwner, canSeeIds, u
   );
 }
 
+/** Back into the wizard, at the screen last seen on this phone. */
+function ResumeForm({ p, prominent }: { p: Project; prominent: boolean }) {
+  const navigate = useNavigate();
+  const steps = wizardSteps(p.details ?? {}, p.expected_attendance);
+  const at = savedStep(p.id);
+  const i = steps.findIndex((s) => s.id === at);
+  const resume = i > 0 && steps[i].id !== "summary";
+  return (
+    <button className={prominent ? CTA : QUIET} onClick={() => navigate(wizardUrl(p.id, (resume ? at : steps[0].id) as StepId))}>
+      <Pencil className="h-4 w-4" />
+      {resume ? `המשך מילוי הטופס (${steps[i].title})` : prominent ? "מילוי הטופס" : "עריכת הטופס מסך אחרי מסך"}
+    </button>
+  );
+}
+
 function ProductsBar({ d, canEdit, onEdit }: { d: EventDetails; canEdit: boolean; onEdit: () => void }) {
   const items = [wantsPlan(d) && "תוכנית בטיחות", wantsBinder(d) && "אוגדן בטיחות"].filter(Boolean) as string[];
   return (
@@ -389,7 +406,7 @@ function MissingPanels({ now, final }: { now: string[]; final: string[] }) {
 }
 
 /** The owner's "start of work" approval, here beside the summary; the same move as in the management panel. */
-function StartWork({ p, missing, unsent, onChanged }: { p: Project; missing: string[] | null; unsent: number; onChanged: () => void }) {
+export function StartWork({ p, missing, unsent, onChanged }: { p: Project; missing: string[] | null; unsent: number; onChanged: () => void }) {
   const [busy, setBusy] = useState(false);
   const action = ownerActions(p.status, p.status_before_hold).find((a) => a.to === "ready_for_work" && a.tone === "primary");
   if (!action) return null;
@@ -541,7 +558,7 @@ export function OfficialsSection({ p, canEdit, canSeeIds, onChanged }: { p: Proj
   );
 }
 
-function AddOther({ p, onAdded }: { p: Project; onAdded: () => void }) {
+export function AddOther({ p, onAdded }: { p: Project; onAdded: () => void }) {
   const [label, setLabel] = useState("");
   const [busy, setBusy] = useState(false);
   async function add() {
@@ -568,7 +585,7 @@ function AddOther({ p, onAdded }: { p: Project; onAdded: () => void }) {
   );
 }
 
-function PartyRow({ p, initial, role, idNumber, canSeeIds, onChanged }: {
+export function PartyRow({ p, initial, role, idNumber, canSeeIds, onChanged }: {
   p: Project; initial?: Party; role: PartyRole; idNumber?: string; canSeeIds: boolean; onChanged: () => void;
 }) {
   const [x, setX] = useState<PartyDraft>(() => (initial ? { ...initial, saved: true } : blank(role)));

@@ -57,7 +57,7 @@ export default function NewProject() {
       }
       localStorage.removeItem(DRAFT);
       await qc.invalidateQueries({ queryKey: ["projects"] });
-      navigate(`/projects/${p.id}`, { replace: true });
+      navigate(`/projects/${p.id}/form`, { replace: true });
     } catch (err) {
       toast.error(errorText(err));
     } finally {
@@ -94,7 +94,7 @@ export default function NewProject() {
               {busy && <Loader2 className="h-5 w-5 animate-spin" />} פתיחת הפרויקט
             </button>
             <Hint className="text-center">
-              הפרויקט נשמר כטיוטה. אחר כך ממלאים את הטופס (כל שינוי נשמר לבד), מוסיפים קבצים ושולחים לבדיקה.
+              הפרויקט נשמר כטיוטה. אחר כך ממלאים את הטופס מסך אחרי מסך (כל שינוי נשמר לבד), מוסיפים קבצים ושולחים לבדיקה.
             </Hint>
           </>
         )}
