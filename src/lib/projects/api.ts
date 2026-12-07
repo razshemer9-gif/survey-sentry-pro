@@ -44,13 +44,78 @@ export interface Project {
 export type YesNo = "yes" | "no";
 export type Placement = "marked" | "you_place" | "none";
 
-/** Lines of the company intake form (אירועים המוניים/_SYSTEM/references/intake-form.md). */
+/** "unknown" is an explicit "לא ידוע"; an absent key is "not entered yet". Neither is "no". */
+export type Unknown = "unknown";
+export type Maybe<T> = T | Unknown;
+export type YesNoUnknown = YesNo | Unknown;
+
+export type FacilityType =
+  | "stage" | "layer" | "podium" | "led" | "tribune" | "booths" | "food" | "game_booths" | "rides" | "luna"
+  | "inflatables" | "exhibit" | "sound" | "artists" | "other";
+
+/** An engineering element or facility, with a fixed id (ST-1, LED-2…) shared by the plan and the binder. */
+export interface EventElement {
+  id: string;
+  type: FacilityType;
+  qty?: Maybe<number>;
+  length?: Maybe<number>;
+  width?: Maybe<number>;
+  height?: Maybe<number>;
+  notes?: string;
+  /** Stage only: flights of stairs. */
+  stairs?: Maybe<number>;
+  /** Tribune: seats, and a foreign standard. */
+  seats?: Maybe<number>;
+  foreign?: YesNoUnknown;
+  /** Food stalls: gas or open fire. */
+  gas?: YesNoUnknown;
+  /** Exhibits, "other": what it is. */
+  desc?: string;
+  /** Kept empty until the static-calculation tool is connected (owner, 7.12.2026). */
+  static_calc_ref?: null;
+}
+
+/**
+ * Lines of the company intake form (אירועים המוניים/_SYSTEM/references/intake-form.md).
+ * form = 2 is the event opening form of 7.12.2026 (products, officials, elements); a project
+ * without it is a legacy project and keeps the old fields and checks.
+ */
 export interface EventDetails {
-  date_mode?: "date" | "multi_year";
+  form?: 2;
+  products?: { plan?: boolean; binder?: boolean };
+  date_mode?: "date" | "single" | "range" | "multi" | "multi_year";
+  date_to?: string;
+  dates?: string[];
+  hours?: { from?: Maybe<string>; to?: Maybe<string> } | Unknown;
+  day_night?: Maybe<"day" | "night" | "both">;
+  gate_open?: Maybe<string>;
+  audience_profile?: ("families" | "youth" | "adults" | "mixed")[] | Unknown;
+  entry?: Maybe<"free" | "tickets" | "registration">;
+  onsite_sales?: YesNoUnknown;
+  shows_per_day?: Maybe<number>;
+  licensing?: string[] | Unknown;
+  licensing_other?: string;
+  standards?: string[] | Unknown;
+  /** The owner alone: the licensing items and standards were checked for this event. */
+  licensing_confirmed?: "yes";
+  facilities?: (FacilityType | "none")[] | Unknown;
+  elements?: EventElement[];
+  activities?: ("fireworks" | "laser" | "open_fire" | "smoke" | "drones" | "none")[] | Unknown;
+  bar?: YesNoUnknown;
+  entrances?: Maybe<number>;
+  exits?: Maybe<number>;
+  seats?: YesNoUnknown;
+  seats_count?: Maybe<number>;
+  seat_type?: Maybe<"chairs" | "benches" | "picnic">;
+  generators?: Maybe<number>;
+  generators_marked?: ("yes" | "no")[];
+  surroundings?: ("water" | "hazmat" | "emergency_station" | "heritage" | "none")[] | Unknown;
+  /** The owner alone, when the two exit formulas differ in compliance. */
+  exits_formula?: "A" | "B";
   stage?: YesNo;
   stage_details?: string;
   pa?: YesNo;
-  emergency_lighting?: YesNo;
+  emergency_lighting?: YesNo | Maybe<"needed" | "not_needed">;
   /** Capacity per use, when there are several (e.g. events / sport). */
   uses?: string;
   /** Written drawing instructions. */
@@ -66,7 +131,8 @@ export type FileRole =
   | "base" | "marking" | "site_photo" | "aerial" | "reference" | "voice" | "other"
   | "markup_json" | "markup_png" | "correction_attachment"
   | "review_pdf" | "final_pdf" | "final_dwg" | "final_dwf" | "final_zip"
-  | "answer_attachment" | "previous_plan";
+  | "answer_attachment" | "previous_plan"
+  | "binder_review_pdf" | "final_binder_pdf" | "final_binder_docx" | "authority_doc" | "exhibit";
 
 export interface ProjectFile {
   id: string;
@@ -85,7 +151,7 @@ export interface ProjectFile {
   created_at: string;
 }
 
-export type MessageKind = "question" | "answer" | "correction" | "note" | "lesson";
+export type MessageKind = "question" | "answer" | "correction" | "note" | "lesson" | "finding";
 export type AnswerType =
   | "text" | "number_unit" | "choice" | "yes_no" | "photo" | "mark" | "unknown" | "delegate" | "skip";
 
@@ -111,6 +177,8 @@ export interface Build {
   project_id: string;
   round_no: number | null;
   kind: "review" | "final";
+  /** plan, binder, or package (both, in sync). */
+  product?: "plan" | "binder" | "package";
   build_no: number;
   revision: number | null;
   review_file_id: string | null;
@@ -122,7 +190,7 @@ export interface Build {
 /** One of the four files of a final version, as registered (owner and the PC only). */
 export interface BuildFile {
   build_id: string;
-  role: "final_pdf" | "final_dwg" | "final_dwf" | "final_zip";
+  role: "final_pdf" | "final_dwg" | "final_dwf" | "final_zip" | "final_binder_pdf" | "final_binder_docx";
   file_id: string;
   sha256: string;
   size_bytes: number;
@@ -192,6 +260,15 @@ const KNOWN: [RegExp, string][] = [
   [/files can be added only while/, "אפשר להוסיף קבצים רק כשהפרויקט פתוח לעדכון."],
   [/cannot move/, "הפעולה הזו לא אפשרית במצב הנוכחי."],
   [/internal words/, "הניסוח כולל מילים פנימיות. נסחו מחדש."],
+  [/final approval is blocked/, "אי אפשר לאשר עדיין: יש חסמים (ברשימה)."],
+  [/only the owner confirms the licensing/, "רק מנהל המערכת מאשר את פריטי הרישוי והתקנים."],
+  [/only the owner decides the exits formula/, "רק מנהל המערכת מכריע בנוסחת היציאות."],
+  [/sets an ID number/, "ת\"ז או ח\"פ: רק מנהל המערכת או מי שפתח את הפרויקט."],
+  [/an ID number is 5 to 9 digits/, "ת\"ז או ח\"פ: 5 עד 9 ספרות."],
+  [/parties_one_per_role|duplicate key/, "בעל התפקיד הזה כבר קיים בפרויקט."],
+  [/choose a plan, a binder or both/, "צריך לבחור תוכנית, אוגדן או שניהם."],
+  [/details too large/, "הטופס גדול מדי. קצרו את ההערות."],
+  [/does not offer|bad element|bad value in element|stands alone/, "אחד השדות לא תקין. בדקו ונסו שוב."],
   [/not found/, "הפרויקט לא נמצא או שאין גישה אליו."],
   [/owner only|only the owner/, "רק מנהל המערכת יכול לבצע את הפעולה."],
   [/no permission/, "אין הרשאה לפעולה הזו."],
@@ -240,7 +317,7 @@ export async function listMessages(projectId: string): Promise<ProjectMessage[]>
 /** Owner and the PC only; a worker gets an empty list. */
 export async function listBuilds(projectId: string): Promise<Build[]> {
   const { data, error } = await db().from("builds")
-    .select("id,project_id,round_no,kind,build_no,revision,review_file_id,finish_ok,delivery_ok,created_at")
+    .select("id,project_id,round_no,kind,product,build_no,revision,review_file_id,finish_ok,delivery_ok,created_at")
     .eq("project_id", projectId).order("created_at");
   if (error) fail(error);
   return (data ?? []) as Build[];
@@ -448,6 +525,68 @@ export async function setUserPermissions(userId: string, canCreate: boolean, isS
   await rpc<null>("set_user_permissions", {
     p_user: userId, p_can_create: canCreate, p_is_station: isStation, p_active: active,
   });
+}
+
+// ── Officials (event form v2). The ID number lives apart: only the owner and the project's opener read it. ──
+
+export type PartyRole =
+  | "producer" | "licensee" | "event_manager" | "security_manager" | "structural_engineer" | "electrical_inspector"
+  | "generator_operator" | "gas_technician" | "pyro_laser" | "consultant" | "other";
+
+export interface Party {
+  id: string;
+  project_id: string;
+  role: PartyRole;
+  label: string | null;
+  name: string | null;
+  name_unknown: boolean;
+  phone: string | null;
+  phone_unknown: boolean;
+  id_unknown: boolean;
+  same_as_producer: boolean;
+}
+
+export async function listParties(projectId: string): Promise<Party[]> {
+  const { data, error } = await db().from("parties")
+    .select("id,project_id,role,label,name,name_unknown,phone,phone_unknown,id_unknown,same_as_producer")
+    .eq("project_id", projectId).order("updated_at");
+  if (error) fail(error);
+  return (data ?? []) as Party[];
+}
+
+/** Rows come back only for the owner and the project's opener (row level security). */
+export async function listPartyIds(partyIds: string[]): Promise<{ party_id: string; id_number: string }[]> {
+  if (!partyIds.length) return [];
+  const { data, error } = await db().from("party_ids").select("party_id,id_number").in("party_id", partyIds);
+  if (error) fail(error);
+  return (data ?? []) as { party_id: string; id_number: string }[];
+}
+
+export async function setParty(projectId: string, p: Omit<Party, "project_id">): Promise<string> {
+  return rpc<string>("set_party", {
+    p_party: p.id, p_project: projectId, p_role: p.role, p_label: p.label, p_name: p.name, p_name_unknown: p.name_unknown,
+    p_phone: p.phone, p_phone_unknown: p.phone_unknown, p_id_unknown: p.id_unknown, p_same_as_producer: p.same_as_producer,
+  });
+}
+
+export async function removeParty(partyId: string): Promise<void> {
+  await rpc<null>("remove_party", { p_party: partyId });
+}
+
+export async function setPartyId(partyId: string, idNumber: string | null): Promise<void> {
+  await rpc<null>("set_party_id", { p_party: partyId, p_id_number: idNumber });
+}
+
+/** What may stay "לא ידוע" now but blocks the final approval. */
+export async function finalMissing(projectId: string): Promise<string[]> {
+  return (await rpc<string[] | null>("final_missing", { p_project: projectId })) ?? [];
+}
+
+export interface Blocker { code: string; text: string }
+
+/** Owner and the PC only: everything that blocks the final approval now. */
+export async function finalBlockers(projectId: string): Promise<Blocker[]> {
+  return (await rpc<Blocker[] | null>("final_blockers", { p_project: projectId })) ?? [];
 }
 
 export async function addMember(projectId: string, userId: string, role: "requester" | "field"): Promise<void> {

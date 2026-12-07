@@ -121,7 +121,7 @@ export function categoryOf(role: FileRole): FileCategory | "office" | "other" | 
   if (role === "previous_plan") return "previous";
   if (role === "answer_attachment") return "answer";
   if (role === "marking" || role === "markup_png" || role === "site_photo" || role === "markup_json") return "instructions";
-  if (role.startsWith("final_") || role === "review_pdf") return "office";
+  if (role.startsWith("final_") || role === "review_pdf" || role === "binder_review_pdf") return "office";
   return "other";
 }
 
@@ -143,6 +143,11 @@ export const ROLE_LABEL: Record<FileRole, string> = {
   final_zip: "ZIP סופי",
   answer_attachment: "קובץ לתשובה",
   previous_plan: "תוכנית קודמת",
+  binder_review_pdf: "אוגדן לבדיקה",
+  final_binder_pdf: "אוגדן PDF סופי",
+  final_binder_docx: "אוגדן Word סופי",
+  authority_doc: "דרישות מהרשויות",
+  exhibit: "מיצג",
 };
 
 /** Whether a worker may add files now (the database says the same). */

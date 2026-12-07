@@ -25,7 +25,9 @@ import { OWNER_STATUS, shortDate, workerCanAddFiles } from "@/lib/projects/label
 import { useAuth } from "@/contexts/AuthContext";
 import { cn } from "@/lib/utils";
 import { cleanForm, DetailsForm, formOf, PLACEMENTS, type FormValue } from "./DetailsForm";
-import { BaseSection, InstructionsSection, OfficeFilesSection, SendToOffice, unsentCount } from "./FilesSection";
+import { BaseSection, DocsSection, InstructionsSection, OfficeFilesSection, SendToOffice, unsentCount } from "./FilesSection";
+import { EventSummary } from "./EventProject";
+import { isV2, wantsBinder } from "@/lib/projects/eventForm";
 import { NotesSection, QuestionsSection } from "./MessagesSection";
 import { OwnerPanel } from "./OwnerPanel";
 import { CTA, DANGER, errorText, Problem, QUIET, Spinner, StatusChip, useProjectsAccess } from "./shared";
@@ -92,15 +94,31 @@ export default function ProjectPage() {
               <StatusChip tone="neutral">{isOwner ? OWNER_STATUS[p.status] : label.data ?? "…"}</StatusChip>
             </div>
 
-            {BEFORE_DRAWING.includes(p.status) && missingList && missingList.length > 0 && <MissingList items={missingList} />}
+            {!isV2(p.details) && BEFORE_DRAWING.includes(p.status) && missingList && missingList.length > 0 && <MissingList items={missingList} />}
 
             <QuestionsSection project={p} messages={messages.data ?? []} files={fileList} isOwner={isOwner} onChanged={refresh} />
 
-            <DetailsSection p={p} canEdit={canEdit} isOwner={isOwner} onSaved={refresh} />
+            {isV2(p.details) ? (
+              <EventSummary
+                p={p}
+                files={fileList}
+                missing={BEFORE_DRAWING.includes(p.status) ? missingList : []}
+                canEdit={canEdit}
+                isOwner={isOwner}
+                canSeeIds={isOwner || isRequester}
+                unsent={unsentCount(fileList)}
+                onChanged={refresh}
+                startEditing={!isOwner && isRequester && p.status === "draft"}
+              />
+            ) : (
+              <DetailsSection p={p} canEdit={canEdit} isOwner={isOwner} onSaved={refresh} />
+            )}
 
             <BaseSection project={p} files={fileList} canAdd={canAddFiles} onChanged={refresh} />
 
             <InstructionsSection project={p} files={fileList} canAdd={canAddFiles} canEditText={canEdit} onChanged={refresh} onTextDirty={setTextDirty} />
+
+            {isV2(p.details) && wantsBinder(p.details) && <DocsSection project={p} files={fileList} canAdd={canAddFiles} onChanged={refresh} />}
 
             <SendToOffice project={p} files={fileList} />
 

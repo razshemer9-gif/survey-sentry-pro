@@ -37,7 +37,8 @@ import { errorText, QUIET, useProjectsAccess } from "./shared";
 // A phone tab reads the whole file to hash it and keeps a copy: 50 MB is safe on an iPhone.
 const MAX_BYTES = 50 * 1024 * 1024;
 const BASE_EXT = /\.(pdf|dwg|dxf|jpe?g|png|heic|heif|webp|tiff?)$/i;
-const OFFICE_ROLES: FileRole[] = ["review_pdf", "final_pdf", "final_dwg", "final_dwf", "final_zip"];
+const OFFICE_ROLES: FileRole[] = ["review_pdf", "final_pdf", "final_dwg", "final_dwf", "final_zip",
+  "binder_review_pdf", "final_binder_pdf", "final_binder_docx"];
 
 function readAsDataUrl(blob: Blob): Promise<string> {
   return new Promise((resolve, reject) => {
@@ -717,9 +718,75 @@ function TransferLine({ f, local }: { f: ProjectFile; local?: LocalFile }) {
   );
 }
 
+/** Binder documents (event form v2): the authorities' requirements and exhibits, kept apart from the drawing files. */
+const DOC_ROLES: FileRole[] = ["authority_doc", "exhibit"];
+
+export function DocsSection({ project, files, canAdd, onChanged }: {
+  project: Project; files: ProjectFile[]; canAdd: boolean; onChanged: () => void;
+}) {
+  const local = useLocal(project.id);
+  const rm = useRemove(canAdd, () => { void local.refresh(); onChanged(); });
+  const [busy, setBusy] = useState<FileRole | null>(null);
+  const authRef = useRef<HTMLInputElement>(null);
+  const exhRef = useRef<HTMLInputElement>(null);
+  const docs = files.filter((f) => DOC_ROLES.includes(f.role));
+
+  async function onPicked(list: FileList | null, role: FileRole) {
+    const picked = Array.from(list ?? []);
+    for (const r of [authRef, exhRef]) if (r.current) r.current.value = "";
+    if (picked.length === 0) return;
+    setBusy(role);
+    try {
+      const results: AddResult[] = [];
+      for (const f of picked) results.push(await addFile(project, f, f.name || `${ROLE_LABEL[role]}-${Date.now()}.jpg`, role));
+      addedToast(results, "הקובץ נוסף", (n) => `${n} קבצים נוספו`);
+    } catch (err) {
+      toast.error(errorText(err));
+    } finally {
+      setBusy(null);
+      void local.refresh();
+      onChanged();
+    }
+  }
+
+  if (docs.length === 0 && !canAdd) return null;
+  return (
+    <Section title="מסמכים לאוגדן" icon={FileText}>
+      <Hint>דרישות שהתקבלו מהרשויות (משטרה, כבאות, רשות מקומית), ומיצגים שיוצבו באירוע. לא חובה.</Hint>
+      {docs.length > 0 && (
+        <ul className="divide-y divide-border/60 rounded-2xl border border-border/70">
+          {docs.map((f) => (
+            <FileRow
+              key={f.id}
+              f={f}
+              local={local.byId.get(f.id)}
+              onFree={() => forgetLocal(f.id).then(local.refresh)}
+              onRemove={rm.allowed(f) ? () => rm.remove(f, 0) : undefined}
+              removing={rm.busy === f.id}
+              onLocalChanged={() => void local.refresh()}
+            />
+          ))}
+        </ul>
+      )}
+      {canAdd && (
+        <div className="grid grid-cols-2 gap-2">
+          <button className={QUIET} onClick={() => authRef.current?.click()} disabled={busy !== null}>
+            {busy === "authority_doc" ? <Loader2 className="h-4 w-4 animate-spin" /> : <FileText className="h-4 w-4" />} דרישות מהרשויות
+          </button>
+          <button className={QUIET} onClick={() => exhRef.current?.click()} disabled={busy !== null}>
+            {busy === "exhibit" ? <Loader2 className="h-4 w-4 animate-spin" /> : <Images className="h-4 w-4" />} מיצג
+          </button>
+          <input ref={authRef} type="file" multiple className="hidden" onChange={(e) => onPicked(e.target.files, "authority_doc")} />
+          <input ref={exhRef} type="file" multiple className="hidden" onChange={(e) => onPicked(e.target.files, "exhibit")} />
+        </div>
+      )}
+    </Section>
+  );
+}
+
 /** Files the office made (versions for review, final files), and anything else. */
 export function OfficeFilesSection({ files }: { files: ProjectFile[] }) {
-  const done = files.filter((f) => categoryOf(f.role) === "office" || categoryOf(f.role) === "other");
+  const done = files.filter((f) => (categoryOf(f.role) === "office" || categoryOf(f.role) === "other") && !DOC_ROLES.includes(f.role));
   if (done.length === 0) return null;
   return (
     <Section title="קבצים נוספים" icon={FileText}>

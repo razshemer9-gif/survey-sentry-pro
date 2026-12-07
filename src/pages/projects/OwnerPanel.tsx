@@ -9,12 +9,12 @@
  */
 import { useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { Camera, ClipboardList, GitBranch, History, Lightbulb, Link2, Loader2, MessageCirclePlus, Paperclip, Wrench } from "lucide-react";
+import { Camera, ClipboardList, GitBranch, History, Lightbulb, Link2, Loader2, MessageCirclePlus, Paperclip, ShieldAlert, Wrench } from "lucide-react";
 import { toast } from "sonner";
 import { Check, Hint, Section } from "@/components/ds";
 import { Textarea } from "@/components/ui/textarea";
 import {
-  approveFinal, attachFileToCorrection, listApprovals, listBuildFiles, listBuilds, listCorrectionFiles, listEvents, postMessage,
+  approveFinal, attachFileToCorrection, finalBlockers, listApprovals, listBuildFiles, listBuilds, listCorrectionFiles, listEvents, postMessage,
   setMessageStatus, setStatus, type Approval, type Build,
   type AnswerType, type FileRole, type Project, type ProjectFile, type ProjectMessage,
 } from "@/lib/projects/api";
@@ -22,6 +22,12 @@ import { uuid } from "@/lib/projects/files";
 import { FINAL_MOVES, leaksInternal, OWNER_STATUS, ownerActions, ROLE_LABEL, shortDate, type OwnerAction } from "@/lib/projects/labels";
 import { cn } from "@/lib/utils";
 import { addFileGetId } from "./FilesSection";
+import { isV2 } from "@/lib/projects/eventForm";
+
+/** Files a final version of each product holds (the database checks the same). */
+const FINAL_COUNT: Record<NonNullable<Build["product"]>, number> = { plan: 4, binder: 2, package: 6 };
+const PRODUCT_HE: Record<NonNullable<Build["product"]>, string> = { plan: "תוכנית", binder: "אוגדן", package: "תוכנית + אוגדן" };
+const FINDING_CAT: Record<string, string> = { required: "נדרש", recommendation: "המלצה", approval: "לאישורך", missing: "חסר" };
 import { CTA, DANGER, errorText, QUIET, StatusChip } from "./shared";
 
 const EVENT_LABEL: Record<string, string> = {
@@ -55,6 +61,12 @@ export function OwnerPanel({ project, files, messages, missing, unsent, onChange
   });
   const approvals = useQuery({ queryKey: ["projects", "approvals", project.id, project.row_version], queryFn: () => listApprovals(project.id) });
   const events = useQuery({ queryKey: ["projects", "events", project.id, project.row_version], queryFn: () => listEvents(project.id) });
+  const v2 = isV2(project.details);
+  // Event form v2: everything that blocks the final approval now (missing data, open questions and findings, sync).
+  const finalBlock = useQuery({
+    queryKey: ["projects", "final_blockers", project.id, project.row_version, messages.length],
+    queryFn: () => finalBlockers(project.id), enabled: v2,
+  });
   const [noteFor, setNoteFor] = useState<OwnerAction | null>(null);
   const [busy, setBusy] = useState(false);
   // The log stays closed until asked for (owner, 6.12.2026).
@@ -62,6 +74,7 @@ export function OwnerPanel({ project, files, messages, missing, unsent, onChange
 
   const corrections = messages.filter((m) => m.kind === "correction");
   const lessons = messages.filter((m) => m.kind === "lesson");
+  const findings = messages.filter((m) => m.kind === "finding");
   const actions = ownerActions(project.status, project.status_before_hold);
   // 5a: open blocking questions keep the plan from going final (the database refuses too).
   const blockers = messages.filter((m) => m.kind === "question" && m.blocking && m.status === "open");
@@ -74,7 +87,9 @@ export function OwnerPanel({ project, files, messages, missing, unsent, onChange
   async function approve() {
     if (!latestFinal) { toast.error("אין גרסה סופית רשומה."); return; }
     const four = filesOf(latestFinal);
-    if (four.length !== 4) { toast.error("לגרסה הסופית אין ארבעה קבצים רשומים. רעננו את הדף."); return; }
+    const need = FINAL_COUNT[latestFinal.product ?? "plan"];
+    if (four.length !== need) { toast.error(`לגרסה הסופית אין ${need} קבצים רשומים. רעננו את הדף.`); return; }
+    if ((finalBlock.data ?? []).length > 0) { toast.error("אי אפשר לאשר עדיין: יש חסמים (ברשימה)."); return; }
     const list = four.map((f) => `• ${fileName(f.file_id)} (${fmtSize(f.size_bytes)}, ${f.sha256.slice(0, 8)})`).join("\n");
     if (!window.confirm(`לאשר את הגרסה הסופית #${latestFinal.build_no}?\n\n${list}\n\n`
       + "האישור נרשם על שמך ונעול לקבצים האלה בדיוק. כל שינוי אחרי האישור יחייב גרסה חדשה ואישור מחדש.")) return;
@@ -174,6 +189,14 @@ export function OwnerPanel({ project, files, messages, missing, unsent, onChange
           </Hint>
         )}
         {noteFor && <NoteBox action={noteFor} busy={busy} onCancel={() => setNoteFor(null)} onSend={(t) => move(noteFor, t)} />}
+        {v2 && (finalBlock.data ?? []).length > 0 && (
+          <div className="rounded-2xl border border-border/70 p-3">
+            <p className="flex items-center gap-1.5 text-sm font-bold"><ShieldAlert className="h-4 w-4" /> חוסם אישור סופי:</p>
+            <ul className="mt-1.5 list-disc space-y-0.5 ps-5 text-sm">
+              {(finalBlock.data ?? []).map((b, i) => <li key={b.code + i}>{b.text}</li>)}
+            </ul>
+          </div>
+        )}
         <Hint>האישור הסופי נשמר רק אצלך. המחשב במשרד לא יכול לאשר.</Hint>
       </Section>
 
@@ -189,6 +212,7 @@ export function OwnerPanel({ project, files, messages, missing, unsent, onChange
           <div key={b.id} className="rounded-2xl border border-border/70 p-3 text-sm">
             <div className="flex items-center gap-2">
               <span className="font-bold" dir="ltr">{b.kind === "review" ? `v${b.build_no}` : `סופי #${b.build_no}`}</span>
+              {v2 && b.product && <span className="text-xs text-muted-foreground">{PRODUCT_HE[b.product]}</span>}
               <span className="min-w-0 flex-1 truncate text-muted-foreground" dir="auto">{reviewName(b.review_file_id) ?? ""}</span>
               {b.kind === "final" && <FinalChip build={b} approval={approvalOf(b)} inForce={project.approved_build_id === b.id} />}
               <span className="text-xs text-muted-foreground">{shortDate(b.created_at)}</span>
@@ -213,6 +237,29 @@ export function OwnerPanel({ project, files, messages, missing, unsent, onChange
         )}
         <Hint>הקבצים עצמם נמצאים במחשב המשרד (אין העלאה לענן).</Hint>
       </Section>
+
+      {findings.length > 0 && (
+        <Section title="ממצאים מקצועיים" icon={ShieldAlert}>
+          <Hint>מה שעלה בבדיקה של התוכנית והאוגדן. ממצא פתוח חוסם אישור סופי.</Hint>
+          {findings.map((f) => (
+            <div key={f.id} className="rounded-2xl border border-border/70 p-3">
+              <div className="flex items-start gap-2">
+                <span className="text-xs font-bold text-muted-foreground" dir="ltr">{f.ref_code}</span>
+                {typeof f.payload?.category === "string" && <StatusChip tone="neutral">{FINDING_CAT[f.payload.category] ?? f.payload.category}</StatusChip>}
+                <p className="flex-1 whitespace-pre-wrap text-sm">{f.body}</p>
+              </div>
+              {f.status === "open" ? (
+                <div className="mt-2 grid grid-cols-2 gap-2">
+                  <button className={QUIET} onClick={() => mark(f, "accepted")}>מאשר</button>
+                  <button className={QUIET} onClick={() => mark(f, "rejected")}>לא מאשר</button>
+                </div>
+              ) : (
+                <StatusChip tone={f.status === "accepted" ? "done" : "muted"}>{f.status === "accepted" ? "אושר" : "לא אושר"}</StatusChip>
+              )}
+            </div>
+          ))}
+        </Section>
+      )}
 
       {lessons.length > 0 && (
         <Section title="הצעות ללמידה" icon={Lightbulb}>
@@ -258,7 +305,7 @@ function fmtSize(n: number): string {
 function FinalChip({ build, approval, inForce }: { build: Build; approval?: Approval; inForce: boolean }) {
   if (approval && inForce) return <StatusChip tone="done">אושר {shortDate(approval.approved_at)} · בתוקף</StatusChip>;
   if (approval) return <StatusChip tone="muted">אושר {shortDate(approval.approved_at)} · בוטל בפתיחה מחדש</StatusChip>;
-  return <StatusChip tone={build.delivery_ok ? "attention" : "muted"}>{build.delivery_ok ? "4 קבצים · לא אושר" : "לא תקין"}</StatusChip>;
+  return <StatusChip tone={build.delivery_ok ? "attention" : "muted"}>{build.delivery_ok ? `${FINAL_COUNT[build.product ?? "plan"]} קבצים · לא אושר` : "לא תקין"}</StatusChip>;
 }
 
 function NoteBox({ action, busy, onCancel, onSend }: { action: OwnerAction; busy: boolean; onCancel: () => void; onSend: (t: string) => void }) {
