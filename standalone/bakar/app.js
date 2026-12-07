@@ -4,8 +4,11 @@
  * visit, after the form "טופס מנחה לבקר". The checklist, the wording and the
  * printed layout follow the בקר בטיחות report of the main app
  * (src/lib/safety-controller.ts, src/components/PrintableReport.tsx), but
- * nothing is shared with it: no login, no server, no database. Reports are
- * kept in this browser's IndexedDB; the PDF is drawn here and shared from here.
+ * nothing is shared with it: no login, no server, no database. It is
+ * published as a Claude artifact, so the address carries nothing of the
+ * office's. Reports are kept in this browser's IndexedDB where the frame
+ * allows it, and in memory where it does not; the PDF is drawn here and
+ * handed to the viewer through the artifact's `downloads` capability.
  */
 (() => {
   // ── The form ───────────────────────────────────────────────────────────────
@@ -260,27 +263,19 @@
     }
   }
 
-  // ── Routing ────────────────────────────────────────────────────────────────
+  // ── Screens ────────────────────────────────────────────────────────────────
   const app = $("#app");
-  async function route() {
-    const m = /^#r-(.+)$/.exec(location.hash);
-    if (m) {
-      const r = cur?.id === m[1] ? cur : await store.get(m[1]);
-      if (r) return renderEditor(r);
-      history.replaceState(null, "", location.pathname);
-    }
+  async function openReport(id) {
+    const r = cur?.id === id ? cur : await store.get(id);
+    if (r) renderEditor(r); else renderList();
+  }
+  function toList() {
     save(true);
     cur = null;
     renderList();
   }
-  addEventListener("hashchange", route);
 
   // ── List ───────────────────────────────────────────────────────────────────
-  const isIOS = /iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
-  const standalone = matchMedia("(display-mode: standalone)").matches || navigator.standalone === true;
-  let installEvt = null;
-  addEventListener("beforeinstallprompt", (e) => { e.preventDefault(); installEvt = e; if (!cur) renderList(); });
-
   async function renderList() {
     document.title = "בקר בטיחות";
     const reports = (await store.all()).sort((a, b) => b.updated - a.updated);
@@ -298,14 +293,10 @@
       <header class="bar"><h1>בקר בטיחות</h1></header>
       <main>
         <button class="new" data-act="new">${ICON.plus}דוח חדש</button>
-        ${isIOS && !standalone ? `<p class="hint"><b>כדאי להוסיף למסך הבית:</b> בספארי לחצו על כפתור השיתוף ← "הוספה למסך הבית", ומאז פתחו רק מהאייקון. הדוחות נשמרים בטלפון, במקום שממנו פותחים.</p>` : ""}
-        ${installEvt && !standalone ? `<p class="hint"><b>אפשר להתקין כאפליקציה.</b> <button class="link" data-act="install">התקנה</button></p>` : ""}
         ${reports.length ? `<ul class="list">${reports.map(card).join("")}</ul>` :
           `<div class="empty">${ICON.hat}<p>עוד אין דוחות. "דוח חדש" פותח את טופס הבקר עם כל הנושאים.</p></div>`}
         <div class="foot">
           <button class="link" data-act="me">הפרטים שלי</button>
-          <button class="link" data-act="backup">גיבוי הדוחות</button>
-          <label class="link" style="position:relative;overflow:hidden">שחזור מגיבוי<input type="file" accept="application/json,.json" data-restore style="position:absolute;inset:0;opacity:0"></label>
         </div>
       </main>`;
   }
@@ -323,10 +314,10 @@
         const m = e.target.closest("[data-m]")?.dataset.m;
         if (!m) return;
         close();
-        if (m === "open") location.hash = `r-${id}`;
+        if (m === "open") openReport(id);
         if (m === "again") {
           const n = await createReport(r);
-          location.hash = `r-${n.id}`;
+          renderEditor(n);
           toast("נפתח דוח חדש עם פרטי האתר והאנשים");
         }
         if (m === "del" && await confirmSheet("למחוק את הדוח?", `${r.site || "ללא שם אתר"} · ${fmtDate(r.date)}`, "מחק")) {
@@ -367,26 +358,6 @@
         });
       });
     });
-  }
-
-  async function backup() {
-    const data = { app: "bakar", version: 1, saved: new Date().toISOString(), settings: await settings(), reports: await store.all() };
-    const blob = new Blob([JSON.stringify(data)], { type: "application/json" });
-    await deliver(blob, `גיבוי-בקר-בטיחות-${today()}.json`, "application/json");
-  }
-
-  async function restore(file) {
-    try {
-      const data = JSON.parse(await file.text());
-      if (data?.app !== "bakar" || !Array.isArray(data.reports)) throw new Error("bad");
-      if (!await confirmSheet("לשחזר מהגיבוי?", `${data.reports.length} דוחות. דוח שכבר קיים בטלפון יוחלף בגרסה שבגיבוי.`, "שחזר")) return;
-      for (const r of data.reports) if (r && r.id && Array.isArray(r.items)) await store.put(r);
-      if (data.settings && !(await store.kget("settings"))) await store.kset("settings", data.settings);
-      renderList();
-      toast("השחזור הושלם");
-    } catch {
-      toast("זה לא קובץ גיבוי של בקר בטיחות");
-    }
   }
 
   // ── Editor ─────────────────────────────────────────────────────────────────
@@ -489,7 +460,6 @@
 
   app.addEventListener("change", async (e) => {
     const t = e.target;
-    if (t.dataset.restore !== undefined && t.files?.[0]) { await restore(t.files[0]); t.value = ""; return; }
     if (!cur) return;
     if (t.dataset.addph && t.files?.length) {
       const it = item(t.dataset.addph);
@@ -513,14 +483,12 @@
     const b = e.target.closest("button,[data-open]");
     if (!b) return;
     const d = b.dataset;
-    if (d.open) { location.hash = `r-${d.open}`; return; }
+    if (d.open) return openReport(d.open);
     if (d.more) return openMenu(d.more);
-    if (d.act === "new") { const r = await createReport(); location.hash = `r-${r.id}`; return; }
+    if (d.act === "new") return renderEditor(await createReport());
     if (d.act === "me") return mySettings();
-    if (d.act === "backup") return backup();
-    if (d.act === "install") { installEvt?.prompt(); installEvt = null; return; }
     if (!cur) return;
-    if (d.act === "back") { save(true); location.hash = ""; return; }
+    if (d.act === "back") return toList();
     if (d.act === "pdf") { save(true); return makePdf(cur); }
     if (d.st) {
       const it = item(d.id);
@@ -786,52 +754,40 @@
     }
   }
 
+  // The artifact's frame may not download or share by itself: the file goes
+  // through the viewer, who confirms it (in the Claude app, the share sheet).
+  let dlp = null;
+  const downloads = () => {
+    if (!dlp && window.claude?.use) dlp = window.claude.use("downloads").catch(() => null);
+    return dlp || Promise.resolve(null);
+  };
+
   function preview(blob, name, pages) {
     sheet(`<h3>הדוח מוכן</h3><p>${pages.length} עמודים. בדקו אותו כאן לפני השליחה.</p>
-      <div class="acts"><button class="btn red" data-share>שתף</button><button class="btn" data-dl>שמור קובץ</button><button class="btn" data-n>סגור</button></div>
-      <div class="pages">${pages.map((p, i) => `<img src="${esc(p)}" alt="עמוד ${i + 1}">`).join("")}</div>`,
+      <div class="acts"><button class="btn red" data-dl>שמירה ושליחה של ה-PDF</button><button class="btn" data-n>סגור</button></div>
+      <p class="nosave" hidden>בתצוגה הזו אי אפשר לשמור קבצים. פתחו את הקישור בדפדפן (ספארי או כרום) ונסו שוב.</p>
+      <div class="pages">${pages.map((p, i) => `<img src="${p}" alt="עמוד ${i + 1}">`).join("")}</div>`,
     (el, close) => {
-      if (!(navigator.canShare && navigator.canShare({ files: [new File([blob], name, { type: "application/pdf" })] }))) $("[data-share]", el).hidden = true;
-      el.addEventListener("click", (e) => {
-        if (e.target.closest("[data-share]")) share(blob, name, "application/pdf");
-        if (e.target.closest("[data-dl]")) download(blob, name);
-        if (e.target.closest("[data-n]")) close();
-      });
+      const dl = $("[data-dl]", el), no = $(".nosave", el);
+      const unavailable = () => { dl.hidden = true; no.hidden = false; };
+      downloads().then((d) => { if (!d) unavailable(); });
+      dl.onclick = async () => {
+        const d = await downloads();
+        if (!d) return unavailable();
+        try {
+          await d.save({ filename: name, data: blob });
+        } catch (err) {
+          const code = err?.code;
+          if (code === "declined") return;
+          if (code === "rate_limited") return toast("רגע, חלון השמירה עוד פתוח");
+          if (code === "host_unavailable") return toast("האפליקציה הזו לא שומרת קבצים. פתחו את הקישור בדפדפן.");
+          unavailable();
+        }
+      };
+      $("[data-n]", el).onclick = close;
     });
   }
 
-  async function share(blob, name, type) {
-    try {
-      await navigator.share({ files: [new File([blob], name, { type })], title: name });
-    } catch (err) {
-      if (err?.name !== "AbortError") download(blob, name);
-    }
-  }
-
-  function download(blob, name) {
-    const a = document.createElement("a");
-    a.href = URL.createObjectURL(blob);
-    a.download = name;
-    document.body.append(a);
-    a.click();
-    a.remove();
-    setTimeout(() => URL.revokeObjectURL(a.href), 60_000);
-  }
-
-  /** Hand a file over: the share sheet on a phone, a download elsewhere. */
-  async function deliver(blob, name, type) {
-    const f = new File([blob], name, { type });
-    if (navigator.canShare && navigator.canShare({ files: [f] })) {
-      sheet(`<h3>קובץ הגיבוי מוכן</h3><p>שמרו אותו במקום בטוח (מייל לעצמכם, Drive). "שחזור מגיבוי" מחזיר ממנו את כל הדוחות.</p><div class="acts"><button class="btn red" data-s>שתף</button><button class="btn" data-d>שמור קובץ</button></div>`, (el, close) => {
-        $("[data-s]", el).onclick = () => { close(); share(blob, name, type); };
-        $("[data-d]", el).onclick = () => { close(); download(blob, name); };
-      });
-    } else download(blob, name);
-  }
-
   // ── Start ──────────────────────────────────────────────────────────────────
-  if ("serviceWorker" in navigator && location.protocol === "https:") {
-    navigator.serviceWorker.register("sw.js").catch(() => {});
-  }
-  route();
+  renderList();
 })();
