@@ -13,19 +13,25 @@
  * the files to the share sheet. A file shows "התקבל במשרד" only after the
  * office PC found the same sha256 on its disk; the phone never says so itself.
  *
+ * Transit (storage_mode = transit, owner 7.12.2026): the same files go up by
+ * themselves, as they are, to a temporary cloud copy (lib/projects/uploads),
+ * with a small progress line; the office PC takes them from there, checks the
+ * sha256 and only then says "התקבל במשרד". No send button.
+ *
  * Markup reuses the reports app's photo editor. A PDF page is drawn to an
  * image first (pdf-pages), then marked like a photo.
  */
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
-  Camera, CheckCircle2, FileText, X, Image as ImageIcon, Images, Layers, Loader2, PenLine, Send, Trash2, TriangleAlert,
+  Camera, CheckCircle2, CloudUpload, ExternalLink, FileText, X, Image as ImageIcon, Images, Layers, Loader2, PenLine, Send, Trash2, TriangleAlert,
 } from "lucide-react";
 import { toast } from "sonner";
 import { Hint, Section } from "@/components/ds";
 import { Textarea } from "@/components/ui/textarea";
 import { PhotoEditor } from "@/components/PhotoEditor";
-import { cancelFile, registerFile, setDetails, type FileRole, type Project, type ProjectFile } from "@/lib/projects/api";
+import { cancelFile, registerFile, setDetails, storageMode, type FileRole, type Project, type ProjectFile } from "@/lib/projects/api";
+import { onResume, openLink, retryUpload, startUploads, useUploads, type UploadProgress } from "@/lib/projects/uploads";
 import { useAuth } from "@/contexts/AuthContext";
 import {
   dataUrlToBlob, forgetLocal, keepLocal, localFiles, markShared, sendToOffice, sha256, uuid, type LocalFile,
@@ -34,8 +40,33 @@ import { categoryOf, fileSize, ROLE_LABEL } from "@/lib/projects/labels";
 import { cn } from "@/lib/utils";
 import { errorText, QUIET, useProjectsAccess } from "./shared";
 
-// A phone tab reads the whole file to hash it and keeps a copy: 50 MB is safe on an iPhone.
+// A phone tab reads the whole file to hash it and keeps a copy: 50 MB is safe on an iPhone when the file is sent by
+// hand; with the automatic upload (transit) a file may be up to 200 MB (a big binder or DWG).
 const MAX_BYTES = 50 * 1024 * 1024;
+const MAX_BYTES_TRANSIT = 200 * 1024 * 1024;
+let modeCache: Promise<string> | null = null;
+const currentMode = () => (modeCache ??= storageMode().catch(() => { modeCache = null; return "local_only"; }));
+
+/** "local_only" or "transit" (the owner's setting). */
+export function useStorageMode() {
+  return useQuery({ queryKey: ["projects", "storage-mode"], queryFn: () => currentMode(), staleTime: 5 * 60_000 }).data ?? "local_only";
+}
+
+/**
+ * Starts the automatic upload of this project's files on this phone, and again when the app is back in front or the
+ * network returns. Used by the project page and the form wizard; the progress shows on each file's line.
+ */
+export function useAutoUpload(project: Project | undefined, files: ProjectFile[], onChanged: () => void) {
+  const mode = useStorageMode();
+  const local = useLocal(project?.id ?? "");
+  useEffect(() => {
+    if (mode !== "transit" || !project) return;
+    const go = () => startUploads(files, local.byId, () => { void local.refresh(); onChanged(); });
+    go();
+    onResume(go);
+  }, [mode, files, local.byId]); // eslint-disable-line react-hooks/exhaustive-deps
+  return mode;
+}
 const BASE_EXT = /\.(pdf|dwg|dxf|jpe?g|png|heic|heif|webp|tiff?)$/i;
 const OFFICE_ROLES: FileRole[] = ["review_pdf", "final_pdf", "final_dwg", "final_dwf", "final_zip",
   "binder_review_pdf", "final_binder_pdf", "final_binder_docx"];
@@ -108,8 +139,9 @@ export async function addFileGetId(project: Project, blob: Blob, name: string, r
     toast.error(`הקובץ ${name} ריק`);
     return { result: "refused" };
   }
-  if (blob.size > MAX_BYTES) {
-    toast.error(`הקובץ ${name} גדול מדי (עד 50MB). אפשר לשלוח אותו למשרד ישירות.`);
+  const max = (await currentMode()) === "transit" ? MAX_BYTES_TRANSIT : MAX_BYTES;
+  if (blob.size > max) {
+    toast.error(`הקובץ ${name} גדול מדי (עד ${max / 1024 / 1024}MB). אפשר לשלוח אותו למשרד ישירות.`);
     return { result: "refused" };
   }
   try {
@@ -579,7 +611,65 @@ function InstructionsText({ project, canEdit, onSaved, onDirty }: {
 
 // ── שליחה למשרד ─────────────────────────────────────────────
 
-export function SendToOffice({ project, files }: { project: Project; files: ProjectFile[] }) {
+export function SendToOffice({ project, files, onChanged }: { project: Project; files: ProjectFile[]; onChanged?: () => void }) {
+  const mode = useAutoUpload(project, files, onChanged ?? (() => {}));
+  if (mode === "transit") return <UploadBanner project={project} files={files} />;
+  return <ShareToOffice project={project} files={files} />;
+}
+
+/**
+ * The automatic upload, in one quiet line: how many files are going up and how far, an error with "try again", and
+ * on an iPhone the one thing the worker must know: the upload runs while the app is open.
+ */
+function UploadBanner({ project, files }: { project: Project; files: ProjectFile[] }) {
+  const local = useLocal(project.id);
+  const up = useUploads();
+  const qc = useQueryClient();
+  const mine = files.filter((f) => !OFFICE_ROLES.includes(f.role) && (f.transfer_state === "declared" || f.transfer_state === "failed"));
+  const here = mine.filter((f) => local.byId.has(f.id));
+  const missingHere = mine.filter((f) => !local.byId.has(f.id));
+  const active = here.filter((f) => ["waiting", "uploading"].includes(up.get(f.id)?.state ?? "waiting"));
+  const errors = here.filter((f) => up.get(f.id)?.state === "error");
+  if (here.length === 0 && missingHere.length === 0) return null;
+  const bytes = active.reduce((a, f) => a + f.size_bytes, 0);
+  const done = active.reduce((a, f) => a + (f.size_bytes * (up.get(f.id)?.pct ?? 0)) / 100, 0);
+  const pct = bytes ? Math.floor((100 * done) / bytes) : 0;
+  return (
+    <div className="space-y-2 rounded-2xl bg-muted/60 p-3" aria-live="polite">
+      {active.length > 0 && (
+        <>
+          <div className="flex items-center gap-2 text-sm font-semibold">
+            <CloudUpload className="h-4 w-4 shrink-0" aria-hidden />
+            <span>{active.length === 1 ? "מעלה קובץ אחד למשרד" : `מעלה ${active.length} קבצים למשרד`}</span>
+            <span className="ms-auto tabular-nums" dir="ltr">{pct}%</span>
+          </div>
+          <div className="h-1.5 overflow-hidden rounded-full bg-border" role="progressbar" aria-valuenow={pct} aria-valuemin={0} aria-valuemax={100}>
+            <div className="h-full rounded-full bg-primary transition-[width]" style={{ width: `${pct}%` }} />
+          </div>
+          <p className="text-xs text-muted-foreground">השאירו את האפליקציה פתוחה עד הסוף. אם יוצאים או שהמסך ננעל, ההעלאה ממשיכה כשחוזרים.</p>
+        </>
+      )}
+      {errors.map((f) => (
+        <div key={f.id} className="flex items-center gap-2 text-xs font-semibold text-red-600">
+          <TriangleAlert className="h-3.5 w-3.5 shrink-0" aria-hidden />
+          <span className="min-w-0 flex-1 truncate" dir="auto">{f.original_name}: {up.get(f.id)?.error}</span>
+          <button className="min-h-9 shrink-0 rounded-lg border border-border px-2 text-foreground" onClick={() => retryUpload(f, () => { void local.refresh(); void qc.invalidateQueries({ queryKey: ["projects"] }); })}>
+            נסה שוב
+          </button>
+        </div>
+      ))}
+      {missingHere.length > 0 && (
+        <p className="text-xs text-muted-foreground">
+          {missingHere.length === 1
+            ? "קובץ אחד לא נמצא בטלפון הזה ועוד לא עלה. הוא יעלה מהמכשיר שבו צורף, או לחצו \"צירוף מחדש\" ובחרו את אותו קובץ."
+            : `${missingHere.length} קבצים לא נמצאים בטלפון הזה ועוד לא עלו. הם יעלו מהמכשיר שבו צורפו, או לחצו "צירוף מחדש" ובחרו את אותם קבצים.`}
+        </p>
+      )}
+    </div>
+  );
+}
+
+function ShareToOffice({ project, files }: { project: Project; files: ProjectFile[] }) {
   const local = useLocal(project.id);
   const mine = files.filter((f) => !OFFICE_ROLES.includes(f.role) && f.transfer_state !== "received_verified");
   const pending = mine.filter((f) => local.byId.has(f.id));
@@ -702,12 +792,15 @@ function Reattach({ f, onDone }: { f: ProjectFile; onDone: () => void }) {
 }
 
 function TransferLine({ f, local }: { f: ProjectFile; local?: LocalFile }) {
+  const mode = useStorageMode();
+  const up = useUploads().get(f.id);
   if (OFFICE_ROLES.includes(f.role)) {
-    return <div className="mt-0.5 text-xs font-semibold text-muted-foreground">נמצא במחשב המשרד</div>;
+    return <div className="mt-0.5 text-xs font-semibold text-muted-foreground">{f.storage_path ? "זמין לצפייה" : "נמצא במחשב המשרד"}</div>;
   }
   if (f.transfer_state === "received_verified") {
     return <div className="mt-0.5 flex items-center gap-1 text-xs font-semibold text-emerald-700 dark:text-emerald-400"><CheckCircle2 className="h-3.5 w-3.5" /> התקבל במשרד</div>;
   }
+  if (mode === "transit") return <UploadLine f={f} local={local} up={up} />;
   if (f.transfer_state === "failed") {
     return <div className="mt-0.5 flex items-center gap-1 text-xs font-semibold text-red-600"><TriangleAlert className="h-3.5 w-3.5" /> הקובץ שהגיע למשרד השתנה בדרך. שלחו שוב (במייל, או בוואטסאפ כ"מסמך")</div>;
   }
@@ -715,6 +808,53 @@ function TransferLine({ f, local }: { f: ProjectFile; local?: LocalFile }) {
     <div className="mt-0.5 text-xs font-semibold text-amber-700 dark:text-amber-300">
       {!local ? "ממתין להעברה. הקובץ לא נמצא בטלפון הזה" : local.sharedAt ? "נשלח, ממתין לאישור המשרד" : "ממתין להעברה למשרד"}
     </div>
+  );
+}
+
+/** One file's line under the automatic upload: going up (with %), up and waiting for the office, or stopped. */
+function UploadLine({ f, local, up }: { f: ProjectFile; local?: LocalFile; up?: UploadProgress }) {
+  if (f.transfer_state === "in_transit") {
+    return <div className="mt-0.5 flex items-center gap-1 text-xs font-semibold text-muted-foreground"><CloudUpload className="h-3.5 w-3.5" /> עלה, ממתין לבדיקת המשרד</div>;
+  }
+  if (up?.state === "uploading" || up?.state === "waiting") {
+    return (
+      <div className="mt-1 flex items-center gap-2">
+        <div className="h-1 flex-1 overflow-hidden rounded-full bg-border"><div className="h-full rounded-full bg-primary transition-[width]" style={{ width: `${up.pct}%` }} /></div>
+        <span className="text-xs font-semibold tabular-nums text-muted-foreground" dir="ltr">{up.state === "waiting" ? "…" : `${up.pct}%`}</span>
+      </div>
+    );
+  }
+  if (up?.state === "error") {
+    return <div className="mt-0.5 flex items-center gap-1 text-xs font-semibold text-red-600"><TriangleAlert className="h-3.5 w-3.5" /> {up.error}</div>;
+  }
+  if (f.transfer_state === "failed") {
+    return <div className="mt-0.5 flex items-center gap-1 text-xs font-semibold text-red-600"><TriangleAlert className="h-3.5 w-3.5" /> הקובץ השתנה בדרך. הוא עולה שוב מהטלפון</div>;
+  }
+  return <div className="mt-0.5 text-xs font-semibold text-amber-700 dark:text-amber-300">{local ? "ממתין להעלאה" : "ממתין להעלאה. הקובץ לא נמצא בטלפון הזה"}</div>;
+}
+
+/** Opens a product of the office (a version for review, the final files) through a 15-minute link. */
+function OpenProduct({ f }: { f: ProjectFile }) {
+  const [busy, setBusy] = useState(false);
+  if (!f.storage_path) return null;
+  async function open() {
+    // Open the tab first (an iPhone blocks a window opened after an await), then point it at the link.
+    const w = window.open("", "_blank");
+    setBusy(true);
+    try {
+      const url = await openLink(f.id, isPdf(f));
+      if (w) w.location.href = url; else window.location.href = url;
+    } catch (err) {
+      w?.close();
+      toast.error(errorText(err));
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <button onClick={open} disabled={busy} className="flex min-h-11 shrink-0 items-center gap-1 rounded-xl border border-border px-3 text-[13px] font-bold" aria-label={`פתיחת ${f.original_name}`}>
+      {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <ExternalLink className="h-4 w-4" />} פתיחה
+    </button>
   );
 }
 
@@ -791,7 +931,7 @@ export function OfficeFilesSection({ files }: { files: ProjectFile[] }) {
   return (
     <Section title="קבצים נוספים" icon={FileText}>
       <ul className="divide-y divide-border/60 rounded-2xl border border-border/70">
-        {done.map((f) => <FileRow key={f.id} f={f} />)}
+        {done.map((f) => <FileRow key={f.id} f={f} action={<OpenProduct f={f} />} />)}
       </ul>
     </Section>
   );
@@ -799,5 +939,6 @@ export function OfficeFilesSection({ files }: { files: ProjectFile[] }) {
 
 /** Files the worker added that the office has not verified yet. */
 export function unsentCount(files: ProjectFile[]): number {
-  return files.filter((f) => !OFFICE_ROLES.includes(f.role) && f.transfer_state !== "received_verified").length;
+  // A file already up in the cloud (in_transit) is on its way: the office takes it by itself.
+  return files.filter((f) => !OFFICE_ROLES.includes(f.role) && f.transfer_state !== "received_verified" && f.transfer_state !== "in_transit").length;
 }

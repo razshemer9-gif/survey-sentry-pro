@@ -32,6 +32,7 @@ vi.mock("./FilesSection", () => ({
   InstructionsSection: () => <div>הוראות כאן</div>,
   DocsSection: () => <div>מסמכים כאן</div>,
   unsentCount: () => 0,
+  useAutoUpload: () => "local_only",
 }));
 vi.mock("./shared", async (orig) => ({
   ...(await orig<typeof import("./shared")>()),

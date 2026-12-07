@@ -120,7 +120,7 @@ export default function ProjectPage() {
 
             {isV2(p.details) && wantsBinder(p.details) && <DocsSection project={p} files={fileList} canAdd={canAddFiles} onChanged={refresh} />}
 
-            <SendToOffice project={p} files={fileList} />
+            <SendToOffice project={p} files={fileList} onChanged={refresh} />
 
             {isOwner && <OfficeFilesSection files={fileList} />}
 

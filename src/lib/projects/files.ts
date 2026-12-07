@@ -25,6 +25,8 @@ export interface LocalFile {
   savedAt: number;
   /** When the worker last handed it to the share sheet (not proof the office got it). */
   sharedAt?: number;
+  /** When the upload to the cloud finished (not proof the office got it: only the office says that). */
+  sentAt?: number;
 }
 
 function open(): Promise<IDBDatabase> {

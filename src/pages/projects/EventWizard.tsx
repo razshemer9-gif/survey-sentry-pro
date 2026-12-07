@@ -30,7 +30,7 @@ import { cn } from "@/lib/utils";
 import { formOf, type FormValue } from "./DetailsForm";
 import { EventForm, type EfSection, type EventPart } from "./EventForm";
 import { AddOther, draftKey, PartyRow, SaveBadge, StartWork, stable, useAutosave } from "./EventProject";
-import { BaseSection, DocsSection, InstructionsSection, unsentCount } from "./FilesSection";
+import { BaseSection, DocsSection, InstructionsSection, unsentCount, useAutoUpload } from "./FilesSection";
 import { CTA, errorText, Problem, QUIET, Spinner, useProjectsAccess } from "./shared";
 
 /** The height of what is visible: on a phone it shrinks when the keyboard opens, so the buttons stay above it. */
@@ -85,7 +85,9 @@ function Wizard({ p, isOwner, isRequester }: { p: Project; isOwner: boolean; isR
 
   const files = useQuery({ queryKey: ["projects", "files", p.id, p.row_version], queryFn: () => listFiles(p.id) });
   const parties = useQuery({ queryKey: ["projects", "parties", p.id], queryFn: () => listParties(p.id) });
-  const fileList = files.data ?? [];
+  const fileList = useMemo(() => files.data ?? [], [files.data]);
+  // Files added on these screens go up to the office by themselves (transit), screen by screen.
+  useAutoUpload(p, fileList, refresh);
 
   // Changes on this phone the server never got (a lost connection): offered back once.
   const [restore, setRestore] = useState<FormValue | null>(() => {

@@ -166,6 +166,8 @@ export interface ProjectFile {
   sha256: string;
   transfer_state: "declared" | "in_transit" | "received_verified" | "failed" | "cancelled";
   uploaded_by: string;
+  /** Where the bytes wait in the cloud (transit) or stay for viewing (a product); null when only on a device. */
+  storage_path?: string | null;
   note: string | null;
   created_at: string;
 }
@@ -321,7 +323,7 @@ export async function getProject(id: string): Promise<Project | null> {
 
 export async function listFiles(projectId: string): Promise<ProjectFile[]> {
   const { data, error } = await db().from("files")
-    .select("id,project_id,round_no,role,parent_file_id,markup_version,original_name,mime_type,size_bytes,sha256,transfer_state,uploaded_by,note,created_at")
+    .select("id,project_id,round_no,role,parent_file_id,markup_version,original_name,mime_type,size_bytes,sha256,transfer_state,storage_path,uploaded_by,note,created_at")
     .eq("project_id", projectId).neq("transfer_state", "cancelled").order("created_at");
   if (error) fail(error);
   return (data ?? []) as ProjectFile[];
