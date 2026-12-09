@@ -534,7 +534,7 @@ export const PrintableReport = forwardRef<HTMLDivElement, Props>(({ report, sett
             <span />
             <span style={{ justifySelf: "center", lineHeight: 0 }}>
               {form8Stamp && (
-                <img src={form8Stamp} alt="חותמת המורשה" crossOrigin="anonymous"
+                <img src={form8Stamp} alt="חותמת המורשה" data-pdf-crisp="" crossOrigin="anonymous"
                   style={{ maxHeight: 92, maxWidth: 240, height: "auto", display: "block" }} />
               )}
             </span>
@@ -636,7 +636,7 @@ export const PrintableReport = forwardRef<HTMLDivElement, Props>(({ report, sett
         {/* Beside the text rather than under it: stacked, the stamp only had the
             leftover strip at the foot of the page and came out unreadably small. */}
         {form8Stamp && (
-          <img src={form8Stamp} alt="חותמת המורשה" crossOrigin="anonymous"
+          <img src={form8Stamp} alt="חותמת המורשה" data-pdf-crisp="" crossOrigin="anonymous"
             style={{ maxHeight: 86, maxWidth: 260, height: "auto", display: "block", flexShrink: 0 }} />
         )}
       </div>
@@ -798,7 +798,7 @@ export const PrintableReport = forwardRef<HTMLDivElement, Props>(({ report, sett
           <div data-pdf-no-break="" style={{ marginTop: 24, display: "flex", alignItems: "flex-end", gap: 24 }}>
             <div style={{ flex: 1 }}>
               {report.form8OwnerSignature ? (
-                <img src={report.form8OwnerSignature} alt="חתימה" crossOrigin="anonymous" style={{ maxHeight: 112, maxWidth: 360, display: "block" }} />
+                <img src={report.form8OwnerSignature} alt="חתימה" data-pdf-crisp="" crossOrigin="anonymous" style={{ maxHeight: 112, maxWidth: 360, display: "block" }} />
               ) : (
                 <div style={{ height: 40, borderBottom: "1px solid #94a3b8" }} />
               )}
@@ -1001,7 +1001,7 @@ export const PrintableReport = forwardRef<HTMLDivElement, Props>(({ report, sett
           {sigImg && (
             <div data-pdf-no-break="" style={{ marginTop: 48, display: "flex", justifyContent: "flex-end", direction: "rtl" }}>
               <div style={{ textAlign: "center" }}>
-                <img src={sigImg} alt="חתימה" crossOrigin="anonymous" style={{ maxHeight: 70, maxWidth: 200, height: "auto", display: "block", margin: "0 auto" }} />
+                <img src={sigImg} alt="חתימה" data-pdf-crisp="" crossOrigin="anonymous" style={{ maxHeight: 70, maxWidth: 200, height: "auto", display: "block", margin: "0 auto" }} />
                 <div style={{ borderTop: "1px solid #0f172a", marginTop: 4, paddingTop: 4, fontSize: 12, color: "#64748b" }}>
                   חתימת הבודק{inspectorName ? ` — ${inspectorName}` : ""}
                 </div>
@@ -1266,7 +1266,7 @@ export const PrintableReport = forwardRef<HTMLDivElement, Props>(({ report, sett
           <div data-pdf-no-break="" style={{ marginTop: 36, display: "flex", justifyContent: "space-between", alignItems: "flex-end", direction: "rtl", fontSize: 13.5 }}>
             <div style={{ textAlign: "center", minWidth: 220 }}>
               {stamp ? (
-                <img src={stamp} alt="חתימה" crossOrigin="anonymous" style={{ maxHeight: 90, maxWidth: 240, height: "auto", display: "block", margin: "0 auto" }} />
+                <img src={stamp} alt="חתימה" data-pdf-crisp="" crossOrigin="anonymous" style={{ maxHeight: 90, maxWidth: 240, height: "auto", display: "block", margin: "0 auto" }} />
               ) : (
                 <div style={{ height: 60 }} />
               )}
@@ -1432,7 +1432,7 @@ export const PrintableReport = forwardRef<HTMLDivElement, Props>(({ report, sett
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-end", marginBottom: 26 }}>
               <div style={{ textAlign: "center", minWidth: 220 }}>
                 {stamp ? (
-                  <img src={stamp} alt="חתימה" crossOrigin="anonymous" style={{ maxHeight: 80, maxWidth: 220, height: "auto", display: "block", margin: "0 auto" }} />
+                  <img src={stamp} alt="חתימה" data-pdf-crisp="" crossOrigin="anonymous" style={{ maxHeight: 80, maxWidth: 220, height: "auto", display: "block", margin: "0 auto" }} />
                 ) : (
                   <div style={{ height: 50 }} />
                 )}
@@ -1617,7 +1617,7 @@ export const PrintableReport = forwardRef<HTMLDivElement, Props>(({ report, sett
           {/* Signature — bottom of the report */}
           <div data-pdf-no-break="" style={{ marginTop: 32 }}>
             {(settingsSignature || report.signatureDataUrl) ? (
-              <img src={settingsSignature || report.signatureDataUrl} alt="חתימה" crossOrigin="anonymous"
+              <img src={settingsSignature || report.signatureDataUrl} alt="חתימה" data-pdf-crisp="" crossOrigin="anonymous"
                 style={{ maxHeight: 64, maxWidth: 200, display: "block" }} />
             ) : (
               <div style={{ height: 56, width: 200, borderBottom: "1px solid #94a3b8" }} />
@@ -1952,8 +1952,13 @@ export const PrintableReport = forwardRef<HTMLDivElement, Props>(({ report, sett
                   reached it and the line came out blank. Taller than it was,
                   too: at 36px a stamp's registration numbers were a smudge. */}
               {(settingsSignature || report.signatureDataUrl) ? (
-                <img src={settingsSignature || report.signatureDataUrl} alt="חתימה" crossOrigin="anonymous"
-                  style={{ maxHeight: 64, maxWidth: 210, height: "auto", display: "block", borderBottom: "1px solid #000000", flexShrink: 0 }} />
+                // The line is drawn by the wrapper, not the image: the image
+                // is laid into the PDF on its own (data-pdf-crisp), and a
+                // border of its own would go with it.
+                <span style={{ display: "block", borderBottom: "1px solid #000000", flexShrink: 0 }}>
+                  <img src={settingsSignature || report.signatureDataUrl} alt="חתימה" data-pdf-crisp="" crossOrigin="anonymous"
+                    style={{ maxHeight: 64, maxWidth: 210, height: "auto", display: "block" }} />
+                </span>
               ) : (
                 <span style={{ flex: 1, borderBottom: "1px solid #000000", minHeight: 18 }} />
               )}
@@ -2254,7 +2259,7 @@ export const PrintableReport = forwardRef<HTMLDivElement, Props>(({ report, sett
           <div style={{ display: "flex", gap: 48, alignItems: "flex-end" }}>
             <div style={{ textAlign: "center" }}>
               {(settingsSignature || report.signatureDataUrl) ? (
-                <img src={settingsSignature || report.signatureDataUrl} alt="חתימה" crossOrigin="anonymous"
+                <img src={settingsSignature || report.signatureDataUrl} alt="חתימה" data-pdf-crisp="" crossOrigin="anonymous"
                   style={{ maxHeight: 78, maxWidth: 240, height: "auto", display: "block", margin: "0 auto" }} />
               ) : (
                 <div style={{ height: 68, width: 240 }} />
@@ -2654,7 +2659,7 @@ export const PrintableReport = forwardRef<HTMLDivElement, Props>(({ report, sett
                 {(settingsSignature || report.signatureDataUrl) ? (
                   <img
                     src={settingsSignature || report.signatureDataUrl}
-                    alt="חתימה"
+                    alt="חתימה" data-pdf-crisp=""
                     style={{ maxHeight: 64, height: "auto", maxWidth: 200, display: "block" }}
                     crossOrigin="anonymous"
                   />

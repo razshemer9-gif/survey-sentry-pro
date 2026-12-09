@@ -5,6 +5,7 @@ import jsPDF from "jspdf";
 import html2canvas from "html2canvas";
 import { isMobileDevice } from "./pdf";
 import { computeSlices } from "./pdf-slices";
+import { containRect, embeddable, withinSlice } from "./pdf-crisp";
 
 /**
  * How long one step of drawing may take before the report is given up on.
@@ -186,6 +187,31 @@ export async function generateReportPdf(
 
   const slices = computeSlices({ contentHeight, pageH: PAGE_H, noBreaks, pageBreaks });
 
+  // Stamps and signatures, laid into the PDF from their own pixels rather
+  // than through the page's picture (see ./pdf-crisp). Measured here, before
+  // the page is slid about, against the same top as the breaks above.
+  const elLeft = element.getBoundingClientRect().left;
+  const crisp = Array.from(element.querySelectorAll<HTMLImageElement>("img[data-pdf-crisp]"))
+    .filter((img) => !img.closest("[data-pdf-page-footer]"))
+    .flatMap((img, n) => {
+      const src = embeddable(img);
+      if (!src) return [];
+      const r = img.getBoundingClientRect();
+      const cs = getComputedStyle(img);
+      const px = (v: string) => parseFloat(v) || 0;
+      const left = px(cs.borderLeftWidth) + px(cs.paddingLeft);
+      const top = px(cs.borderTopWidth) + px(cs.paddingTop);
+      const right = px(cs.borderRightWidth) + px(cs.paddingRight);
+      const bottom = px(cs.borderBottomWidth) + px(cs.paddingBottom);
+      const box = containRect(
+        { x: r.left - elLeft + left, y: r.top - elTop + top, w: r.width - left - right, h: r.height - top - bottom },
+        img.naturalWidth, img.naturalHeight,
+      );
+      const id = String(n);
+      img.setAttribute("data-pdf-crisp-id", id);
+      return [{ img, id, box, ...src }];
+    });
+
   console.log(`[PDF] scale=${scale}, PAGE_H=${PAGE_H}px, slices=${slices.length}, total=${contentHeight}px, footer=${footerHpx}px`);
 
   const pageWmm  = elWidth * PX_TO_MM;
@@ -224,6 +250,11 @@ export async function generateReportPdf(
         requestAnimationFrame(() => requestAnimationFrame(() => r())),
       );
 
+      // The stamps wholly on this page are left out of its picture — only
+      // in html2canvas's copy of it, never on screen — and laid in below.
+      const crispHere = crisp.filter((c) => withinSlice(c.box, pageTop, pageH));
+      const hide = new Set(crispHere.map((c) => c.id));
+
       const canvas = await withDeadline(html2canvas(container, {
         scale,
         backgroundColor: "#ffffff",
@@ -231,10 +262,29 @@ export async function generateReportPdf(
         windowWidth:     elWidth,
         width:           elWidth,
         height:          pageH,
+        onclone: (doc) => {
+          doc.querySelectorAll<HTMLElement>("img[data-pdf-crisp-id]").forEach((el) => {
+            if (hide.has(el.getAttribute("data-pdf-crisp-id") ?? "")) el.style.visibility = "hidden";
+          });
+        },
       }), CAPTURE_TIMEOUT_MS, `page ${i + 1} capture`);
 
       const imgData = canvas.toDataURL("image/jpeg", 0.95);
-      pages.push(imgData);
+      // The in-app preview is these same pictures, so it gets the stamps
+      // drawn back in — at the page's resolution, which is all it shows.
+      if (crispHere.length) {
+        const ctx = canvas.getContext("2d")!;
+        // html2canvas leaves its own scale set on the context; draw in the
+        // canvas's pixels.
+        ctx.setTransform(1, 0, 0, 1, 0, 0);
+        ctx.imageSmoothingQuality = "high";
+        for (const c of crispHere) {
+          ctx.drawImage(c.img, c.box.x * scale, (c.box.y - pageTop) * scale, c.box.w * scale, c.box.h * scale);
+        }
+        pages.push(canvas.toDataURL("image/jpeg", 0.95));
+      } else {
+        pages.push(imgData);
+      }
 
       // jsPDF's [w, h] format array must match the orientation label it's
       // given, or jsPDF "corrects" it by swapping w/h — e.g. asking for
@@ -259,6 +309,14 @@ export async function generateReportPdf(
 
       pdf.addImage(imgData, "JPEG", 0, 0, pageWmm, contentHmm, undefined, "FAST");
 
+      for (const c of crispHere) {
+        pdf.addImage(
+          c.data, c.format,
+          c.box.x * PX_TO_MM, (c.box.y - pageTop) * PX_TO_MM, c.box.w * PX_TO_MM, c.box.h * PX_TO_MM,
+          `crisp-${c.id}`, "FAST",
+        );
+      }
+
       // Stamp the closing footer, on the last page only.
       if (drawFooterHere) {
         pdf.addImage(footerData!, "JPEG", 0, contentHmm + gapMm, pageWmm, footerHmm, undefined, "FAST");
@@ -277,6 +335,7 @@ export async function generateReportPdf(
     container.style.height   = savedHeight;
     element.style.marginTop  = savedMarginTop;
     if (footerEl) footerEl.style.display = "";
+    for (const c of crisp) c.img.removeAttribute("data-pdf-crisp-id");
   }
 
   // ── Deliver ──────────────────────────────────────────────────────────────

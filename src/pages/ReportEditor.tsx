@@ -1909,7 +1909,7 @@ export default function ReportEditor() {
                     />
                   </Field>
                   <Field label="חתימת בעל העסק (אופציונלי)">
-                    <PhotoPicker value={report.form8OwnerSignature} onChange={(u) => update({ form8OwnerSignature: u })} aspect="video" label="העלה חתימה" />
+                    <PhotoPicker value={report.form8OwnerSignature} onChange={(u) => update({ form8OwnerSignature: u })} aspect="video" lineArt label="העלה חתימה" />
                   </Field>
                   <Field label="תאריך חתימת בעל העסק (אופציונלי)">
                     <DateInput value={report.form8OwnerSignatureDate || ""} onChange={(v) => update({ form8OwnerSignatureDate: v })} />

@@ -55,6 +55,7 @@ export default function SettingsType() {
             value={fmt.signatureImage}
             onChange={(u) => upd({ signatureImage: u || undefined })}
             aspect="video"
+            lineArt
             label="העלה חתימה וחותמת"
           />
           {fmt.signatureImage && (

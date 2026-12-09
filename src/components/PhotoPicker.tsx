@@ -30,10 +30,17 @@ interface Props {
   editable?: boolean;
   /** The editor offers to print the photo enlarged. Append mode only. */
   allowLarge?: boolean;
+  /**
+   * A stamp or a signature rather than a photograph: kept larger and with
+   * far less JPEG loss. A photograph hides compression in its texture; the
+   * fine print of a stamp — a licence number, a date — is exactly where it
+   * shows, and the PDF now prints a stamp from these very pixels.
+   */
+  lineArt?: boolean;
 }
 
 export function PhotoPicker({
-  value, onChange, onAdd, className, label = "הוסף תמונה", aspect = "video", removable = true, editable, allowLarge,
+  value, onChange, onAdd, className, label = "הוסף תמונה", aspect = "video", removable = true, editable, allowLarge, lineArt,
 }: Props) {
   const camRef = useRef<HTMLInputElement>(null);
   const galRef = useRef<HTMLInputElement>(null);
@@ -44,7 +51,7 @@ export function PhotoPicker({
     const picked = Array.from(files ?? []);
     if (picked.length === 0) return;
     const urls: string[] = [];
-    for (const f of picked) urls.push(await fileToCompressedDataUrl(f));
+    for (const f of picked) urls.push(await (lineArt ? fileToCompressedDataUrl(f, 1800, 0.92) : fileToCompressedDataUrl(f)));
     if (editable && urls.length === 1) {
       setEditing({ src: urls[0], fresh: true });
       return;
