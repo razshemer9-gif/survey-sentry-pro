@@ -11,7 +11,8 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
  * test.
  */
 
-const SESSION_KEY = "sb-dkbujtvotivpqyomyhnf-auth-token";
+// The unit-test project from vitest.config.ts (never the live project).
+const SESSION_KEY = "sb-unittest0000000000000-auth-token";
 let hangs = false;
 let serverUser: { id: string } | null = { id: "u-server" };
 

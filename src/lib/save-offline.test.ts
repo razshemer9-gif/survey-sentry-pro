@@ -12,7 +12,8 @@ import type { SurveyReport } from "./types";
  * held up by a question it did not need answered to do its job.
  */
 
-const SESSION_KEY = "sb-dkbujtvotivpqyomyhnf-auth-token";
+// The unit-test project from vitest.config.ts (never the live project).
+const SESSION_KEY = "sb-unittest0000000000000-auth-token";
 let authHangs = false;
 const filedUnder: (string | null | undefined)[] = [];
 

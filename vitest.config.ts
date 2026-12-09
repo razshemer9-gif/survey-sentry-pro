@@ -9,6 +9,8 @@ export default defineConfig({
     globals: true,
     setupFiles: ["./src/test/setup.ts"],
     include: ["src/**/*.{test,spec}.{ts,tsx}"],
+    // Connection settings for unit tests come from .env.test: a dummy project,
+    // never the address or key of a real database.
   },
   resolve: {
     alias: { "@": path.resolve(__dirname, "./src") },

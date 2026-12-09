@@ -50,6 +50,11 @@ export default defineConfig(({ mode }) => ({
       overlay: false,
     },
   },
+  // The TEST preview behind a private HTTPS proxy (Tailscale Serve) is reached by its own host name. Given only through
+  // this variable on the office PC, so no private address is written into the repository; unset = Vite's default check.
+  preview: {
+    allowedHosts: process.env.SHEMER_PREVIEW_HOSTS ? process.env.SHEMER_PREVIEW_HOSTS.split(",") : undefined,
+  },
   plugins: [react(), versionFile(), mode === "development" && componentTagger()].filter(Boolean),
   define: {
     __BUILD_ID__: JSON.stringify(mode === "production" ? BUILD_ID : "dev"),
