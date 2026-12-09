@@ -1623,7 +1623,8 @@ export const PrintableReport = forwardRef<HTMLDivElement, Props>(({ report, sett
               <div style={{ height: 56, width: 200, borderBottom: "1px solid #94a3b8" }} />
             )}
             <div style={{ fontSize: 12, color: "#64748b", marginTop: 4 }}>
-              {[sigName || "חתימת הבודק", fmt.professionalRole, licNum ? `מ.ר ${licNum}` : ""].filter(Boolean).join(" — ")}
+              {/* No licence number here: the stamp beside the signature carries it. */}
+              {[sigName || "חתימת הבודק", fmt.professionalRole].filter(Boolean).join(" — ")}
               {report.signatureDate ? ` • ${report.signatureDate}` : ""}
             </div>
           </div>

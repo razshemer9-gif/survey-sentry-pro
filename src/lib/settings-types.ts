@@ -21,11 +21,11 @@ export function labelForType(type: SurveyType): string {
  * The types whose printed report carries a licence number.
  *
  * The number used to sit among the person's own details, where it said
- * nothing about where it would appear. Only these four layouts print it —
+ * nothing about where it would appear. Only these three layouts print it —
  * the others have registrations of their own, or none — so it is asked for
  * on their screens and nowhere else.
  */
-export const LICENSE_TYPES: readonly SurveyType[] = ["accessibility", "education_safety", "general_safety", "risk_survey"];
+export const LICENSE_TYPES: readonly SurveyType[] = ["accessibility", "education_safety", "general_safety"];
 
 const filled = (v: string | undefined): v is string => !!v && v.trim() !== "";
 
