@@ -77,10 +77,12 @@ describe("what a type's card lists", () => {
       reportFormats: {
         general_safety: { surveyType: "general_safety", licenseNumber: "123" },
         risk_survey: { surveyType: "risk_survey", licenseNumber: "456" },
+        element_stability: { surveyType: "element_stability", licenseNumber: "789" },
       },
     } as unknown as ConsultantSettings;
     expect(typeFacts(s, "general_safety")).toContainEqual({ label: "רישיון", value: "123" });
-    expect(typeFacts(s, "risk_survey").some((f) => f.label === "רישיון")).toBe(false);
+    expect(typeFacts(s, "risk_survey")).toContainEqual({ label: "רישיון", value: "456" });
+    expect(typeFacts(s, "element_stability").some((f) => f.label === "רישיון")).toBe(false);
   });
 
   it("the old shared licence number, where a type has none of its own", () => {
