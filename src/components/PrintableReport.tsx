@@ -134,8 +134,10 @@ function splitLarge(item: Parameters<typeof itemPhotos>[0] & { photoLarge?: bool
   return { regular: all.filter((p) => !p.large), enlarged: all.filter((p) => p.large) };
 }
 
+// data-pdf-page-header: the banner runs across the top of every sheet of the
+// PDF, not only the first — see lib/pdf-generate.
 const HeaderBanner = ({ src, alt = "" }: { src: string; alt?: string }) => (
-  <div style={{ width: "100%", height: BANNER_H, overflow: "hidden", display: "flex", alignItems: "center" }}>
+  <div data-pdf-page-header="" style={{ width: "100%", height: BANNER_H, overflow: "hidden", display: "flex", alignItems: "center" }}>
     <img src={src} alt={alt} crossOrigin="anonymous" style={{ width: "100%", display: "block" }} />
   </div>
 );
@@ -765,7 +767,7 @@ export const PrintableReport = forwardRef<HTMLDivElement, Props>(({ report, sett
           </div>
 
           <div style={{ border: `1px solid ${accent}`, direction: "rtl", fontSize: 12 }}>
-            <div data-pdf-no-break="" style={{ display: "grid", gridTemplateColumns: "44px 2fr 1.3fr", background: "#f0f4ff", fontWeight: 700 }}>
+            <div data-pdf-keep-with-next="" data-pdf-no-break="" style={{ display: "grid", gridTemplateColumns: "44px 2fr 1.3fr", background: "#f0f4ff", fontWeight: 700 }}>
               <div style={{ padding: "8px 6px", textAlign: "center", borderLeft: `1px solid ${accent}` }}>מס'</div>
               <div style={{ padding: "8px 6px", textAlign: "center", borderLeft: `1px solid ${accent}` }}>
                 התאמות נגישות נוספות לפי התקנות, הנדרשות להשלמת רצף הנגישות מפתח העסק ועד לפתח הבניין בו מצוי העסק, אשר לא בוצעו
@@ -923,7 +925,7 @@ export const PrintableReport = forwardRef<HTMLDivElement, Props>(({ report, sett
 
           {/* 3. Elements table — container may span pages; individual rows never split */}
           <div style={{ marginTop: 22, border: `1px solid ${accent}`, direction: "rtl", fontSize: 13 }}>
-            <div data-pdf-no-break="" style={{ display: "grid", gridTemplateColumns: "60px 1.6fr 1fr", background: "#eff6ff", fontWeight: 800 }}>
+            <div data-pdf-keep-with-next="" data-pdf-no-break="" style={{ display: "grid", gridTemplateColumns: "60px 1.6fr 1fr", background: "#eff6ff", fontWeight: 800 }}>
               <div style={{ padding: "8px 6px", borderLeft: `1px solid ${accent}`, textAlign: "center" }}>מס׳ סד׳</div>
               <div style={{ padding: "8px 6px", borderLeft: `1px solid ${accent}`, textAlign: "center" }}>תיאור האלמנט / תמונה</div>
               <div style={{ padding: "8px 6px", textAlign: "center" }}>תקין / לא תקין</div>
@@ -1088,7 +1090,7 @@ export const PrintableReport = forwardRef<HTMLDivElement, Props>(({ report, sett
     // "חוות הדעת של מורשה הנגישות" for one stop's rows, numbered from 1.
     const OpinionTable = ({ items }: { items: BusStopView["items"] }) => (
         <div style={{ borderRight: rule, borderLeft: rule, borderBottom: rule, direction: "rtl", fontSize: 12 }}>
-          <div data-pdf-no-break="" style={{ display: "grid", gridTemplateColumns: cols, background: "#eff6ff", fontWeight: 800, fontSize: 13, borderTop: rule }}>
+          <div data-pdf-keep-with-next="" data-pdf-no-break="" style={{ display: "grid", gridTemplateColumns: cols, background: "#eff6ff", fontWeight: 800, fontSize: 13, borderTop: rule }}>
             <div style={{ ...th, borderLeft: rule, whiteSpace: "nowrap" }}>סעיף</div>
             <div style={{ ...th, gridColumn: "2 / 5", borderLeft: rule }}>הדרישה מהחוק</div>
             <div style={{ ...th, borderLeft: rule }}>ממצא/תמונה</div>
@@ -1191,7 +1193,7 @@ export const PrintableReport = forwardRef<HTMLDivElement, Props>(({ report, sett
 
               <Heading>התחנות שנבדקו</Heading>
               <div style={{ borderRight: rule, borderLeft: rule, borderBottom: rule, direction: "rtl", fontSize: 13 }}>
-                <div data-pdf-no-break="" style={{ display: "grid", gridTemplateColumns: stopCols, background: "#eff6ff", fontWeight: 800, borderTop: rule }}>
+                <div data-pdf-keep-with-next="" data-pdf-no-break="" style={{ display: "grid", gridTemplateColumns: stopCols, background: "#eff6ff", fontWeight: 800, borderTop: rule }}>
                   <div style={{ ...th, borderLeft: rule }}>תחנה</div>
                   <div style={{ ...th, borderLeft: rule }}>מס׳ התחנה</div>
                   <div style={{ ...th, borderLeft: rule }}>סוג התחנה</div>
@@ -1385,9 +1387,12 @@ export const PrintableReport = forwardRef<HTMLDivElement, Props>(({ report, sett
     return (
       <div ref={ref} dir="rtl" lang="he" data-pdf-page-numbers=""
         style={{ width: "794px", background: "#ffffff", color: ink, fontFamily: "Heebo, Assistant, sans-serif" }}>
-        <section style={{ padding: "32px 48px 36px" }}>
-          {/* The heading, as the form sets it, and the logo beside it. */}
-          <div data-pdf-no-break="" style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 24, paddingBottom: 14, borderBottom: `2px solid ${ink}` }}>
+        {/* The heading, as the form sets it, and the logo beside it. It runs
+            across the top of every sheet (data-pdf-page-header — see
+            lib/pdf-generate), so it stands outside the padded section and
+            carries the page margins itself. */}
+        <div data-pdf-page-header="" style={{ padding: "32px 48px 0" }}>
+          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 24, paddingBottom: 14, borderBottom: `2px solid ${ink}` }}>
             <div>
               <h1 style={{ margin: 0, fontSize: 30, fontWeight: 800, lineHeight: 1.2 }}>{SAFETY_CONTROLLER_TITLE}</h1>
               <div style={{ marginTop: 8, fontSize: 15, fontWeight: 700, lineHeight: 1.5 }}>{SAFETY_CONTROLLER_SUBTITLE}</div>
@@ -1398,6 +1403,8 @@ export const PrintableReport = forwardRef<HTMLDivElement, Props>(({ report, sett
                 style={{ maxHeight: 90, maxWidth: 190, width: "auto", height: "auto", display: "block", flexShrink: 0 }} />
             )}
           </div>
+        </div>
+        <section style={{ padding: "0 48px 36px" }}>
 
           <div data-pdf-no-break="" style={{ marginTop: 22, display: "grid", gridTemplateColumns: "1fr 1fr", border: rule, borderTop: "none" }}>
             <div style={{ gridColumn: "1 / -1" }}><Detail label="האתר" value={report.placeName} /></div>
@@ -1409,7 +1416,7 @@ export const PrintableReport = forwardRef<HTMLDivElement, Props>(({ report, sett
           </div>
 
           <div style={{ marginTop: 22, border: rule, borderTop: "none", fontSize: 12.5 }}>
-            <div data-pdf-no-break="" style={{ display: "grid", gridTemplateColumns: cols, borderTop: rule, background: ink, color: "#ffffff", fontWeight: 800, fontSize: 13 }}>
+            <div data-pdf-keep-with-next="" data-pdf-no-break="" style={{ display: "grid", gridTemplateColumns: cols, borderTop: rule, background: ink, color: "#ffffff", fontWeight: 800, fontSize: 13 }}>
               <div style={{ padding: "8px 10px", borderLeft: "1px solid #ffffff55" }}>תת נושא</div>
               <div style={{ padding: "8px 4px", borderLeft: "1px solid #ffffff55", textAlign: "center" }}>מצב</div>
               <div style={{ padding: "8px 10px" }}>ממצאים ותמונות</div>
@@ -1523,7 +1530,7 @@ export const PrintableReport = forwardRef<HTMLDivElement, Props>(({ report, sett
               neither is left out before it gets here, by printableHazards. */}
           {riskHazards.length > 0 ? (
             <div style={{ marginTop: 4, border: `1px solid ${accent}`, direction: "rtl", fontSize: 13 }}>
-              <div data-pdf-no-break="" style={{ display: "grid", gridTemplateColumns: "56px 1fr 1fr", background: "#eff6ff", fontWeight: 800 }}>
+              <div data-pdf-keep-with-next="" data-pdf-no-break="" style={{ display: "grid", gridTemplateColumns: "56px 1fr 1fr", background: "#eff6ff", fontWeight: 800 }}>
                 <div style={{ padding: "8px 6px", borderLeft: `1px solid ${accent}`, textAlign: "center" }}>מס׳</div>
                 <div style={{ padding: "8px 6px", borderLeft: `1px solid ${accent}`, textAlign: "center" }}>תמונה</div>
                 <div style={{ padding: "8px 6px", textAlign: "center" }}>תיאור המפגע</div>
@@ -1760,7 +1767,7 @@ export const PrintableReport = forwardRef<HTMLDivElement, Props>(({ report, sett
           <div style={{ fontSize: 12, marginBottom: 10 }}>על הבודק למלא את הטבלה בהתאם לאישורים שהוצגו בפניו:</div>
 
           <div data-pdf-no-break="" style={{ direction: "rtl", border: "1px solid #000000", fontSize: 11 }}>
-            <div style={{ display: "grid", gridTemplateColumns: "40px 1.3fr 1.3fr 1fr 80px 95px 115px", background: "#ffffff", fontWeight: 700 }}>
+            <div data-pdf-keep-with-next="" style={{ display: "grid", gridTemplateColumns: "40px 1.3fr 1.3fr 1fr 80px 95px 115px", background: "#ffffff", fontWeight: 700 }}>
               <div style={{ padding: "6px 4px", borderLeft: "1px solid #000000", textAlign: "center" }}>מספר</div>
               <div style={{ padding: "6px 4px", borderLeft: "1px solid #000000", textAlign: "center" }}>נושא האישור</div>
               <div style={{ padding: "6px 4px", borderLeft: "1px solid #000000", textAlign: "center" }}>הגורם המאשר</div>
@@ -1826,7 +1833,7 @@ export const PrintableReport = forwardRef<HTMLDivElement, Props>(({ report, sett
           <div style={{ fontSize: 12, marginBottom: 10 }}>פירוט הפעולות שיינקטו (להלן-פעולות מתקנות) לתיקון הפערים ביחס לדרישות הבטיחות, שמפעיל המסגרת התחייב ליישמן בלוחות הזמנים המפורטים בטבלה הבאה:</div>
 
           <div style={{ direction: "rtl", border: "1px solid #000000", fontSize: 11 }}>
-            <div style={{ display: "grid", gridTemplateColumns: "40px 1fr 1.1fr 1.1fr 150px", background: "#ffffff", fontWeight: 700 }}>
+            <div data-pdf-keep-with-next="" style={{ display: "grid", gridTemplateColumns: "40px 1fr 1.1fr 1.1fr 150px", background: "#ffffff", fontWeight: 700 }}>
               <div style={{ padding: "6px 4px", borderLeft: "1px solid #000000", textAlign: "center" }}>מספר</div>
               <div style={{ padding: "6px 4px", borderLeft: "1px solid #000000", textAlign: "center" }}>הדרישה</div>
               <div style={{ padding: "6px 4px", borderLeft: "1px solid #000000", textAlign: "center" }}>מהות הפער</div>
@@ -2070,8 +2077,9 @@ export const PrintableReport = forwardRef<HTMLDivElement, Props>(({ report, sett
       <div ref={ref} dir="rtl" lang="he"
         style={{ width: "794px", background: "#ffffff", color: "#0f172a", fontFamily: "Heebo, Assistant, sans-serif" }}>
 
-        {/* Header */}
-        <div style={{ padding: "32px 48px 20px", textAlign: "center", borderBottom: `3px solid ${headerColor}` }}>
+        {/* Header — runs across the top of every sheet (data-pdf-page-header,
+            see lib/pdf-generate). */}
+        <div data-pdf-page-header="" style={{ padding: "32px 48px 20px", textAlign: "center", borderBottom: `3px solid ${headerColor}` }}>
           <h1 style={{ fontSize: 26, fontWeight: 800, color: headerColor, margin: "0 0 8px" }}>
             {fmt.reportTitle || "הבטחת תנאים בטיחותיים במוסדות חינוך"}
           </h1>
@@ -2147,7 +2155,7 @@ export const PrintableReport = forwardRef<HTMLDivElement, Props>(({ report, sett
         {/* Findings table */}
         <div style={{ padding: "0 48px 48px" }}>
           {/* Column headers */}
-          <div style={{ display: "grid", gridTemplateColumns: COL }}>
+          <div data-pdf-keep-with-next="" style={{ display: "grid", gridTemplateColumns: COL }}>
             <div style={TH}>מס״ד</div>
             <div style={TH}>תחום הבדיקה</div>
             <div style={TH}>סעיף</div>
@@ -2160,7 +2168,7 @@ export const PrintableReport = forwardRef<HTMLDivElement, Props>(({ report, sett
             if (!items.length) return null;
             return (
               <div key={p}>
-                <div style={{ background: bg, color, fontWeight: 800, fontSize: 14, padding: "9px 14px", border: `2px solid ${border}`, marginTop: 8, marginBottom: 2 }}>
+                <div data-pdf-keep-with-next="" style={{ background: bg, color, fontWeight: 800, fontSize: 14, padding: "9px 14px", border: `2px solid ${border}`, marginTop: 8, marginBottom: 2 }}>
                   {label}
                 </div>
                 {items.map(item => renderTableRow(item, report.items.indexOf(item)))}
@@ -2170,7 +2178,7 @@ export const PrintableReport = forwardRef<HTMLDivElement, Props>(({ report, sett
 
           {groupsNone.length > 0 && (
             <div>
-              <div style={{ background: "#f8fafc", color: "#334155", fontWeight: 800, fontSize: 14, padding: "9px 14px", border: "2px solid #e2e8f0", marginTop: 8, marginBottom: 2 }}>
+              <div data-pdf-keep-with-next="" style={{ background: "#f8fafc", color: "#334155", fontWeight: 800, fontSize: 14, padding: "9px 14px", border: "2px solid #e2e8f0", marginTop: 8, marginBottom: 2 }}>
                 ממצאים נוספים
               </div>
               {groupsNone.map(item => renderTableRow(item, report.items.indexOf(item)))}
@@ -2227,7 +2235,7 @@ export const PrintableReport = forwardRef<HTMLDivElement, Props>(({ report, sett
           <div data-pdf-page-break="" style={{ padding: "0 56px", marginTop: 24 }}>
             <h3 style={{ margin: "0 0 12px", fontSize: 20, fontWeight: 800, color: headerColor }}>טבלת בדיקות נוספות</h3>
             <div style={{ border: `1px solid ${headerColor}`, borderRadius: 6, overflow: "hidden", direction: "rtl" }}>
-              <div style={{ display: "flex", backgroundColor: headerColor, color: "#ffffff", fontWeight: 700, fontSize: 13 }}>
+              <div data-pdf-keep-with-next="" style={{ display: "flex", backgroundColor: headerColor, color: "#ffffff", fontWeight: 700, fontSize: 13 }}>
                 <div style={{ width: 40, padding: "10px 8px", textAlign: "center", borderLeft: "1px solid rgba(255,255,255,0.3)" }}>מס'</div>
                 <div style={{ flex: 2, padding: "10px 10px", textAlign: "right", borderLeft: "1px solid rgba(255,255,255,0.3)" }}>תחום הבדיקה</div>
                 <div style={{ flex: 2, padding: "10px 10px", textAlign: "right", borderLeft: "1px solid rgba(255,255,255,0.3)" }}>תדירות</div>
@@ -2471,7 +2479,7 @@ export const PrintableReport = forwardRef<HTMLDivElement, Props>(({ report, sett
                 return [
                   <div
                     key={`group-${String(priority ?? "none")}`}
-                    style={{ padding: "10px 18px", background: bg, border: `2px solid ${border}`, borderRadius: 10, display: "flex", alignItems: "center", gap: 10, marginBottom: -4 }}
+                    data-pdf-keep-with-next="" style={{ padding: "10px 18px", background: bg, border: `2px solid ${border}`, borderRadius: 10, display: "flex", alignItems: "center", gap: 10, marginBottom: -4 }}
                   >
                     <div style={{ width: 14, height: 14, borderRadius: "50%", background: color, flexShrink: 0 }} />
                     <span style={{ fontSize: 16, fontWeight: 800, color }}>{label}</span>

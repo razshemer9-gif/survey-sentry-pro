@@ -4,7 +4,7 @@
 import jsPDF from "jspdf";
 import html2canvas from "html2canvas";
 import { isMobileDevice } from "./pdf";
-import { computeSlices } from "./pdf-slices";
+import { A4_H_MM, A4_W_MM, a4ContentHeightPx, computeSlices, keepWithNext, type NoBreakCard } from "./pdf-slices";
 
 /**
  * How long one step of drawing may take before the report is given up on.
@@ -32,6 +32,66 @@ function withDeadline<T>(work: Promise<T>, ms: number, what: string): Promise<T>
     }, ms);
   });
   return Promise.race([work, late]).finally(() => clearTimeout(timer));
+}
+
+/**
+ * The boxes a page break must not cut through, although the layout never
+ * marked them with [data-pdf-no-break].
+ *
+ * While a page was as tall as the device could rasterize, a report had one
+ * break or none, and marking the cards by hand was enough. On sheets of A4 a
+ * report breaks every 1122px, and the break finds whatever was left unmarked:
+ * a row of a table, the column headers above it, a line of a paragraph. So
+ * nothing that holds a line of text or a picture is left to chance:
+ *
+ *  - it is kept whole together with the row it sits in — its <tr>, or the
+ *    small flex/grid boxes around it, which is how the tables here are built
+ *    (a row is a grid, its cells the grid's children) — so a row that does
+ *    not fit goes to the next sheet whole;
+ *  - a paragraph too long to be treated as one box may still run over the
+ *    break, but only between two of its lines, never through one.
+ */
+function unmarkedBoxes(root: HTMLElement, pageH: number, rel: (r: DOMRect) => NoBreakCard): NoBreakCard[] {
+  const small = pageH / 2;
+  const out: NoBreakCard[] = [];
+  const done = new Set<Element>();
+  const isRowBox = (el: HTMLElement) => /^(inline-)?(flex|grid)$/.test(getComputedStyle(el).display);
+  const take = (el: Element): boolean => {
+    if (done.has(el)) return true;
+    const r = el.getBoundingClientRect();
+    if (r.height <= 0.5 || r.height > pageH) return false;
+    done.add(el);
+    out.push(rel(r));
+    return true;
+  };
+
+  const walker = document.createTreeWalker(root, NodeFilter.SHOW_ELEMENT);
+  for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+    const el = node as HTMLElement;
+    const isImg = el.tagName === "IMG";
+    const texts = isImg ? [] : Array.from(el.childNodes).filter((c) => c.nodeType === Node.TEXT_NODE && c.textContent?.trim());
+    if (!isImg && texts.length === 0) continue;
+    if (el.closest("[data-pdf-no-break]")) continue; // the layout already keeps it whole
+    const h = el.getBoundingClientRect().height;
+    if (h <= 0.5) continue; // not drawn: the running header and footer, taken out of the flow
+
+    let row: HTMLElement = el;
+    const tr = el.closest("tr");
+    if (tr && root.contains(tr)) {
+      row = tr as HTMLElement;
+    } else {
+      for (let p = el.parentElement; p && p !== root && isRowBox(p) && p.getBoundingClientRect().height <= small; p = p.parentElement) row = p;
+    }
+    if (row !== el && take(row)) continue;
+    if ((isImg || h <= small) && take(el)) continue;
+
+    const range = document.createRange();
+    for (const t of texts) {
+      range.selectNodeContents(t);
+      for (const r of Array.from(range.getClientRects())) if (r.height > 0.5) out.push(rel(r));
+    }
+  }
+  return out;
 }
 
 /**
@@ -108,38 +168,60 @@ export async function generateReportPdf(
 
   const PX_TO_MM = 25.4 / 96;
 
-  // ── Closing footer (opt-in) ──────────────────────────────────────────────
-  // A report may mark one element with [data-pdf-page-footer]. When present we
-  // capture it once, remove it from the sliced content flow, and stamp it at
-  // the foot of the LAST page — it closes the report rather than running along
-  // the bottom of every page, which is how it read when a long report spilled
-  // onto another page. Reports without such an element are unaffected.
-  // This is a single small strip of text (a header row or two), captured
-  // once regardless of how many pages the report has — nowhere near iOS
-  // Safari's canvas-size limits even at a high scale — so unlike the main
-  // content slices, there's no reason to cap it lower on mobile.
-  const scaleForFooter = 2;
-  const footerEl = element.querySelector<HTMLElement>("[data-pdf-page-footer]");
-  let footerData: string | null = null;
-  let footerHpx = 0;
+  // ── Running header and footer (opt-in) ───────────────────────────────────
+  // A report may mark one element with [data-pdf-page-header] and one with
+  // [data-pdf-page-footer]. Each is captured once, taken out of the sliced
+  // content flow, and drawn on EVERY sheet: the header across the top and the
+  // footer across the foot, like the letterhead of a printed document.
+  //
+  // The footer used to be stamped on the last page only, and there was no
+  // running header at all. That suited a page that was as tall as its
+  // content; now that every page is a sheet of A4 a report runs to several of
+  // them, and a sheet carrying neither the banner nor the company's details
+  // reads as a loose page that has fallen out of some other document.
+  //
+  // Both are small strips, captured once however many pages the report has —
+  // nowhere near iOS Safari's canvas limits even at this scale — so unlike
+  // the content slices there is no reason to cap them lower on a phone.
   const GAP_PX = 6;
-  if (footerEl) {
-    footerHpx = Math.ceil(footerEl.getBoundingClientRect().height);
-    const fCanvas = await withDeadline(html2canvas(footerEl, {
-      scale: scaleForFooter,
+  const captureStrip = async (el: HTMLElement | null, what: string) => {
+    if (!el) return { canvas: null as HTMLCanvasElement | null, hpx: 0 };
+    const hpx = Math.ceil(el.getBoundingClientRect().height);
+    const canvas = await withDeadline(html2canvas(el, {
+      scale: 2,
       backgroundColor: "#ffffff",
       useCORS: true,
       windowWidth: element.scrollWidth,
       width: element.scrollWidth,
-      height: footerHpx,
-    }), CAPTURE_TIMEOUT_MS, "footer capture");
-    footerData = fCanvas.toDataURL("image/jpeg", 0.95);
-    // Remove from content flow so it isn't rendered inline in the slices.
-    footerEl.style.display = "none";
+      height: hpx,
+    }), CAPTURE_TIMEOUT_MS, `${what} capture`);
+    return { canvas, hpx };
+  };
+  const headerEl = element.querySelector<HTMLElement>("[data-pdf-page-header]");
+  const footerEl = element.querySelector<HTMLElement>("[data-pdf-page-footer]");
+  // Both are captured while still in place and only then removed: a strip
+  // captured after its neighbour has gone is captured in the wrong place.
+  const { canvas: headerCanvas, hpx: headerHpx } = await captureStrip(headerEl, "header");
+  const { canvas: footerCanvas, hpx: footerHpx } = await captureStrip(footerEl, "footer");
+  // Out of the content flow, so neither is drawn inline in the slices too.
+  if (headerEl) headerEl.style.display = "none";
+  if (footerEl) footerEl.style.display = "none";
+  if (headerEl || footerEl) {
     await new Promise<void>((r) => requestAnimationFrame(() => requestAnimationFrame(() => r())));
   }
-  const footerHmm = footerHpx * PX_TO_MM;
-  const gapMm = footerEl ? GAP_PX * PX_TO_MM : 0;
+  // What every sheet gives up at its head and at its foot: to a strip and the
+  // gap beside it, or, where the report has no strip there, to a margin.
+  //
+  // The margin is there because a slice fills its sheet to the last pixel, and
+  // paper has no such thing: a printer leaves some 4mm of every edge blank,
+  // so the last row on a full page would be printed with its foot missing.
+  // The first sheet needs none at its head — the layout opens with a padding
+  // of its own — so only continuation sheets are pushed down by it.
+  const MARGIN_PX     = 30; // ≈ 8mm
+  const FOOT_INSET_PX = 12; // under the footer, which otherwise sits on the edge
+  const headerBandPx = headerEl ? headerHpx + GAP_PX : MARGIN_PX;
+  const footerBandPx = footerEl ? footerHpx + GAP_PX + FOOT_INSET_PX : MARGIN_PX;
+  const reservedPx   = headerBandPx + footerBandPx;
 
   // ── Numeric page numbers (opt-in) ────────────────────────────────────────
   // A report may mark its root with [data-pdf-page-numbers]. jsPDF's built-in
@@ -163,32 +245,49 @@ export async function generateReportPdf(
   const scale    = isMobile ? 1.5 : 2;
   const MAX_PX   = isMobile ? 3_500_000 : 14_000_000;
   const MAX_H    = isMobile ? 3_500     : 7_000;
-  // Reserve room for the footer so content + footer stays within the canvas cap.
-  const PAGE_H   = Math.max(200, Math.min(MAX_H, Math.floor(MAX_PX / (elWidth * scale))) - footerHpx - GAP_PX);
+  // The page is a sheet of A4 (see ./pdf-slices), not whatever this device can
+  // hold in one capture — that is what printed one report as a single 1231mm
+  // page on a desktop and as two pages of other heights on a phone. The caps
+  // above stay as a ceiling, so a device that cannot rasterize a whole sheet
+  // still gets a shorter slice rather than a blank one; an A4 slice is well
+  // inside both, so in practice they no longer decide anything.
+  //
+  // The header and the footer run on every sheet, so every sheet gives up
+  // their height, and the slice fills what is left between the two.
+  const deviceMaxH = Math.min(MAX_H, Math.floor(MAX_PX / (elWidth * scale)));
+  const PAGE_H     = Math.min(
+    a4ContentHeightPx(reservedPx),
+    Math.max(200, deviceMaxH - reservedPx),
+  );
 
-  // Content height without the (now hidden) footer.
-  const contentHeight = footerEl ? element.scrollHeight : elHeight;
+  // Content height without the (now hidden) header and footer.
+  const contentHeight = headerEl || footerEl ? element.scrollHeight : elHeight;
 
-  // Positions of [data-pdf-no-break] cards relative to the element's top.
-  // Must be computed before any marginTop manipulation.
-  const elTop    = element.getBoundingClientRect().top;
-  const noBreaks = Array.from(
-    element.querySelectorAll<HTMLElement>("[data-pdf-no-break]"),
-  ).map((el) => {
-    const r = el.getBoundingClientRect();
-    return { top: r.top - elTop, bottom: r.bottom - elTop };
-  });
+  // ── What a page break must not cut through ───────────────────────────────
+  // Offsets from the element's top; measured before any marginTop manipulation.
+  const elTop = element.getBoundingClientRect().top;
+  const rel   = (r: DOMRect): NoBreakCard => ({ top: r.top - elTop, bottom: r.bottom - elTop });
+  // What the layout marks itself…
+  const marked = Array.from(element.querySelectorAll<HTMLElement>("[data-pdf-no-break]"))
+    .map((el) => rel(el.getBoundingClientRect()));
+  // …every other row, picture and line of text…
+  const unmarked = unmarkedBoxes(element, PAGE_H, rel);
+  // …and each heading together with what it introduces: the real headings,
+  // and what the layout marks as one — the column headers of a table, the
+  // band that opens a group of findings ([data-pdf-keep-with-next]).
+  const keepers = Array.from(element.querySelectorAll<HTMLElement>("[data-pdf-keep-with-next], h1, h2, h3, h4, h5, h6"))
+    .map((el) => rel(el.getBoundingClientRect()))
+    .filter((b) => b.bottom - b.top > 0.5);
+  const noBreaks = keepWithNext([...marked, ...unmarked], keepers, PAGE_H);
 
   // Positions of [data-pdf-page-break] elements — force a new page to start here.
   const pageBreaks = Array.from(
     element.querySelectorAll<HTMLElement>("[data-pdf-page-break]"),
   ).map((el) => el.getBoundingClientRect().top - elTop);
 
-  const slices = computeSlices({ contentHeight, pageH: PAGE_H, noBreaks, pageBreaks });
+  const slices = computeSlices({ contentHeight, pageH: PAGE_H, noBreaks, pageBreaks, dropBlank: true });
 
-  console.log(`[PDF] scale=${scale}, PAGE_H=${PAGE_H}px, slices=${slices.length}, total=${contentHeight}px, footer=${footerHpx}px`);
-
-  const pageWmm  = elWidth * PX_TO_MM;
+  console.log(`[PDF] scale=${scale}, PAGE_H=${PAGE_H}px, slices=${slices.length}, total=${contentHeight}px, header=${headerHpx}px, footer=${footerHpx}px`);
 
   // ── Capture each slice via the "marginTop slide" technique ───────────────
   // The container (#pdf-print-mount) is position:fixed; top:100vh — always
@@ -207,13 +306,6 @@ export async function generateReportPdf(
   try {
     for (let i = 0; i < slices.length; i++) {
       const { top: pageTop, height: pageH } = slices[i];
-      const contentHmm = pageH * PX_TO_MM;
-      // Only the closing page carries the footer, so only it is taller by the
-      // footer + gap. Pages are sized to their own slice, so the others simply
-      // end where their content does — no band is held open for a footer that
-      // is not drawn on them.
-      const drawFooterHere = !!footerData && i === slices.length - 1;
-      const pageHmm = contentHmm + (drawFooterHere ? gapMm + footerHmm : 0);
 
       container.style.overflow = "hidden";
       container.style.height   = pageH + "px";
@@ -233,42 +325,70 @@ export async function generateReportPdf(
         height:          pageH,
       }), CAPTURE_TIMEOUT_MS, `page ${i + 1} capture`);
 
-      const imgData = canvas.toDataURL("image/jpeg", 0.95);
+      // ── Lay the sheet out ────────────────────────────────────────────────
+      // One canvas per sheet, the size of the sheet: the header across the
+      // top, this page's slice under it, the footer across the foot. The PDF
+      // page is this one image, and so is the page the consultant reads in
+      // the app before sending — so what is reviewed stays exactly what is
+      // sent, banner and footer included. (When the footer was stamped into
+      // the PDF on its own, the page shown in the app did not have it.)
+      const sheet = document.createElement("canvas");
+      sheet.width  = canvas.width;
+      sheet.height = Math.round(canvas.width * A4_H_MM / A4_W_MM);
+      const ctx = sheet.getContext("2d");
+      if (!ctx) throw new Error("[PDF] no 2d context for the sheet");
+      const k = sheet.width / elWidth; // canvas pixels per CSS pixel
+      ctx.fillStyle = "#ffffff";
+      ctx.fillRect(0, 0, sheet.width, sheet.height);
+
+      if (headerCanvas) ctx.drawImage(headerCanvas, 0, 0, sheet.width, headerHpx * k);
+      if (footerCanvas) ctx.drawImage(footerCanvas, 0, sheet.height - (footerHpx + FOOT_INSET_PX) * k, sheet.width, footerHpx * k);
+
+      // The slice goes between the two bands at 1:1. A card taller than the
+      // room between them is never cut (see ./pdf-slices), so a slice can
+      // still overrun it; that one is scaled down to fit, and centred, rather
+      // than clipped or drawn over the footer. Every other page draws at 1:1.
+      const roomPx = sheet.height / k - reservedPx;
+      const fit    = pageH > roomPx ? roomPx / pageH : 1;
+      const drawW  = canvas.width * fit;
+      const drawH  = canvas.height * fit;
+      const headPx = headerEl || i > 0 ? headerBandPx : 0; // see MARGIN_PX
+      ctx.drawImage(canvas, (sheet.width - drawW) / 2, headPx * k, drawW, drawH);
+
+      const imgData = sheet.toDataURL("image/jpeg", 0.95);
       pages.push(imgData);
 
-      // jsPDF's [w, h] format array must match the orientation label it's
-      // given, or jsPDF "corrects" it by swapping w/h — e.g. asking for
-      // "portrait" with a slice shorter than it is wide (any section that
-      // doesn't fill a full page) silently swaps to [h, w], while the image
-      // is still placed using the original pageWmm/contentHmm, so the right
-      // side of the content lands outside the now-narrower page and gets
-      // clipped. Every one of our slices is conceptually a portrait page —
-      // just label it "landscape" whenever it happens to be wider than tall
-      // so jsPDF's swap-correction never fires and the MediaBox always
-      // matches exactly what was drawn.
-      const pageOrientation = pageHmm < pageWmm ? "landscape" : "portrait";
+      // Hand the pixels back at once. iOS Safari counts every live canvas
+      // against one budget for the tab, and a long report would otherwise
+      // hold two per page until the garbage collector got round to them.
+      canvas.width = canvas.height = 0;
+      sheet.width  = sheet.height  = 0;
+
+      // Every page is the same sheet, so jsPDF's "correct the format to match
+      // the orientation label" behaviour cannot fire any more: it used to swap
+      // w/h on any slice wider than it was tall — a section that didn't fill a
+      // page — and clip the right side of the content. 297mm is always taller
+      // than 210mm.
       if (i === 0) {
         pdf = new jsPDF({
-          orientation: pageOrientation,
+          orientation: "portrait",
           unit:        "mm",
-          format:      [pageWmm, pageHmm],
+          format:      [A4_W_MM, A4_H_MM],
         });
       } else {
-        (pdf as any).addPage([pageWmm, pageHmm], pageOrientation);
+        (pdf as any).addPage([A4_W_MM, A4_H_MM], "portrait");
       }
 
-      pdf.addImage(imgData, "JPEG", 0, 0, pageWmm, contentHmm, undefined, "FAST");
+      pdf.addImage(imgData, "JPEG", 0, 0, A4_W_MM, A4_H_MM, undefined, "FAST");
 
-      // Stamp the closing footer, on the last page only.
-      if (drawFooterHere) {
-        pdf.addImage(footerData!, "JPEG", 0, contentHmm + gapMm, pageWmm, footerHmm, undefined, "FAST");
-      }
-
-      // Digits-only page indicator (see comment above showPageNumbers).
+      // Digits-only page indicator (see comment above showPageNumbers). It
+      // sits at the foot of the sheet, the same place on every page: in the
+      // bottom margin, or just above the footer on a report that has one.
       if (showPageNumbers && slices.length > 1) {
         pdf.setFontSize(9);
         pdf.setTextColor(140, 140, 140);
-        pdf.text(`${i + 1} / ${slices.length}`, pageWmm / 2, pageHmm - 4, { align: "center" });
+        const numberY = footerEl ? A4_H_MM - footerBandPx * PX_TO_MM - 1 : A4_H_MM - 3.5;
+        pdf.text(`${i + 1} / ${slices.length}`, A4_W_MM / 2, numberY, { align: "center" });
       }
     }
   } finally {
@@ -276,6 +396,7 @@ export async function generateReportPdf(
     container.style.overflow = savedOverflow;
     container.style.height   = savedHeight;
     element.style.marginTop  = savedMarginTop;
+    if (headerEl) headerEl.style.display = "";
     if (footerEl) footerEl.style.display = "";
   }
 
