@@ -9,7 +9,7 @@ import { PhotoPicker } from "@/components/PhotoPicker";
 import { Row, RowInput } from "@/components/settings/Rows";
 import { ChoiceGroup, Hint, PageHeader, Section, SectionAction } from "@/components/ds";
 import { useSettings } from "@/hooks/use-settings";
-import { LICENSE_TYPES, SETTINGS_TYPES, WELFARE_QUALIFICATIONS, labelForType } from "@/lib/settings-types";
+import { LICENSE_TYPES, SETTINGS_TYPES, labelForType } from "@/lib/settings-types";
 import { ELEMENT_STABILITY_DEFAULT_TERMS } from "@/lib/element-stability";
 import { BUS_STOP_DEFAULT_REGULATION, BUS_STOP_DEFAULT_REQUIREMENTS, BusStopRequirement } from "@/lib/bus-stop";
 import { SurveyReportFormat, SurveyType } from "@/lib/types";
@@ -206,16 +206,14 @@ export default function SettingsType() {
           );
         })()}
 
-        {/* The welfare form prints no free-text role: the inspector's standing
-            is the qualification ticked under הגדרת הכשירות below. */}
-        {id !== "accessibility_form_8" && id !== "bus_stop_accessibility" && id !== "safety_controller" && id !== "welfare_inspection" && (
+        {id !== "accessibility_form_8" && id !== "bus_stop_accessibility" && id !== "safety_controller" && (
           <>
             <Section title="בדוח" flush>
               <Row label="תפקיד / הסמכה">
                 <RowInput
                   value={fmt.professionalRole ?? ""}
                   onChange={(v) => upd({ professionalRole: v || undefined })}
-                  placeholder='מורשה נגישות מתו"ס'
+                  placeholder={id === "welfare_inspection" ? "עורך מבדקים במוסדות חינוך" : 'מורשה נגישות מתו"ס'}
                 />
               </Row>
               {/* Only the layouts that print it. An account that filled the
@@ -253,17 +251,6 @@ export default function SettingsType() {
                   dir="ltr" inputMode="numeric" placeholder="10"
                 />
               </Row>
-            </Section>
-            <Section title="הגדרת הכשירות">
-              <ChoiceGroup
-                layout="column"
-                clearable
-                label="הגדרת הכשירות"
-                value={fmt.welfareQualification}
-                onChange={(v) => upd({ welfareQualification: v })}
-                options={(Object.entries(WELFARE_QUALIFICATIONS) as [keyof typeof WELFARE_QUALIFICATIONS, string][])
-                  .map(([value, label]) => ({ value, label }))}
-              />
             </Section>
           </>
         )}

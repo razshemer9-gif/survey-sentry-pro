@@ -38,9 +38,26 @@ export function welfareInspectorPrefill(settings: ConsultantSettings): Partial<S
   if (settings.yearsExperience?.trim()) {
     prefill.welfareInspectorYearsExperience = settings.yearsExperience.trim();
   }
-  if (fmt?.welfareQualification) prefill.welfareQualification = fmt.welfareQualification;
+  // Settings ask for the role in words only; the form's tick box is read
+  // from them. A choice saved before that box left settings still counts.
+  const qualification = qualificationFromRole(fmt?.professionalRole) ?? fmt?.welfareQualification;
+  if (qualification) prefill.welfareQualification = qualification;
   if (fmt?.welfareRegistrationNum?.trim()) prefill.welfareRegistrationNum = fmt.welfareRegistrationNum.trim();
   return prefill;
+}
+
+/**
+ * Which of the form's three qualification boxes a free-text role means.
+ * Undefined when the words name none of them — the box is then left for the
+ * report itself.
+ */
+export function qualificationFromRole(role?: string): SurveyReport["welfareQualification"] {
+  const r = role?.trim() ?? "";
+  if (!r) return undefined;
+  if (r.includes("מהנדס")) return "safety_engineer";
+  if (r.includes("ממונה")) return "safety_officer";
+  if (/עורך|מבדק|חינוך/.test(r)) return "school_safety_inspector";
+  return undefined;
 }
 
 /**
