@@ -81,7 +81,8 @@ export interface EventElement {
  * without it is a legacy project and keeps the old fields and checks.
  */
 export interface EventDetails {
-  form?: 2;
+  /** 2 = the event form; "storage" = the storage-system form (a storage project only, storageForm.ts). */
+  form?: 2 | "storage";
   products?: { plan?: boolean; binder?: boolean };
   date_mode?: "date" | "single" | "range" | "multi" | "multi_year";
   date_to?: string;
@@ -144,6 +145,21 @@ export interface EventDetails {
   place_ev_staging?: Placement;
   place_info_point?: Placement;
   place_crowd_buffer?: Placement;
+  // Storage-system form (owner, 9.12.2026): a project of type "storage" only.
+  gush?: string;
+  helka?: string;
+  migrash?: string;
+  client_name?: string;
+  /** ח.פ / ע.מ of the client, digits. */
+  client_number?: string;
+  client_address?: string;
+  units?: Maybe<number>;
+  kwh_per_unit?: Maybe<number>;
+  /** Maker and model of the system. */
+  maker?: string;
+  location?: Maybe<"outdoor_near" | "outdoor_far" | "roof" | "indoor">;
+  /** The 3" hydrant: marked in the drawing instructions, or the office finds one. */
+  hydrant?: Maybe<"marked" | "you_place">;
 }
 
 export type FileRole =
@@ -256,6 +272,7 @@ export interface Person {
 
 /** The mass event is the first type the app opens (stage 4). */
 export const MASS_EVENT = "mass_event";
+export const STORAGE = "storage";
 
 const db = () => supabase.schema("projects");
 

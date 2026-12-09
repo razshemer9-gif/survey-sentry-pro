@@ -53,7 +53,7 @@ const YNU = [
 ];
 
 /** "לא ידוע" beside a box: on, the box empties and the answer is an explicit unknown. */
-function UnknownChip({ on, onToggle }: { on: boolean; onToggle: (on: boolean) => void }) {
+export function UnknownChip({ on, onToggle }: { on: boolean; onToggle: (on: boolean) => void }) {
   return (
     <button
       type="button"
@@ -68,7 +68,7 @@ function UnknownChip({ on, onToggle }: { on: boolean; onToggle: (on: boolean) =>
 }
 
 /** A whole number, or "לא ידוע". Empty = not entered. */
-function NumberBox({ value, onChange, unknown = true, placeholder = "מספר", max = 1_000_000, decimals }: {
+export function NumberBox({ value, onChange, unknown = true, placeholder = "מספר", max = 1_000_000, decimals }: {
   value: Maybe<number> | undefined; onChange: (v: Maybe<number> | undefined) => void; unknown?: boolean;
   placeholder?: string; max?: number; decimals?: boolean;
 }) {

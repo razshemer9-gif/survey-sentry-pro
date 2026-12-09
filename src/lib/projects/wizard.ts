@@ -20,18 +20,22 @@ import {
 
 export type Category =
   | "general" | "time" | "crowd" | "elements" | "activities" | "gates" | "power" | "services" | "surroundings" | "licensing"
-  | "officials" | "files" | "notes" | "summary";
+  | "officials" | "files" | "notes" | "summary"
+  // the storage form
+  | "site" | "client" | "system";
 
 export const CATEGORY_TITLE: Record<Category, string> = {
   general: "פרטים כלליים", time: "מועד ושעות", crowd: "קהל", elements: "מתקנים ואלמנטים", activities: "פעילויות ואלכוהול",
   gates: "כניסות, יציאות ומושבים", power: "חשמל ותאורה", services: "שירותים והגעה", surroundings: "השטח וסביבתו", licensing: "רישוי ותקנים",
   officials: "בעלי תפקידים", files: "קבצים והוראות", notes: "הערות", summary: "סיכום",
+  site: "האתר", client: "הלקוח", system: "המערכת וברז הכיבוי",
 };
 
 export type StepId =
   | "general" | "program" | "services" | "site_visit" | "dates" | "hours" | "audience" | "entry" | "facilities" | `el:${FacilityType}` | `el:${FacilityType}#${string}`
   | "activities" | "gates" | "power" | "surroundings" | "licensing" | "standards" | `party:${PartyRole}` | "party_other" | "base" | "instructions"
-  | "placements" | "docs" | "notes" | "summary";
+  | "placements" | "docs" | "notes" | "summary"
+  | "st_site" | "st_client" | "st_system" | "st_hydrant";
 
 export interface Step { id: StepId; cat: Category; title: string }
 
@@ -39,6 +43,7 @@ const S = (id: StepId, cat: Category, title: string): Step => ({ id, cat, title 
 
 /** The screens of this project, in order, from its current answers. */
 export function wizardSteps(d: EventDetails, attendance: number | null): Step[] {
+  if (d.form === "storage") return storageSteps();
   const plan = wantsPlan(d);
   const binder = wantsBinder(d);
   const s: Step[] = [
@@ -74,6 +79,23 @@ export function wizardSteps(d: EventDetails, attendance: number | null): Step[] 
   if (binder) s.push(S("docs", "files", "מסמכים לאוגדן"));
   s.push(S("notes", "notes", "מלל חופשי"), S("summary", "summary", "סיכום לפני שליחה"));
   return s;
+}
+
+/**
+ * The storage form (owner, 9.12.2026): the site, the client, the system and its hydrant, then
+ * the base plan, the drawing instructions, a free note and the summary. Always the same screens.
+ */
+export function storageSteps(): Step[] {
+  return [
+    S("st_site", "site", "שם ומיקום"),
+    S("st_client", "client", "פרטי הלקוח"),
+    S("st_system", "system", "המערכת"),
+    S("st_hydrant", "system", "ברז כיבוי 3\""),
+    S("base", "files", "תוכנית בסיס"),
+    S("instructions", "files", "הוראות שרטוט"),
+    S("notes", "notes", "מלל חופשי"),
+    S("summary", "summary", "סיכום לפני שליחה"),
+  ];
 }
 
 /** The categories in order, each once, for the progress line. */
@@ -127,6 +149,10 @@ export function stepStatus(id: StepId, d: EventDetails, b: Base, x: Extra = {}):
   const plan = wantsPlan(d);
   switch (id) {
     case "general": return fold([ans(b.title.trim()), ans(b.site_address)]);
+    case "st_site": return fold([ans(b.title.trim()), ans(b.site_address), ans(d.gush), ans(d.helka)]);
+    case "st_client": return fold([ans(d.client_name), ans(d.client_number), ans(d.client_address)]);
+    case "st_system": return fold([ans(d.units), ans(d.kwh_per_unit), ans(d.location)]);
+    case "st_hydrant": return fold([ans(d.hydrant)]);
     case "dates": {
       const m = d.date_mode === "date" || !d.date_mode ? "single" : d.date_mode;
       if (m === "multi_year") return fold([]);

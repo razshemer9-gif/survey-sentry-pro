@@ -32,6 +32,7 @@ import { EF_TITLE, EventForm, sectionsOf, type EfSection } from "./EventForm";
 import { CTA, errorText, QUIET } from "./shared";
 import { useNavigate } from "react-router-dom";
 import { savedStep, STEP_OF_SECTION, wizardSteps, wizardUrl, type StepId } from "@/lib/projects/wizard";
+import { cleanStorage, isStorage } from "@/lib/projects/storageForm";
 
 // ── Saving ───────────────────────────────────────────────────
 
@@ -74,7 +75,9 @@ export function useAutosave(p: Project, form: FormValue, onSaved: () => void) {
     const base = cleanBase(f.base);
     if (!base.title) { setState("no_title"); return; }
     const from = latest.current;
-    const event: EventDetails = { ...cleanV2(f.event), instructions_text: from.details?.instructions_text };
+    // A storage project keeps its own form; an event project the event form.
+    const clean = isStorage(from) ? cleanStorage : cleanV2;
+    const event: EventDetails = { ...clean(f.event), instructions_text: from.details?.instructions_text };
     if (!event.instructions_text) delete event.instructions_text;
     const before = formOf(from);
     const baseChanged = stable(cleanBase(before.base)) !== stable(base);
@@ -384,7 +387,7 @@ export function EventSummary({ p, files, missing, canEdit, isOwner, canSeeIds, u
 }
 
 /** Back into the wizard, at the screen last seen on this phone. */
-function ResumeForm({ p, prominent }: { p: Project; prominent: boolean }) {
+export function ResumeForm({ p, prominent }: { p: Project; prominent: boolean }) {
   const navigate = useNavigate();
   const steps = wizardSteps(p.details ?? {}, p.expected_attendance);
   const at = savedStep(p.id);
@@ -497,7 +500,7 @@ function ExitsDecision({ p, a, b, onChanged }: { p: Project; a: number; b: numbe
   );
 }
 
-function FilesOverview({ files }: { files: ProjectFile[] }) {
+export function FilesOverview({ files }: { files: ProjectFile[] }) {
   if (files.length === 0) return null;
   const byRole = new Map<string, ProjectFile[]>();
   for (const f of files) byRole.set(f.role, [...(byRole.get(f.role) ?? []), f]);
