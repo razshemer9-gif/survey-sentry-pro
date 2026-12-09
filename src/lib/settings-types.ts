@@ -1,4 +1,4 @@
-import { ConsultantSettings, SurveyReportFormat, SurveyType } from "./types";
+import { ConsultantSettings, SurveyType } from "./types";
 
 /** The survey types, in the order the settings screens list them. */
 export const SETTINGS_TYPES: { id: SurveyType; label: string }[] = [
@@ -26,12 +26,6 @@ export function labelForType(type: SurveyType): string {
  * on their screens and nowhere else.
  */
 export const LICENSE_TYPES: readonly SurveyType[] = ["accessibility", "education_safety", "general_safety"];
-
-export const WELFARE_QUALIFICATIONS: Record<NonNullable<SurveyReportFormat["welfareQualification"]>, string> = {
-  safety_engineer: "מהנדס בטיחות רשום",
-  safety_officer: "ממונה על הבטיחות",
-  school_safety_inspector: "עורך מבדקי בטיחות של מוסדות חינוך",
-};
 
 const filled = (v: string | undefined): v is string => !!v && v.trim() !== "";
 
@@ -104,7 +98,6 @@ export function typeFacts(settings: ConsultantSettings | null, type: SurveyType)
     facts.push(
       { label: "תעודת רישום", value: fmt?.welfareRegistrationNum },
       { label: "ותק", value: filled(settings?.yearsExperience) ? `${settings!.yearsExperience} שנים` : undefined },
-      { label: "כשירות", value: fmt?.welfareQualification && WELFARE_QUALIFICATIONS[fmt.welfareQualification] },
     );
   }
   if (type === "element_stability") {

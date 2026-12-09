@@ -91,11 +91,11 @@ describe("what a type's card lists", () => {
   it("the welfare particulars, in words", () => {
     const s = {
       yearsExperience: "10",
-      reportFormats: { welfare_inspection: { surveyType: "welfare_inspection", welfareQualification: "safety_officer" } },
+      reportFormats: { welfare_inspection: { surveyType: "welfare_inspection", professionalRole: "ממונה על הבטיחות" } },
     } as unknown as ConsultantSettings;
     expect(typeFacts(s, "welfare_inspection")).toEqual([
+      { label: "תפקיד", value: "ממונה על הבטיחות" },
       { label: "ותק", value: "10 שנים" },
-      { label: "כשירות", value: "ממונה על הבטיחות" },
     ]);
   });
 });

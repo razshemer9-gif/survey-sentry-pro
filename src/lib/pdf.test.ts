@@ -57,7 +57,7 @@ describe("sanitizeFileNamePart", () => {
 // of them — this pins that down rather than assuming it.
 describe("buildPdfFileName across all report types", () => {
   const PREFIXES = [
-    "סקר-נגישות", "סקר-בטיחות-חינוך", "סקר-בטיחות", "מבדק-רווחה",
+    "סקר-נגישות", "סקר-בטיחות-חינוך", "סקר-בטיחות", "דוח-מבדק",
     "דוח-יציבות-אלמנטים", "סקר-סיכונים", "טופס-8-חוות-דעת-נגישות",
   ];
   const SAFE = /^[א-תa-zA-Z0-9 _.-]+$/;
@@ -131,6 +131,16 @@ describe("buildPdfFileName", () => {
       const base = buildPdfFileName(report({ surveyType: "accessibility", placeName })).replace(/\.pdf$/, "");
       expect(base, placeName).not.toMatch(/[a-zA-Z]/);
     }
+  });
+
+  it("names a welfare report by its address", () => {
+    expect(buildPdfFileName(report({ surveyType: "welfare_inspection", placeName: "מעון אור", address: "חיפה, הרצל 12" })))
+      .toBe("דוח-מבדק-חיפה הרצל 12-2026-09-22.pdf");
+  });
+
+  it("falls back to the framework's name when a welfare report has no address", () => {
+    expect(buildPdfFileName(report({ surveyType: "welfare_inspection", placeName: "מעון אור", address: " " })))
+      .toBe("דוח-מבדק-מעון אור-2026-09-22.pdf");
   });
 
   it("still uses placeName for every other report type", () => {

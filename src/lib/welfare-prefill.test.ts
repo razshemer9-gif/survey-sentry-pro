@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { ConsultantSettings } from "./types";
-import { splitName, welfareInspectorPrefill } from "./welfare-prefill";
+import { qualificationFromRole, splitName, welfareInspectorPrefill } from "./welfare-prefill";
 
 const settings = (over: Partial<ConsultantSettings> = {}): ConsultantSettings => ({
   companyName: 'יועצי נגישות מתו"ס',
@@ -16,7 +16,7 @@ const settings = (over: Partial<ConsultantSettings> = {}): ConsultantSettings =>
     welfare_inspection: {
       surveyType: "welfare_inspection",
       welfareRegistrationNum: "000000000",
-      welfareQualification: "school_safety_inspector",
+      professionalRole: "עורך מבדקים במוסדות חינוך",
     },
   },
   ...over,
@@ -105,5 +105,29 @@ describe("welfareInspectorPrefill", () => {
     expect(ziv.welfareInspectorFirstName).toBe("דנה");
     expect(ziv.welfareInspectorLastName).toBe("בת שבע כהן");
     expect(ziv.welfareInspectorPhone).toBe("050-1111111");
+  });
+});
+
+describe("qualificationFromRole", () => {
+  it("reads the form's box from the role in words", () => {
+    expect(qualificationFromRole("עורך מבדקים במוסדות חינוך")).toBe("school_safety_inspector");
+    expect(qualificationFromRole("מהנדס בטיחות רשום")).toBe("safety_engineer");
+    expect(qualificationFromRole("ממונה על הבטיחות")).toBe("safety_officer");
+  });
+
+  it("ticks nothing when the words name none of the three", () => {
+    expect(qualificationFromRole("יועץ נגישות")).toBeUndefined();
+    expect(qualificationFromRole("  ")).toBeUndefined();
+    expect(qualificationFromRole(undefined)).toBeUndefined();
+  });
+
+  it("prefers the role in words over a choice saved before", () => {
+    const s = settings();
+    s.reportFormats!.welfare_inspection = {
+      surveyType: "welfare_inspection",
+      professionalRole: "מהנדס בטיחות",
+      welfareQualification: "safety_officer",
+    };
+    expect(welfareInspectorPrefill(s).welfareQualification).toBe("safety_engineer");
   });
 });
