@@ -1404,7 +1404,12 @@ export const PrintableReport = forwardRef<HTMLDivElement, Props>(({ report, sett
             )}
           </div>
         </div>
-        <section style={{ padding: "0 48px 36px" }}>
+        {/* flow-root: with the heading above taken out of the flow for the
+            PDF, the first box's marginTop would otherwise collapse through
+            this section into the root, and every slice of the PDF would be
+            drawn 22px too low — the foot of a photo cut off at the end of a
+            page and carried over to the top of the next. */}
+        <section style={{ padding: "0 48px 36px", display: "flow-root" }}>
 
           <div data-pdf-no-break="" style={{ marginTop: 22, display: "grid", gridTemplateColumns: "1fr 1fr", border: rule, borderTop: "none" }}>
             <div style={{ gridColumn: "1 / -1" }}><Detail label="האתר" value={report.placeName} /></div>
