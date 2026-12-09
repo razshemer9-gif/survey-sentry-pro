@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { computeSlices, type SliceInput } from "./pdf-slices";
+import { A4_H_MM, PX_PER_MM, a4ContentHeightPx, computeSlices, keepWithNext, type SliceInput } from "./pdf-slices";
 
 const run = (patch: Partial<SliceInput>) =>
   computeSlices({ contentHeight: 1000, pageH: 400, noBreaks: [], pageBreaks: [], ...patch });
@@ -167,5 +167,140 @@ describe("computeSlices", () => {
         covers(slices, Math.floor(height));
       }
     });
+  });
+});
+
+describe("the A4 sheet", () => {
+  it("fills a sheet without ever exceeding it", () => {
+    const h = a4ContentHeightPx();
+    expect(h).toBe(1122);
+    // The whole point: a slice of this many pixels must fit on 297mm.
+    expect(h / PX_PER_MM).toBeLessThanOrEqual(A4_H_MM);
+    // And it must not waste a visible band at the foot of every page either.
+    expect(h / PX_PER_MM).toBeGreaterThan(A4_H_MM - 1);
+  });
+
+  it("keeps room for the running header and footer on every page", () => {
+    // A 123px banner and a 60px footer, each with its 6px gap.
+    const reserved = 123 + 6 + 60 + 6;
+    expect(a4ContentHeightPx(reserved)).toBe(1122 - reserved);
+    expect((a4ContentHeightPx(reserved) + reserved) / PX_PER_MM).toBeLessThanOrEqual(A4_H_MM);
+  });
+
+  it("still returns a usable page when the bands are absurdly tall", () => {
+    // A measurement gone wrong must not produce a zero- or negative-height
+    // page: that is the slice height the capture loop spins on forever.
+    expect(a4ContentHeightPx(5000)).toBe(200);
+  });
+
+  it("cuts a long report into whole sheets, the same way on every device", () => {
+    // The accessibility survey that printed as ONE 1231mm page on a desktop
+    // and as two pages on a phone. The page height no longer comes from the
+    // device, so both now get the same sheets.
+    const slices = computeSlices({
+      contentHeight: 4654,
+      pageH: a4ContentHeightPx(),
+      noBreaks: [],
+      pageBreaks: [],
+    });
+    expect(slices.length).toBe(5);
+    covers(slices, 4654);
+    for (const s of slices) expect(s.height).toBeLessThanOrEqual(a4ContentHeightPx());
+  });
+
+  it("lets a card taller than a sheet overrun it rather than cutting it", () => {
+    // pdf-generate scales such a page down to fit the sheet; what matters
+    // here is that the card is still handed over whole.
+    const pageH = a4ContentHeightPx();
+    const slices = computeSlices({
+      contentHeight: 1600,
+      pageH,
+      noBreaks: [{ top: 0, bottom: 1600 }],
+      pageBreaks: [],
+    });
+    expect(slices.length).toBe(1);
+    expect(slices[0].height).toBe(1600);
+    expect(slices[0].height).toBeGreaterThan(pageH);
+  });
+});
+
+describe("keepWithNext", () => {
+  const row = (top: number, h: number) => ({ top, bottom: top + h });
+
+  it("joins a heading to the box that follows it", () => {
+    const boxes = keepWithNext([row(100, 60)], [row(60, 36)], 1000);
+    expect(boxes).toContainEqual({ top: 60, bottom: 160 });
+  });
+
+  it("moves the heading down with its first row rather than leaving it at the foot of a page", () => {
+    // Column headers at 370–400, the first row at 404–470, a page of 400:
+    // without the join the break falls at 400, right under the headers.
+    const head = row(370, 30), first = row(404, 66);
+    const alone = computeSlices({ contentHeight: 900, pageH: 400, noBreaks: [head, first], pageBreaks: [] });
+    expect(alone[0].height).toBe(400);
+    const joined = computeSlices({ contentHeight: 900, pageH: 400, noBreaks: keepWithNext([first], [head], 400), pageBreaks: [] });
+    expect(joined[0].height).toBe(370);
+  });
+
+  it("chains headings: column headers, band, first row", () => {
+    const head = row(300, 30), band = row(338, 40), first = row(380, 90);
+    const boxes = keepWithNext([first], [head, band], 1000);
+    expect(boxes).toContainEqual({ top: 338, bottom: 470 }); // band + row
+    expect(boxes).toContainEqual({ top: 300, bottom: 470 }); // headers + band + row
+  });
+
+  it("does not build a box taller than a page", () => {
+    const head = row(0, 30), huge = row(34, 990);
+    const boxes = keepWithNext([huge], [head], 1000);
+    expect(boxes).not.toContainEqual({ top: 0, bottom: 1024 });
+    expect(boxes).toContainEqual(head); // still never cut itself
+  });
+
+  it("leaves a heading alone when nothing follows closely", () => {
+    const head = row(0, 30);
+    expect(keepWithNext([row(400, 50)], [head], 1000)).toEqual([row(400, 50), head]);
+  });
+
+  it("is not confused by the cells inside the heading or the box around it", () => {
+    // A cell of the header row itself, and a wrapper that holds everything.
+    const head = row(100, 30), cell = row(104, 20), wrapper = row(90, 600), first = row(134, 50);
+    const boxes = keepWithNext([cell, wrapper, first], [head], 1000);
+    expect(boxes).toContainEqual({ top: 100, bottom: 184 });
+  });
+});
+
+describe("dropBlank", () => {
+  // A 972px card that cannot follow the 55px of margin left above it: the
+  // accessibility survey printed that margin as a sheet of its own, blank
+  // but for the banner.
+  const card = { top: 1048, bottom: 2020 };
+  const input = { contentHeight: 2020, pageH: 993, noBreaks: [{ top: 0, bottom: 990 }, card], pageBreaks: [] };
+
+  it("does not give a leftover margin a page of its own", () => {
+    expect(computeSlices(input).map((s) => s.top)).toEqual([0, 993, 1048]);
+    expect(computeSlices({ ...input, dropBlank: true })).toEqual([
+      { top: 0, height: 993 },
+      { top: 1048, height: 972 },
+    ]);
+  });
+
+  it("keeps a short page that has something on it", () => {
+    const withLine = { ...input, noBreaks: [...input.noBreaks, { top: 1000, bottom: 1020 }], dropBlank: true };
+    expect(computeSlices(withLine).map((s) => s.top)).toEqual([0, 993, 1048]);
+  });
+
+  it("keeps a tall empty stretch, which the layout left open on purpose", () => {
+    const slices = computeSlices({ contentHeight: 1500, pageH: 1000, noBreaks: [{ top: 0, bottom: 100 }, { top: 1400, bottom: 1500 }], pageBreaks: [400], dropBlank: true });
+    // 400–1400 holds no box at all, but it is a whole page tall: it stays.
+    expect(slices).toEqual([{ top: 0, height: 400 }, { top: 400, height: 1000 }, { top: 1400, height: 100 }]);
+  });
+
+  it("drops the margin after the last box rather than end on a blank sheet", () => {
+    const slices = computeSlices({ contentHeight: 1040, pageH: 1000, noBreaks: [{ top: 0, bottom: 995 }], pageBreaks: [], dropBlank: true });
+    expect(slices).toEqual([{ top: 0, height: 1000 }]);
+  });
+
+  it("still returns one page for a document with nothing in it", () => {
+    expect(computeSlices({ contentHeight: 120, pageH: 1000, noBreaks: [], pageBreaks: [], dropBlank: true })).toEqual([{ top: 0, height: 120 }]);
   });
 });
