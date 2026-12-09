@@ -94,7 +94,9 @@ export function typeFacts(settings: ConsultantSettings | null, type: SurveyType)
     );
   } else if (type === "safety_controller") {
     facts.push({ label: "לוגו", value: fmt?.companyLogo ? "הוגדר" : undefined });
-  } else {
+  } else if (type !== "welfare_inspection") {
+    // The welfare form states the inspector's standing as a qualification
+    // (below), not as a free-text role.
     facts.push({ label: "תפקיד", value: fmt?.professionalRole });
   }
   if (LICENSE_TYPES.includes(type)) {

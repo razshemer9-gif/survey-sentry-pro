@@ -206,7 +206,9 @@ export default function SettingsType() {
           );
         })()}
 
-        {id !== "accessibility_form_8" && id !== "bus_stop_accessibility" && id !== "safety_controller" && (
+        {/* The welfare form prints no free-text role: the inspector's standing
+            is the qualification ticked under הגדרת הכשירות below. */}
+        {id !== "accessibility_form_8" && id !== "bus_stop_accessibility" && id !== "safety_controller" && id !== "welfare_inspection" && (
           <>
             <Section title="בדוח" flush>
               <Row label="תפקיד / הסמכה">
