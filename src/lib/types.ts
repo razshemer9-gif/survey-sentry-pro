@@ -42,7 +42,7 @@ export const SURVEY_TYPES: SurveyTypeConfig[] = [
     label: "דוח מבדק משרד הרווחה",
     shortLabel: "רווחה",
     pdfTitle: "נספח בדיקת עמידה בדרישות בטיחות",
-    filePrefix: "מבדק-רווחה",
+    filePrefix: "דוח-מבדק",
     color: "#0891b2",
   },
   {
