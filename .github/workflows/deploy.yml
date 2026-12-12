@@ -48,6 +48,9 @@ jobs:
         env:
           VITE_SUPABASE_URL: ${{ secrets.VITE_SUPABASE_URL }}
           VITE_SUPABASE_ANON_KEY: ${{ secrets.VITE_SUPABASE_ANON_KEY }}
+          # Projects module (owner, 12.12.2026). Who sees it is decided by the database
+          # (projects.rollout, owner_only at go-live), not by this flag.
+          VITE_PROJECTS_MODULE: "true"
 
       - name: Deploy to gh-pages branch
         uses: peaceiris/actions-gh-pages@v4
