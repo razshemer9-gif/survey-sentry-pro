@@ -9,7 +9,7 @@
  */
 import { useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { Camera, ClipboardList, GitBranch, History, Lightbulb, Link2, Loader2, MessageCirclePlus, Paperclip, ShieldAlert, Wrench } from "lucide-react";
+import { Camera, ClipboardList, GitBranch, History, Lightbulb, Link2, Loader2, MessageCirclePlus, Paperclip, Plus, ShieldAlert, Wrench, X } from "lucide-react";
 import { toast } from "sonner";
 import { Check, Hint, Section } from "@/components/ds";
 import { Textarea } from "@/components/ui/textarea";
@@ -106,7 +106,7 @@ export function OwnerPanel({ project, files, messages, missing, unsent, onChange
     }
   }
 
-  async function move(a: OwnerAction, note?: string) {
+  async function move(a: OwnerAction, note?: string, items?: CorrItem[]) {
     if (a.to === "approved") return approve();
     if (a.confirm && !window.confirm(a.confirm)) return;
     // The return note goes to the worker: same rule as the office's questions.
@@ -121,7 +121,20 @@ export function OwnerPanel({ project, files, messages, missing, unsent, onChange
       // The move first: going to corrections opens the new round, and each
       // correction must belong to that round (the PC reads it from there).
       await setStatus(project, a.to, note);
-      if (a.to === "corrections" && note) {
+      if (a.to === "corrections" && items) {
+        // Each correction with its own photos, sent together (owner, 12.12.2026): the text, then its files.
+        let n = corrections.length, failed = 0;
+        for (const it of items) {
+          n += 1;
+          const ref = `C${n}`;
+          const id = await postMessage({ projectId: project.id, clientMsgId: uuid(), kind: "correction", audience: "owner", body: it.text.trim(), refCode: ref });
+          for (const f of it.files) {
+            const r = await addFileGetId(project, f, f.name || `תיקון-${ref}-${Date.now()}.jpg`, "correction_attachment", { note: `לתיקון ${ref}` });
+            if (r.fileId && r.result !== "refused") await attachFileToCorrection(r.fileId, id); else failed += 1;
+          }
+        }
+        if (failed) toast.error(failed === 1 ? "קובץ אחד לא צורף. אפשר לצרף אותו שוב ליד התיקון." : `${failed} קבצים לא צורפו. אפשר לצרף אותם שוב ליד התיקון.`);
+      } else if (a.to === "corrections" && note) {
         // Each line is one correction (C1, C2…), numbered after the earlier ones.
         const lines = note.split("\n").map((l) => l.trim()).filter(Boolean);
         let n = corrections.length;
@@ -188,7 +201,11 @@ export function OwnerPanel({ project, files, messages, missing, unsent, onChange
             {" "}ענה עליהן או העבר אותן לעובד, ואז "המשך עם התשובות".
           </Hint>
         )}
-        {noteFor && <NoteBox action={noteFor} busy={busy} onCancel={() => setNoteFor(null)} onSend={(t) => move(noteFor, t)} />}
+        {noteFor && noteFor.to === "corrections" && (
+          <CorrectionsBox action={noteFor} busy={busy} onCancel={() => setNoteFor(null)}
+            onSend={(items) => move(noteFor, items.map((it) => it.text.trim()).join("\n"), items)} />
+        )}
+        {noteFor && noteFor.to !== "corrections" && <NoteBox action={noteFor} busy={busy} onCancel={() => setNoteFor(null)} onSend={(t) => move(noteFor, t)} />}
         {v2 && (finalBlock.data ?? []).length > 0 && (
           <div className="rounded-2xl border border-border/70 p-3">
             <p className="flex items-center gap-1.5 text-sm font-bold"><ShieldAlert className="h-4 w-4" /> חוסם אישור סופי:</p>
@@ -306,6 +323,82 @@ function FinalChip({ build, approval, inForce }: { build: Build; approval?: Appr
   if (approval && inForce) return <StatusChip tone="done">אושר {shortDate(approval.approved_at)} · בתוקף</StatusChip>;
   if (approval) return <StatusChip tone="muted">אושר {shortDate(approval.approved_at)} · בוטל בפתיחה מחדש</StatusChip>;
   return <StatusChip tone={build.delivery_ok ? "attention" : "muted"}>{build.delivery_ok ? `${FINAL_COUNT[build.product ?? "plan"]} קבצים · לא אושר` : "לא תקין"}</StatusChip>;
+}
+
+/** One correction as the owner writes it: its text and the photos that go with it. */
+type CorrItem = { key: string; text: string; files: File[] };
+
+/**
+ * Corrections, each one with its own text and photos in one place (owner, 12.12.2026: "יחד, לא זה ואז זה").
+ * Nothing is sent until "שליחה": then the corrections go out with their photos attached.
+ */
+function CorrectionsBox({ action, busy, onCancel, onSend }: {
+  action: OwnerAction; busy: boolean; onCancel: () => void; onSend: (items: CorrItem[]) => void;
+}) {
+  const blank = (): CorrItem => ({ key: uuid(), text: "", files: [] });
+  const [items, setItems] = useState<CorrItem[]>([blank()]);
+  const input = useRef<HTMLInputElement>(null);
+  const pickFor = useRef<string | null>(null);
+  const edit = (key: string, ch: Partial<CorrItem>) => setItems((xs) => xs.map((x) => (x.key === key ? { ...x, ...ch } : x)));
+  const filled = items.filter((x) => x.text.trim());
+  const photoWithoutText = items.some((x) => x.files.length > 0 && !x.text.trim());
+
+  function onPicked(list: FileList | null) {
+    const key = pickFor.current;
+    if (key && list?.length) {
+      const add = Array.from(list);
+      setItems((xs) => xs.map((x) => (x.key === key ? { ...x, files: [...x.files, ...add] } : x)));
+    }
+    if (input.current) input.current.value = "";
+  }
+
+  return (
+    <div className="space-y-2 rounded-2xl bg-muted/50 p-3">
+      <p className="text-sm font-bold">{action.label}</p>
+      <input ref={input} type="file" accept="image/*,application/pdf" multiple hidden onChange={(e) => onPicked(e.target.files)} />
+      {items.map((it, i) => (
+        <div key={it.key} className="space-y-2 rounded-xl border border-border/70 bg-background p-2">
+          <div className="flex items-center gap-2">
+            <span className="text-xs font-bold text-muted-foreground">תיקון {i + 1}</span>
+            <span className="flex-1" />
+            {items.length > 1 && (
+              <button className="rounded-lg p-1 text-muted-foreground" aria-label="הסרת התיקון" onClick={() => setItems((xs) => xs.filter((x) => x.key !== it.key))}>
+                <X className="h-4 w-4" />
+              </button>
+            )}
+          </div>
+          <Textarea rows={2} value={it.text} onChange={(e) => edit(it.key, { text: e.target.value })}
+            placeholder={'מה לתקן? למשל: להזיז את ארון הכיבוי לפינה הצפונית'} />
+          {it.files.length > 0 && (
+            <ul className="space-y-1 text-xs">
+              {it.files.map((f, j) => (
+                <li key={j} className="flex items-center gap-1.5 text-muted-foreground">
+                  <Paperclip className="h-3.5 w-3.5 shrink-0" />
+                  <span className="min-w-0 flex-1 truncate" dir="auto">{f.name || "תמונה"}</span>
+                  <button aria-label="הסרת הקובץ" onClick={() => edit(it.key, { files: it.files.filter((_, k) => k !== j) })}>
+                    <X className="h-3.5 w-3.5" />
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
+          <button className={QUIET} disabled={busy} onClick={() => { pickFor.current = it.key; input.current?.click(); }}>
+            <Camera className="h-4 w-4" /> צרף תמונה
+          </button>
+        </div>
+      ))}
+      <button className={QUIET} disabled={busy} onClick={() => setItems((xs) => [...xs, blank()])}>
+        <Plus className="h-4 w-4" /> תיקון נוסף
+      </button>
+      {photoWithoutText && <Hint>לכל תמונה צריך לכתוב מה לתקן.</Hint>}
+      <div className="grid grid-cols-2 gap-2">
+        <button className={QUIET} disabled={busy || filled.length === 0 || photoWithoutText} onClick={() => onSend(filled)}>
+          {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : null} שליחה
+        </button>
+        <button className={QUIET} onClick={onCancel}>ביטול</button>
+      </div>
+    </div>
+  );
 }
 
 function NoteBox({ action, busy, onCancel, onSend }: { action: OwnerAction; busy: boolean; onCancel: () => void; onSend: (t: string) => void }) {
