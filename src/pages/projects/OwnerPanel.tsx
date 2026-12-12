@@ -383,7 +383,7 @@ function CorrectionsBox({ action, busy, onCancel, onSend }: {
             </ul>
           )}
           <button className={QUIET} disabled={busy} onClick={() => { pickFor.current = it.key; input.current?.click(); }}>
-            <Camera className="h-4 w-4" /> צרף תמונה
+            <Camera className="h-4 w-4" /> {it.files.length ? `הוספת עוד תמונה (${it.files.length} צורפו)` : "צרף תמונות"}
           </button>
         </div>
       ))}
