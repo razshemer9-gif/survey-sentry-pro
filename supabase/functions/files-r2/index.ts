@@ -78,6 +78,11 @@ Deno.serve(async (req: Request) => {
     if (Object.values(secrets).every(Boolean)) {
       const r = await aws.fetch(objUrl("health/probe"), { method: "HEAD" });
       r2 = r.status === 404 ? "ok" : r.status === 403 ? "refused: the key has no access to this bucket" : `HTTP ${r.status}`;
+      if (r.status !== 404) {   // HEAD has no body: ask again with GET for R2's own error code (never a secret)
+        const g = await aws.fetch(objUrl("health/probe"), { method: "GET" });
+        const x = await g.text();
+        r2 += ` · ${xmlAll(x, "Code")[0] ?? ""}: ${(xmlAll(x, "Message")[0] ?? "").slice(0, 200)}`;
+      }
     }
     return json({ secrets, eu: R2.endpoint.includes(".eu."), bucket: R2.bucket, r2, usage });
   }
