@@ -20,7 +20,9 @@ import { AwsClient } from "npm:aws4fetch@1.0.20";
 const LINK_SECONDS = 900;
 const SINGLE_MAX = 16 * 1024 * 1024;     // up to 16 MB: one request; above: 8 MB parts that survive a cut
 const PART = 8 * 1024 * 1024;
-const ORIGINS = ["https://shemer-test.tail84888c.ts.net", "http://127.0.0.1:8080", "http://localhost:8080"];
+// Allowed site addresses: the secret ALLOWED_ORIGINS (comma-separated) on each project; TEST keeps its own default.
+const ORIGINS = (Deno.env.get("ALLOWED_ORIGINS") || "https://shemer-test.tail84888c.ts.net,http://127.0.0.1:8080,http://localhost:8080")
+  .split(",").map((s) => s.trim()).filter(Boolean);
 
 function cors(req: Request) {
   const o = req.headers.get("Origin") ?? "";
