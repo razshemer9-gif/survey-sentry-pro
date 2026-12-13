@@ -63,8 +63,10 @@ export const SURVEY_TYPES: SurveyTypeConfig[] = [
   },
   {
     id: "accessibility_form_8",
-    label: 'טופס 8 – חוות דעת מורשה נגישות',
-    shortLabel: "טופס 8",
+    // Renamed at the owner's call (13.12.2026). Only the name on screen: the
+    // id, the PDF title and the file name are what filed reports carry.
+    label: "חוות דעת מורשה נגישות לאירוע המוני",
+    shortLabel: "מורשה נגישות — אירוע המוני",
     pdfTitle: "חוות דעת מורשה נגישות",
     filePrefix: "טופס-8-חוות-דעת-נגישות",
     color: "#7c3aed",

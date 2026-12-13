@@ -33,7 +33,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 
-import { ChecklistItem, ConsultantSettings, DEFAULT_CHECKLIST, DEFAULT_SETTINGS, ReferencePhotoEntry, SurveyReport } from "@/lib/types";
+import { ChecklistItem, ConsultantSettings, DEFAULT_CHECKLIST, DEFAULT_SETTINGS, getSurveyType, ReferencePhotoEntry, SurveyReport } from "@/lib/types";
 import { EDU_INSPECTION_TABLE } from "@/lib/edu-inspection-table";
 import { safetyClauseDrafts } from "@/lib/general-safety";
 import { ELEMENT_STABILITY_DEFAULT_TERMS, ELEMENT_STABILITY_STABLE_ONLY_INDICES } from "@/lib/element-stability";
@@ -601,13 +601,20 @@ export default function ReportEditor() {
           >
             <ArrowRight className="h-5 w-5" />
           </button>
-          <div className="flex min-w-0 flex-1 items-center gap-1.5">
+          <div className="min-w-0 flex-1">
+            {/* Which type of report this is, on every editor. People opened
+                the wrong type from the list and only found out pages in. */}
+            <p className="truncate text-[13px] font-semibold leading-tight opacity-90" data-testid="editor-report-type">
+              {getSurveyType(report.surveyType).label}
+            </p>
+          <div className="flex min-w-0 items-center gap-1.5">
             <h1 className="ds-page-title truncate">{reportDisplayNameOr(report, "סקר ללא שם")}</h1>
             {saveStatus === "pending" && <span className="h-1.5 w-1.5 rounded-full bg-white/60" aria-label="ממתין לשמירה" />}
             {saveStatus === "saving" && <Loader2 className="h-3.5 w-3.5 animate-spin" aria-label="שומר..." />}
             {saveStatus === "saved" && !pendingSync && <Check className="h-3.5 w-3.5 text-emerald-300" aria-label="נשמר בענן" />}
             {saveStatus === "saved" && pendingSync && <Check className="h-3.5 w-3.5 text-amber-300" aria-label="נשמר במכשיר — ממתין לסנכרון" />}
             {saveStatus === "error" && <AlertTriangle className="h-3.5 w-3.5 text-red-300" aria-label="שגיאת שמירה" />}
+          </div>
           </div>
           {/* GO: tap and talk — the report fills in while you speak, with
               the guided questions as a fallback. Every type but the
