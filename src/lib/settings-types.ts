@@ -1,19 +1,25 @@
 import { ConsultantSettings, SurveyType } from "./types";
 
-/** The survey types, in the order the settings screens list them. */
+/**
+ * The survey types, in the order the settings screens list them.
+ *
+ * סקר סיכונים is not listed since it stopped being offered (13.12.2026).
+ * Whatever was set for it stays stored, and its existing reports go on
+ * printing with it.
+ */
 export const SETTINGS_TYPES: { id: SurveyType; label: string }[] = [
   { id: "accessibility",        label: "נגישות" },
   { id: "accessibility_form_8", label: "טופס 8" },
   { id: "element_stability",    label: "יציבות אלמנטים" },
   { id: "welfare_inspection",   label: "מבדק רווחה" },
   { id: "education_safety",     label: 'בטיחות מוסדות חינוך' },
-  { id: "risk_survey",          label: "סקר סיכונים" },
   { id: "general_safety",       label: "בטיחות כללי" },
   { id: "bus_stop_accessibility", label: "תחנות אוטובוס" },
   { id: "safety_controller",    label: "בקר בטיחות" },
 ];
 
 export function labelForType(type: SurveyType): string {
+  if (type === "risk_survey") return "סקר סיכונים";
   return SETTINGS_TYPES.find((t) => t.id === type)?.label ?? type;
 }
 

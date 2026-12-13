@@ -15,7 +15,7 @@ import {
 } from "@/lib/element-stability";
 import { ELEMENT_STABILITY_HEADER_BANNER_APPROVAL, ELEMENT_STABILITY_HEADER_BANNER_SURVEY } from "@/lib/element-stability-banner";
 import { GENERAL_SAFETY_HEADER_BANNER_APPROVAL, GENERAL_SAFETY_HEADER_BANNER_SURVEY } from "@/lib/general-safety-banner";
-import { formatValidUntil, safetyClauses, splitItems } from "@/lib/general-safety";
+import { formatValidUntil, safetyClauses, safetyFencingNote, splitItems } from "@/lib/general-safety";
 import { printableHazards, RISK_SURVEY_DEFAULT_FENCING_NOTE, RISK_SURVEY_SUBTITLE, riskApprovals, riskDisclaimers } from "@/lib/risk-survey";
 import { RISK_SURVEY_HEADER_BANNER } from "@/lib/risk-survey-banner";
 import { BUS_STOP_DIAGRAM, BUS_STOP_HEADER_BANNER } from "@/lib/bus-stop-assets";
@@ -163,6 +163,7 @@ export const PrintableReport = forwardRef<HTMLDivElement, Props>(({ report, sett
 
   // The closing clauses, as this report prints them — see lib/general-safety.
   const safetyClauseList = safetyClauses(report);
+  const safetyFencing = safetyFencingNote(report, RISK_SURVEY_DEFAULT_FENCING_NOTE);
   // Faults on one side, photographs that describe the place on the other.
   const { findings: reportFindings, documentation: reportDocumentation } = splitItems(report);
 
@@ -2510,9 +2511,21 @@ export const PrintableReport = forwardRef<HTMLDivElement, Props>(({ report, sett
           </div>
         )}
 
-        {/* Disclaimer clauses — general_safety: 1-5 always, 6 conditional */}
-        {report.surveyType === "general_safety" && safetyClauseList.length > 0 && (
+        {/* Fencing instruction — general_safety, only when its box was
+            ticked. Taken over from the risk survey, with its wording. */}
+        {report.surveyType === "general_safety" && safetyFencing.enabled && safetyFencing.text.trim().length > 0 && (
           <div data-pdf-no-break="" style={{ marginTop: 32, border: "2px solid #1e3a8a", borderRadius: 14, padding: "20px 24px", backgroundColor: "#f0f4ff", pageBreakInside: "avoid" }}>
+            <h3 style={{ margin: "0 0 10px", fontSize: 17, fontWeight: 800, color: "#1e3a8a" }}>הנחיה לעניין הגדרות</h3>
+            <div style={{ fontSize: 13, lineHeight: 1.8, color: "#1e293b", whiteSpace: "pre-wrap" }}>{safetyFencing.text}</div>
+          </div>
+        )}
+
+        {/* Disclaimer clauses — general_safety. Each clause is kept whole
+            rather than the block: the eight of them are long, and a block
+            that may not be split is one that can be pushed off the page or
+            cut. A clause always fits, so every one of them prints in full. */}
+        {report.surveyType === "general_safety" && safetyClauseList.length > 0 && (
+          <div style={{ marginTop: 32, border: "2px solid #1e3a8a", borderRadius: 14, padding: "20px 24px", backgroundColor: "#f0f4ff" }}>
             <h3 data-pdf-no-break="" style={{ margin: "0 0 14px", fontSize: 17, fontWeight: 800, color: "#1e3a8a" }}>הערות וסייגים</h3>
             <div style={{ direction: "rtl" }}>
               {safetyClauseList.map((clause, idx) => (

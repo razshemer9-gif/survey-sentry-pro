@@ -24,6 +24,7 @@ import { safetyControllerItems } from "./safety-controller";
 import { withDeadline, withTimeout } from "./async";
 import { currentUserId, requireUserId as getUserId } from "./current-user";
 import { copyOfReport } from "./duplicate-report";
+import { SAFETY_CLAUSES_KEY, startingSafetyClauses } from "./clause-lock";
 import { cacheSettings, cachedSettings, resolveSettings } from "./settings-cache";
 import {
   getAllCachedReports,
@@ -309,6 +310,8 @@ export async function addRequirementToReport(
 export function newReport(
   surveyType: SurveyType = "accessibility",
   savedItems?: SurveyReport["items"],
+  /** general_safety: the company's clauses, when they could be read. */
+  companyClauses?: string[],
 ): SurveyReport {
   const items =
     savedItems?.length
@@ -358,6 +361,14 @@ export function newReport(
     ...(surveyType === "risk_survey" && {
       riskFencingNote: RISK_SURVEY_DEFAULT_FENCING_NOTE,
       riskFencingNoteEnabled: true,
+    }),
+    // A general-safety report carries its clauses from its first moment, so
+    // that what it says is fixed when it is written and a later change to
+    // the company's list never rewrites it. The fencing instruction starts
+    // switched off: whoever needs it ticks the box.
+    ...(surveyType === "general_safety" && {
+      safetyClauses: startingSafetyClauses(companyClauses),
+      riskFencingNoteEnabled: false,
     }),
     ...(surveyType === "accessibility_form_8" && {
       form8Requirements: FORM8_REQUIREMENTS.map((r) => ({ id: r.id, response: r.defaultResponse ?? "" })),
@@ -423,6 +434,67 @@ export async function loadStartingItems(surveyType: SurveyType): Promise<SurveyR
     console.error("[starting-items] could not read the saved list", err);
     return null;
   }
+}
+
+/**
+ * The company's general-safety clauses, or null when they could not be read.
+ *
+ * Never throws and never keeps a report waiting: without an answer in four
+ * seconds the last list this device read is used, and without that the list
+ * built into the app. The database has the last word in any case — a report
+ * saved by anyone but the owner with clauses that are not the company's has
+ * them put right there.
+ */
+const COMPANY_CLAUSES_CACHE = "shemer.companySafetyClauses";
+
+export async function loadCompanySafetyClauses(): Promise<string[] | null> {
+  const cached = (): string[] | null => {
+    try {
+      const raw = localStorage.getItem(COMPANY_CLAUSES_CACHE);
+      const list = raw ? JSON.parse(raw) : null;
+      return Array.isArray(list) && list.length > 0 ? list : null;
+    } catch {
+      return null;
+    }
+  };
+  try {
+    const list = await withTimeout<string[] | null>(
+      (async () => {
+        const { data, error } = await supabase
+          .from("company_report_defaults").select("value").eq("key", SAFETY_CLAUSES_KEY).maybeSingle();
+        if (error) throw error;
+        const value = (data as { value?: unknown } | null)?.value;
+        return Array.isArray(value) && value.length > 0 ? (value as string[]) : null;
+      })(),
+      4000,
+      null,
+    );
+    if (list) {
+      try { localStorage.setItem(COMPANY_CLAUSES_CACHE, JSON.stringify(list)); } catch { /* a full device keeps working */ }
+      return list;
+    }
+  } catch (err) {
+    console.warn("[clauses] the company list could not be read", err);
+  }
+  return cached();
+}
+
+/**
+ * Makes this list what every new general-safety report starts with.
+ *
+ * The owner's alone, and the database refuses anyone else whatever the
+ * screen showed them.
+ */
+export async function saveCompanySafetyClauses(clauses: string[]): Promise<void> {
+  const list = clauses.map((c) => c.trim()).filter(Boolean);
+  if (list.length === 0) throw new Error("רשימת הסייגים ריקה");
+  const { data, error } = await supabase
+    .from("company_report_defaults")
+    .upsert({ key: SAFETY_CLAUSES_KEY, value: list, updated_at: new Date().toISOString() })
+    .select("key");
+  if (error) throw error;
+  if (!data || data.length === 0) throw new Error("אין הרשאה לעדכן את ברירת המחדל");
+  try { localStorage.setItem(COMPANY_CLAUSES_CACHE, JSON.stringify(list)); } catch { /* as above */ }
 }
 
 // ---------- Settings (localStorage) ----------

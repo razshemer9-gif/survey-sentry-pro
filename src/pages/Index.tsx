@@ -7,7 +7,8 @@ import { AppShell } from "@/components/AppShell";
 import {
   Dialog, DialogContent, DialogHeader, DialogTitle,
 } from "@/components/ui/dialog";
-import { loadPublishedDisplayName, loadStartingItems, loadUserSettings, newReport, refreshReports, saveReport } from "@/lib/storage";
+import { startableTypes, canStartReportOfType } from "@/lib/clause-lock";
+import { loadCompanySafetyClauses, loadPublishedDisplayName, loadStartingItems, loadUserSettings, newReport, refreshReports, saveReport } from "@/lib/storage";
 import { startSyncEngine } from "@/lib/sync-engine";
 import { welfareInspectorPrefill } from "@/lib/welfare-prefill";
 import { form8ExpertPrefill, form8IdentityMissing } from "@/lib/form8-prefill";
@@ -98,6 +99,8 @@ const Index = () => {
   async function createNew(type: SurveyType | null = selectedType) {
     const selectedType = type;
     if (!selectedType || creating) return;
+    // A retired type cannot be started, whatever asked for it.
+    if (!canStartReportOfType(selectedType)) return;
     setCreating(true);
     try {
       // Form 8 copies the consultant's own details into the report as it is
@@ -174,9 +177,9 @@ const Index = () => {
         return;
       }
 
-      // education_safety, element_stability and risk_survey start empty
-      // (no template needed)
-      if (selectedType === "education_safety" || selectedType === "element_stability" || selectedType === "risk_survey") {
+      // education_safety and element_stability start empty (no template
+      // needed)
+      if (selectedType === "education_safety" || selectedType === "element_stability") {
         const r = await saveReport(newReport(selectedType));
         setTypeDialogOpen(false);
         navigate(`/report/${r.id}`);
@@ -191,7 +194,9 @@ const Index = () => {
       const savedItems = await loadStartingItems(selectedType);
       // The certification scope is not asked here: it is chosen inside the
       // report, and a report with none recorded covers both.
-      const r = await saveReport(newReport(selectedType, savedItems ?? undefined));
+      // A general-safety report is stamped with the company's clauses.
+      const companyClauses = selectedType === "general_safety" ? await loadCompanySafetyClauses() : null;
+      const r = await saveReport(newReport(selectedType, savedItems ?? undefined, companyClauses ?? undefined));
       setTypeDialogOpen(false);
       navigate(`/report/${r.id}`);
     } catch {
@@ -325,7 +330,10 @@ const Index = () => {
             <DialogTitle className="text-center text-[19px] font-extrabold">בחר סוג סקר</DialogTitle>
           </DialogHeader>
           <div className="space-y-2">
-            {SURVEY_TYPES.map((t) => (
+            {/* Only the types that can still be started: סקר סיכונים is not
+                offered any more (see lib/clause-lock), though its reports
+                stay in the lists. */}
+            {startableTypes(SURVEY_TYPES).map((t) => (
               <button
                 key={t.id}
                 disabled={creating}

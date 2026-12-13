@@ -43,6 +43,9 @@ export function copyOfReport(
   const copy: SurveyReport = JSON.parse(JSON.stringify(original));
 
   copy.id = id;
+  // Lets the database see that this report's clauses came from a report
+  // that already had them, rather than from the person pressing שכפול.
+  copy.copiedFromId = original.id;
   copy.items = (copy.items ?? []).map((item) => ({ ...item, id: itemId() }));
   copy.placeName = copyOfName(original.placeName);
   copy.createdAt = now;
