@@ -1,6 +1,7 @@
 // The server's marking of a final PDF (supabase/functions/report-pdf/mark.ts).
 import { describe, expect, it } from "vitest";
 import { PDFDocument, rgb } from "pdf-lib";
+import { jsPDF } from "jspdf";
 import {
   bindingSignature, codeIsGenuine, contentFingerprint, markPdf, newCode, normalizeCode, readMarks, sha256Hex,
 } from "../../../supabase/functions/report-pdf/mark";
@@ -22,10 +23,24 @@ async function sampleReport(pages = 2, seed = 0): Promise<Uint8Array> {
   return doc.save();
 }
 
+/** A report made the way the app really makes one: jsPDF, one JPEG per A4 page. */
+function jsPdfReport(pages = 2): Uint8Array {
+  // A 1x1 white JPEG.
+  const jpeg = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQEASABIAAD/2wBDAP//////////////////////////////////////////////////////////////////////////////////////wgALCAABAAEBAREA/8QAFBABAAAAAAAAAAAAAAAAAAAAAP/aAAgBAQABPxA=";
+  const pdf = new jsPDF({ orientation: "portrait", unit: "mm", format: [210, 297] });
+  for (let i = 0; i < pages; i++) {
+    if (i > 0) pdf.addPage([210, 297], "portrait");
+    pdf.addImage(jpeg, "JPEG", 0, 0, 210, 297, undefined, "FAST");
+    pdf.setFontSize(9);
+    pdf.text(`${i + 1} / ${pages}`, 105, 293, { align: "center" });
+  }
+  return new Uint8Array(pdf.output("arraybuffer"));
+}
+
 async function mark(bytes: Uint8Array, code: string) {
   const doc = await PDFDocument.load(bytes);
   const signature = await bindingSignature(SECRET, code, "v-1", "r-1");
-  return markPdf(doc, { code, signature, versionId: "v-1", producedAt: new Date("2026-12-13T10:00:00Z") });
+  return markPdf(doc, bytes, { code, signature, versionId: "v-1", producedAt: new Date("2026-12-13T10:00:00Z") });
 }
 
 describe("reference codes", () => {
@@ -64,6 +79,31 @@ describe("marking a final PDF", () => {
     expect(found.catalogVersion).toBe("v-1");
     expect(found.catalogSignature).toBe(await bindingSignature(SECRET, code, "v-1", "r-1"));
     expect(found.pageCodes).toEqual([code]);
+  });
+
+  it("adds to the app's file instead of rewriting it, so only the addition travels back", async () => {
+    const original = jsPdfReport(3);
+    const code = await newCode(SECRET);
+    const result = await mark(original, code);
+    expect(result.appendedOnly).toBe(true);
+    expect(result.appended.length).toBeLessThan(40_000);
+    expect(result.bytes.length).toBe(original.length + result.appended.length);
+    expect(result.bytes.subarray(0, original.length)).toEqual(original);
+    const found = await readMarks(result.bytes);
+    expect(found.infoCode).toBe(code);
+    expect(found.catalogCode).toBe(code);
+    expect(found.pageCodes).toEqual([code]);
+    const reread = await PDFDocument.load(result.bytes);
+    expect(reread.getPageCount()).toBe(3);
+    expect(await contentFingerprint(reread)).toBe(await contentFingerprint(await PDFDocument.load(original)));
+  });
+
+  it("writes a whole file when the original uses cross-reference streams", async () => {
+    const original = await sampleReport(1); // pdf-lib's default: object streams
+    const code = await newCode(SECRET);
+    const result = await mark(original, code);
+    expect(result.appendedOnly).toBe(false);
+    expect((await readMarks(result.bytes)).infoCode).toBe(code);
   });
 
   it("does not change what the pages show", async () => {

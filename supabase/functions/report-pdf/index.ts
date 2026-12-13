@@ -47,9 +47,10 @@ function cors(req: Request) {
   const o = req.headers.get("Origin") ?? "";
   return {
     "Access-Control-Allow-Origin": ORIGINS.includes(o) ? o : ORIGINS[0],
-    "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type, x-report-id, x-report-updated-at",
+    "Access-Control-Allow-Headers":
+      "authorization, x-client-info, apikey, content-type, x-report-id, x-report-updated-at, x-accept-append",
     "Access-Control-Allow-Methods": "POST, OPTIONS",
-    "Access-Control-Expose-Headers": "x-pdf-version, x-pdf-version-no, x-pdf-reused",
+    "Access-Control-Expose-Headers": "x-pdf-version, x-pdf-version-no, x-pdf-reused, x-pdf-mode, x-pdf-sha256",
     Vary: "Origin",
   };
 }
@@ -98,12 +99,20 @@ async function readBody(req: Request): Promise<Uint8Array> {
   return bytes;
 }
 
-function pdfResponse(h: Record<string, string>, bytes: Uint8Array, version: { id: string; version_no: number }, reused: boolean) {
-  return new Response(bytes as unknown as BodyInit, {
+/**
+ * The answer to finalize. `mode` "append": the body is what follows the bytes
+ * the app sent (the app joins the two and checks the result against
+ * x-pdf-sha256); "full": the body is the whole final file.
+ */
+function pdfResponse(h: Record<string, string>, body: Uint8Array, mode: "append" | "full", fileSha: string,
+                     version: { id: string; version_no: number }, reused: boolean) {
+  return new Response(body as unknown as BodyInit, {
     status: 200,
     headers: {
       ...h,
-      "Content-Type": "application/pdf",
+      "Content-Type": mode === "append" ? "application/octet-stream" : "application/pdf",
+      "x-pdf-mode": mode,
+      "x-pdf-sha256": fileSha,
       "Cache-Control": "no-store",
       "x-pdf-version": version.id,
       "x-pdf-version-no": String(version.version_no),
@@ -148,15 +157,17 @@ async function finalize(req: Request, h: Record<string, string>): Promise<Respon
 
   const original = await readBody(req);
   let doc: PDFDocument;
+  let content: string;
   try {
     doc = await PDFDocument.load(original, { updateMetadata: false });
-  } catch {
-    await log("pdf_refused", me.id, reportId, type, { reason: "not_a_pdf", bytes: original.length });
+    const pageCount = doc.getPageCount();
+    if (pageCount < 1 || pageCount > MAX_PAGES) throw new Error(`page count ${pageCount}`);
+    content = await contentFingerprint(doc);
+  } catch (err) {
+    await log("pdf_refused", me.id, reportId, type,
+              { reason: "not_a_pdf", bytes: original.length, problem: String((err as Error)?.message ?? err).slice(0, 200) });
     throw new Refusal(400, "not_a_pdf", "not a PDF");
   }
-  const pageCount = doc.getPageCount();
-  if (pageCount < 1 || pageCount > MAX_PAGES) throw new Refusal(400, "bad_pages", "unexpected page count");
-  const content = await contentFingerprint(doc);
 
   // The same pages, produced again by the same person: the stored file.
   const { data: reusable, error: reuseErr } = await admin.rpc("pdf_reusable_version", {
@@ -171,7 +182,7 @@ async function finalize(req: Request, h: Record<string, string>): Promise<Respon
       if ((await sha256Hex(bytes)) === v.file_sha256) {
         await log("pdf_reissued", me.id, reportId, type,
                   { version_no: v.version_no, watermark_id: v.watermark_id, reason: "same_pages" }, v.id);
-        return pdfResponse(h, bytes, v, true);
+        return pdfResponse(h, bytes, "full", v.file_sha256, v, true);
       }
     }
     // The stored file could not be read back intact: make a new version.
@@ -181,9 +192,10 @@ async function finalize(req: Request, h: Record<string, string>): Promise<Respon
   const versionId = crypto.randomUUID();
   const code = await newCode(s);
   const producedAt = new Date();
-  const { bytes, pages } = await markPdf(doc, {
+  const marked = await markPdf(doc, original, {
     code, versionId, producedAt, signature: await bindingSignature(s, code, versionId, reportId),
   });
+  const { bytes, pages } = marked;
   const fileSha = await sha256Hex(bytes);
   const path = `${reportId}/${versionId}.pdf`;
 
@@ -197,7 +209,9 @@ async function finalize(req: Request, h: Record<string, string>): Promise<Respon
     p_report_updated_at: Number(row.updated_at),
   });
   if (recErr || !recorded) throw new Error(`record version: ${recErr?.message ?? "no answer"}`);
-  return pdfResponse(h, bytes, recorded as { id: string; version_no: number }, false);
+  const append = marked.appendedOnly && req.headers.get("x-accept-append") === "1";
+  return pdfResponse(h, append ? marked.appended : bytes, append ? "append" : "full", fileSha,
+                     recorded as { id: string; version_no: number }, false);
 }
 
 async function requireOwner(req: Request, what: string) {

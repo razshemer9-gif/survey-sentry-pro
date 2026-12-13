@@ -141,18 +141,114 @@ export const MARK_LAYOUT = {
 };
 
 export interface MarkResult {
+  /** The whole marked file: the original bytes followed by `appended`. */
   bytes: Uint8Array;
+  /**
+   * What was added after the original. When `appendedOnly` is true the file
+   * is exactly original + appended (a standard PDF incremental update), so
+   * the app, which already holds the original, needs only these few bytes
+   * back - half the network traffic of returning the whole file.
+   */
+  appended: Uint8Array;
+  appendedOnly: boolean;
   pages: number;
+}
+
+type Snapshot = Map<string, { obj: unknown; sig: string }>;
+
+function objectSignature(obj: unknown): string {
+  // A stream's bytes never change in place here; its dictionary might.
+  if (obj instanceof PDFRawStream) return `stream:${obj.dict.toString()}`;
+  return String(obj);
+}
+
+function snapshot(doc: PDFDocument): Snapshot {
+  const snap: Snapshot = new Map();
+  for (const [ref, obj] of doc.context.enumerateIndirectObjects()) {
+    snap.set(`${ref.objectNumber} ${ref.generationNumber}`, { obj, sig: objectSignature(obj) });
+  }
+  return snap;
+}
+
+/** Offset of the cross-reference section the file ends with, if it is a classic table. */
+function lastXrefTable(original: Uint8Array): number | null {
+  const tail = latin1(original.subarray(Math.max(0, original.length - 2048)));
+  const m = /startxref\s+(\d+)\s+%%EOF\s*$/.exec(tail);
+  if (!m) return null;
+  const at = Number(m[1]);
+  if (!Number.isSafeInteger(at) || at <= 0 || at >= original.length) return null;
+  return latin1(original.subarray(at, at + 4)) === "xref" ? at : null;
+}
+
+function objectBytes(obj: { sizeInBytes(): number; copyBytesInto(b: Uint8Array, o: number): number }): Uint8Array {
+  const b = new Uint8Array(obj.sizeInBytes());
+  obj.copyBytesInto(b, 0);
+  return b;
+}
+
+/** A PDF incremental update holding the objects that changed since `before`. */
+function incrementalUpdate(doc: PDFDocument, before: Snapshot, original: Uint8Array, prevXref: number): Uint8Array {
+  const chunks: Uint8Array[] = [];
+  let length = 0;
+  const push = (b: Uint8Array | string) => {
+    const bytes = typeof b === "string" ? enc.encode(b) : b;
+    chunks.push(bytes);
+    length += bytes.length;
+  };
+  const lastByte = original[original.length - 1];
+  push(lastByte === 0x0a || lastByte === 0x0d ? "" : "\n");
+
+  const offsets: Array<[number, number, number]> = []; // number, generation, offset
+  const objects = doc.context.enumerateIndirectObjects()
+    .sort(([a], [b]) => a.objectNumber - b.objectNumber);
+  for (const [ref, obj] of objects) {
+    const was = before.get(`${ref.objectNumber} ${ref.generationNumber}`);
+    if (was && was.obj === obj && was.sig === objectSignature(obj)) continue;
+    offsets.push([ref.objectNumber, ref.generationNumber, original.length + length]);
+    push(`${ref.objectNumber} ${ref.generationNumber} obj\n`);
+    push(objectBytes(obj as never));
+    push("\nendobj\n");
+  }
+
+  const xrefAt = original.length + length;
+  push("xref\n");
+  for (let i = 0; i < offsets.length;) {
+    let j = i;
+    while (j + 1 < offsets.length && offsets[j + 1][0] === offsets[j][0] + 1) j++;
+    push(`${offsets[i][0]} ${j - i + 1}\n`);
+    for (let k = i; k <= j; k++) {
+      push(`${String(offsets[k][2]).padStart(10, "0")} ${String(offsets[k][1]).padStart(5, "0")} n \n`);
+    }
+    i = j + 1;
+  }
+  const t = doc.context.trailerInfo;
+  const trailer = doc.context.obj({});
+  trailer.set(PDFName.of("Size"), doc.context.obj(doc.context.largestObjectNumber + 1));
+  if (t.Root) trailer.set(PDFName.of("Root"), t.Root);
+  if (t.Info) trailer.set(PDFName.of("Info"), t.Info);
+  if (t.ID) trailer.set(PDFName.of("ID"), t.ID);
+  trailer.set(PDFName.of("Prev"), doc.context.obj(prevXref));
+  push(`trailer\n${trailer.toString()}\nstartxref\n${xrefAt}\n%%EOF\n`);
+
+  const out = new Uint8Array(length);
+  let at = 0;
+  for (const c of chunks) { out.set(c, at); at += c.length; }
+  return out;
 }
 
 /**
  * Mark a finished report. The pages are not redrawn: the marks are added on
  * top, and everything the consultant reviewed stays exactly as it was.
+ * `original` must be the bytes `doc` was loaded from.
  */
 export async function markPdf(
   doc: PDFDocument,
+  original: Uint8Array,
   opts: { code: string; signature: string; versionId: string; producedAt: Date },
 ): Promise<MarkResult> {
+  const prevXref = lastXrefTable(original);
+  const before = prevXref === null ? null : snapshot(doc);
+
   const font = await doc.embedFont(StandardFonts.Helvetica);
   const printed = opts.code.replace(/-/g, "·").replace(/^SB·/, "SB ");
   const pages = doc.getPages();
@@ -195,8 +291,18 @@ export async function markPdf(
   doc.context.trailerInfo.ID = doc.context.obj([PDFHexString.of(idHex), PDFHexString.of(idHex)]);
   doc.setModificationDate(opts.producedAt);
 
+  if (before && prevXref !== null) {
+    // Flush pdf-lib's pending work (embedded font, content streams) first.
+    await doc.flush();
+    const appended = incrementalUpdate(doc, before, original, prevXref);
+    const bytes = new Uint8Array(original.length + appended.length);
+    bytes.set(original, 0);
+    bytes.set(appended, original.length);
+    return { bytes, appended, appendedOnly: true, pages: pages.length };
+  }
+  // A file this code did not expect (cross-reference streams): write it whole.
   const bytes = await doc.save({ useObjectStreams: false });
-  return { bytes, pages: pages.length };
+  return { bytes, appended: bytes, appendedOnly: false, pages: pages.length };
 }
 
 // ── Reading a mark back (owner's check) ─────────────────────────────────

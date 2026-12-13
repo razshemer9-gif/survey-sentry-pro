@@ -2,7 +2,7 @@ import { reportDisplayNameOr } from "@/lib/report-name";
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useNavigate, useParams } from "react-router-dom";
-import { AlertTriangle, ArrowRight, Check, Download, RotateCcw, Eye, FileDown, Images, Loader2, Plus, RotateCw, Save, Search, Share2, Trash2, X } from "lucide-react";
+import { AlertTriangle, ArrowRight, Lock, Check, Download, RotateCcw, Eye, FileDown, Images, Loader2, Plus, RotateCw, Save, Search, Share2, Trash2, X } from "lucide-react";
 import { v4 as uuid } from "uuid";
 import { toast } from "sonner";
 
@@ -45,6 +45,10 @@ import { reportIdentitySync } from "@/lib/report-identity";
 import { getReport, loadUserSettings, saveReport, saveUserSettings } from "@/lib/storage";
 import { isDirty } from "@/lib/offline-db";
 import { subscribeSyncStatus } from "@/lib/sync-engine";
+import { peekDraft, releaseDraft, reportContentDiffers } from "@/lib/draft-reports";
+import { FinalPdfRefused, finalPdfBlocker, produceFinalPdf } from "@/lib/final-pdf";
+import { isIdentityKey, isRestrictedRole } from "@/lib/report-rules";
+import { supabase } from "@/lib/supabase";
 import { importWithReload } from "@/lib/dynamic-import";
 import { useAuth } from "@/contexts/AuthContext";
 import { buildPdfFileName, canShareFiles, isMobileDevice, sanitizeFileNamePart } from "@/lib/pdf";
@@ -93,7 +97,10 @@ function findingMatches(item: ChecklistItem, terms: string[]): boolean {
 export default function ReportEditor() {
   const { id } = useParams();
   const navigate = useNavigate();
-  const { user } = useAuth();
+  const { user, role } = useAuth();
+  // The restrictions that slow the work down - the identity lock, refusing
+  // an incomplete PDF, the draft mark on the preview - are for Workers only.
+  const restricted = isRestrictedRole(role);
   // Small print can be pinched larger here, and only here: see lib/pinch-zoom.
   useEffect(() => allowPinchZoom(), []);
   // The new design (preview users only): a pinned toolbar, and number
@@ -137,6 +144,19 @@ export default function ReportEditor() {
   const printRef = useRef<HTMLDivElement>(null);
   const reportRef = useRef<SurveyReport | null>(null);
   const autoSaveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  // Nothing is saved until somebody really changes something: the report as
+  // it was opened (with whatever the app filled in by itself) is the
+  // baseline, and the first edit that makes it differ starts the saving.
+  // A new report that is never changed is never created - see
+  // lib/draft-reports.
+  const baselineRef = useRef<SurveyReport | null>(null);
+  const changedRef = useRef(false);
+  const touchedRef = useRef(false);
+  const isNewDraft = useRef(false);
+  // Set once the report has produced a final PDF: from then on its name,
+  // site and client are fixed for a Worker (the server enforces it too).
+  const [identityLocked, setIdentityLocked] = useState(false);
+  const identityLock = restricted && identityLocked;
   const isFirstLoad = useRef(true);
 
   useEffect(() => {
@@ -156,7 +176,12 @@ export default function ReportEditor() {
     if (syncedIdentity.current === report.id) return;
     const patch = reportIdentitySync(report, settings, user.id);
     syncedIdentity.current = report.id;
-    if (patch) setReport((prev) => (prev ? { ...prev, ...patch } : prev));
+    if (patch) {
+      const next = { ...report, ...patch };
+      // Filled in by the app, not by a person: not a change worth saving.
+      if (!changedRef.current) baselineRef.current = next;
+      setReport(next);
+    }
   }, [report, settings, user]);
 
   // Keep reportRef in sync so handleGenerate always saves the latest state
@@ -184,7 +209,17 @@ export default function ReportEditor() {
 
   useEffect(() => {
     if (!id) return;
-    getReport(id).then((r) => {
+    const draft = peekDraft(id);
+    isNewDraft.current = !!draft;
+    changedRef.current = false;
+    touchedRef.current = false;
+    setIdentityLocked(false);
+    if (!draft) {
+      supabase.from("reports").select("identity_locked_at").eq("id", id).maybeSingle()
+        .then(({ data }) => setIdentityLocked(!!(data as { identity_locked_at?: string | null } | null)?.identity_locked_at),
+              () => { /* offline: the server still enforces it */ });
+    }
+    (draft ? Promise.resolve(draft) : getReport(id)).then((r) => {
       if (!r) {
         toast.error("דוח לא נמצא");
         navigate("/");
@@ -224,6 +259,7 @@ export default function ReportEditor() {
         }
         if (cleanItems.length !== r.items.length) {
           const cleaned = { ...r, items: cleanItems, updatedAt: Date.now() };
+          baselineRef.current = cleaned;
           setReport(cleaned);
           saveReport(cleaned).catch((err) => {
             console.error("[edu-cleanup] failed to persist cleaned report", err);
@@ -233,10 +269,38 @@ export default function ReportEditor() {
           return;
         }
       }
+      baselineRef.current = r;
       setReport(r);
       isFirstLoad.current = true;
     });
   }, [id, navigate]);
+
+  // What counts as somebody working on the report: typing, choosing,
+  // tapping, pasting or dropping a file. Changes made before any of that are
+  // the app's own (defaults, prefilled details) and are not saved for that.
+  useEffect(() => {
+    const touched = () => { touchedRef.current = true; };
+    const events = ["input", "change", "click", "keydown", "paste", "drop"] as const;
+    events.forEach((e) => document.addEventListener(e, touched, true));
+    return () => events.forEach((e) => document.removeEventListener(e, touched, true));
+  }, []);
+
+  /** True once the report holds a change a person made, and so must be saved. */
+  const hasRealChange = (current: SurveyReport): boolean => {
+    if (changedRef.current) return true;
+    const base = baselineRef.current;
+    if (!touchedRef.current || !base) {
+      baselineRef.current = current;
+      return false;
+    }
+    if (!reportContentDiffers(current, base)) return false;
+    changedRef.current = true;
+    if (isNewDraft.current && id) releaseDraft(id);
+    return true;
+  };
+
+  // A new report left untouched is dropped from memory when the editor closes.
+  useEffect(() => () => { if (id && !changedRef.current) releaseDraft(id); }, [id]);
 
   // Auto-save: debounce 3s after every change. Surfaces its own status
   // (idle/saving/saved/error) so the user has a visible signal of whether
@@ -247,6 +311,7 @@ export default function ReportEditor() {
       isFirstLoad.current = false;
       return;
     }
+    if (!hasRealChange(report)) return;
     if (autoSaveTimer.current) clearTimeout(autoSaveTimer.current);
     setSaveStatus("pending");
     autoSaveTimer.current = setTimeout(async () => {
@@ -306,6 +371,15 @@ export default function ReportEditor() {
   };
 
   const update = (patch: Partial<SurveyReport>) => {
+    if (identityLock) {
+      // Name, site and client are fixed once a final PDF exists (Workers).
+      const allowed = Object.fromEntries(Object.entries(patch).filter(([k]) => !isIdentityKey(k)));
+      if (Object.keys(allowed).length !== Object.keys(patch).length) {
+        toast.info("שם הדוח, הכתובת ושם הלקוח נעולים לאחר הפקת PDF סופי");
+      }
+      if (Object.keys(allowed).length === 0) return;
+      patch = allowed as Partial<SurveyReport>;
+    }
     editReport((r) => (r ? { ...r, ...patch } : r));
   };
 
@@ -431,6 +505,10 @@ export default function ReportEditor() {
   const handleSave = async () => {
     const latest = reportRef.current;
     if (!latest) return;
+    if (!hasRealChange(latest)) {
+      toast.info(isNewDraft.current ? "אין עדיין מה לשמור — הדוח יישמר עם השינוי הראשון" : "אין שינויים לשמירה");
+      return;
+    }
     setSaveStatus("saving");
     try {
       await saveReport(latest);
@@ -447,7 +525,9 @@ export default function ReportEditor() {
     if (autoSaveTimer.current) clearTimeout(autoSaveTimer.current);
     const latest = reportRef.current;
     try {
-      if (latest) await saveReport(latest);
+      // Only a report somebody changed is saved; opening one and leaving
+      // must leave no trace.
+      if (latest && hasRealChange(latest)) await saveReport(latest);
     } catch (err) {
       console.error("[exit-save]", err);
       toast.error("שגיאה בשמירה — בדוק חיבור לאינטרנט. השינויים האחרונים עלולים לא להישמר.");
@@ -465,20 +545,34 @@ export default function ReportEditor() {
         toast.error(`לתמונה ${missing + 1} חסר תיאור — מומלץ להשלים, אך ניתן להפיק את ה-PDF גם כך`);
       }
     }
+    const blocker = finalPdfBlocker(latest, restricted);
+    if (blocker) {
+      toast.error(blocker.message, { duration: 9000 });
+      return;
+    }
     setGenerating(true);
     try {
       // Load the heavy PDF engine on demand (kept out of the initial bundle).
-      const [{ generateReportPdf }] = await Promise.all([
-        importWithReload(() => import("@/lib/pdf-generate")),
-        saveReport(latest),
-      ]);
+      const { generateReportPdf } = await importWithReload(() => import("@/lib/pdf-generate"));
       // Two rAF ticks let React commit any pending renders to the print portal DOM
       await new Promise<void>((r) => requestAnimationFrame(() => requestAnimationFrame(() => r())));
-      // On a phone the app shows the pages itself and shares the file from
-      // its own button, so the browser is not handed the file at all.
-      const { file, pages } = await generateReportPdf(printRef.current, buildPdfFileName(latest), {
+      // Every final PDF takes the one road (lib/final-pdf): the report is
+      // saved and sent while the pages are drawn, the server keeps and marks
+      // the file, and only the file it returns is shown, shared or
+      // downloaded. A report that produced a PDF is a saved report.
+      changedRef.current = true;
+      if (isNewDraft.current && id) releaseDraft(id);
+      if (autoSaveTimer.current) clearTimeout(autoSaveTimer.current);
+      const { file, pages } = await produceFinalPdf({
+        report: latest,
+        restricted,
+        // On a phone the app shows the pages itself and shares the file from
+        // its own button, so the browser is not handed the file at all.
         download: !CAN_SHARE_FILES,
+        draw: () => generateReportPdf(printRef.current, buildPdfFileName(latest), { download: false }),
       });
+      setIdentityLocked(true);
+      setSaveStatus("saved");
       setMadePdf(file);
       if (CAN_SHARE_FILES) {
         setPdfPages(pages);
@@ -488,7 +582,8 @@ export default function ReportEditor() {
       }
     } catch (err) {
       console.error("[PDF]", err);
-      toast.error("שגיאה ביצירת ה-PDF");
+      if (err instanceof FinalPdfRefused) toast.error(err.message, { duration: 9000 });
+      else toast.error("שגיאה ביצירת ה-PDF");
     } finally {
       setGenerating(false);
     }
@@ -581,6 +676,8 @@ export default function ReportEditor() {
     .reduce((s, i) => s + (Number(i.estimatedCost) || 0) * (i.quantity ?? 1), 0);
 
   const isAccessibilityReport = !report.surveyType || report.surveyType === "accessibility";
+  // Only worked out while the preview is open: it reads the whole report.
+  const previewBlocker = previewOpen ? finalPdfBlocker(report, restricted) : null;
   const findingTerms = searchTerms(findingQuery);
   const matchingCount = findingTerms.length
     ? report.items.filter((it) => findingMatches(it, findingTerms)).length
@@ -629,6 +726,12 @@ export default function ReportEditor() {
       </header>
 
       <div className="ds-stack px-4 pt-4">
+        {identityLock && (
+          <div className="flex items-center gap-2 rounded-xl border border-border bg-muted/60 px-3 py-2 text-xs text-muted-foreground">
+            <Lock className="h-3.5 w-3.5 shrink-0" />
+            <span>לאחר הפקת PDF סופי, שם הדוח, הכתובת ושם הלקוח נעולים. שאר הדוח פתוח לעריכה.</span>
+          </div>
+        )}
 
         {/* COVER SECTION */}
         <div className="ds-stack">
@@ -646,7 +749,7 @@ export default function ReportEditor() {
                 {isSafetyController ? (
                   <Section title="פרטי הבדיקה">
                     <Field label="האתר">
-                      <Input value={report.placeName} onChange={(e) => update({ placeName: e.target.value })} placeholder="שם הפרויקט / כתובת" autoComplete="off" />
+                      <Input readOnly={identityLock} value={report.placeName} onChange={(e) => update({ placeName: e.target.value })} placeholder="שם הפרויקט / כתובת" autoComplete="off" />
                     </Field>
                     <FieldPair>
                       <Field label="תאריך הבדיקה">
@@ -657,7 +760,7 @@ export default function ReportEditor() {
                       </Field>
                     </FieldPair>
                     <Field label="שם היזם">
-                      <Input value={report.clientName} onChange={(e) => update({ clientName: e.target.value })} autoComplete="organization" />
+                      <Input readOnly={identityLock} value={report.clientName} onChange={(e) => update({ clientName: e.target.value })} autoComplete="organization" />
                     </Field>
                     <FieldPair>
                       <Field label="שם הקבלן">
@@ -683,7 +786,7 @@ export default function ReportEditor() {
                       <Input value={report.busStopEscorts || ""} onChange={(e) => update({ busStopEscorts: e.target.value })} placeholder="מי השתתף בסיור" />
                     </Field>
                     <Field label="המזמין / הרשות (אופציונלי)">
-                      <Input value={report.clientName} onChange={(e) => update({ clientName: e.target.value })} autoComplete="organization" />
+                      <Input readOnly={identityLock} value={report.clientName} onChange={(e) => update({ clientName: e.target.value })} autoComplete="organization" />
                     </Field>
                     </Section>
                   </>
@@ -697,10 +800,10 @@ export default function ReportEditor() {
                     {/* The event's name is also the report's name, so the
                         list of reports shows it rather than "ללא שם". */}
                     <Field label="שם האירוע">
-                      <Input value={report.form8EventName || ""} onChange={(e) => update({ form8EventName: e.target.value, placeName: e.target.value })} placeholder="לדוגמה: מופע פתיחת שנה" />
+                      <Input readOnly={identityLock} value={report.form8EventName || ""} onChange={(e) => update({ form8EventName: e.target.value, placeName: e.target.value })} placeholder="לדוגמה: מופע פתיחת שנה" />
                     </Field>
                     <Field label="כתובת האירוע">
-                      <Textarea value={report.form8EventAddress || ""} onChange={(e) => update({ form8EventAddress: e.target.value })} rows={2} />
+                      <Textarea readOnly={identityLock} value={report.form8EventAddress || ""} onChange={(e) => update({ form8EventAddress: e.target.value })} rows={2} />
                     </Field>
                     <FieldPair>
                       <Field label="תאריך האירוע">
@@ -768,7 +871,7 @@ export default function ReportEditor() {
                       <Input value={report.form8FileNumber || ""} onChange={(e) => update({ form8FileNumber: e.target.value })} />
                     </Field>
                     <Field label="שם העסק">
-                      <Textarea value={report.form8BusinessName || ""} onChange={(e) => update({ form8BusinessName: e.target.value })} rows={2} placeholder="שם העסק, ובמידת הצורך גם תיאור/שם האירוע" />
+                      <Textarea readOnly={identityLock} value={report.form8BusinessName || ""} onChange={(e) => update({ form8BusinessName: e.target.value })} rows={2} placeholder="שם העסק, ובמידת הצורך גם תיאור/שם האירוע" />
                     </Field>
                     <FieldPair>
                       <Field label="תאריך האירוע (אם רלוונטי)">
@@ -782,11 +885,11 @@ export default function ReportEditor() {
                       <Input value={report.form8LicenseItemNumber || ""} onChange={(e) => update({ form8LicenseItemNumber: e.target.value })} />
                     </Field>
                     <Field label="כתובת העסק">
-                      <Textarea value={report.form8BusinessAddress || ""} onChange={(e) => update({ form8BusinessAddress: e.target.value })} rows={2} />
+                      <Textarea readOnly={identityLock} value={report.form8BusinessAddress || ""} onChange={(e) => update({ form8BusinessAddress: e.target.value })} rows={2} />
                     </Field>
                     <FieldPair>
                       <Field label="בעל/ת העסק">
-                        <Input value={report.form8BusinessOwnerName || ""} onChange={(e) => update({ form8BusinessOwnerName: e.target.value })} />
+                        <Input readOnly={identityLock} value={report.form8BusinessOwnerName || ""} onChange={(e) => update({ form8BusinessOwnerName: e.target.value })} />
                       </Field>
                       <Field label='ת.ז./ח.פ'>
                         <Input value={report.form8BusinessOwnerId || ""} onChange={(e) => update({ form8BusinessOwnerId: e.target.value })} dir="ltr" inputMode="numeric" />
@@ -807,13 +910,13 @@ export default function ReportEditor() {
                   <>
                     <Section title="פרטי הסיור">
                     <Field label="שם האירוע">
-                      <Input value={report.placeName} onChange={(e) => update({ placeName: e.target.value })} placeholder="לדוגמה: פארק רמון גבעת שמואל" autoComplete="off" />
+                      <Input readOnly={identityLock} value={report.placeName} onChange={(e) => update({ placeName: e.target.value })} placeholder="לדוגמה: פארק רמון גבעת שמואל" autoComplete="off" />
                     </Field>
                     <Field label="שם הלקוח / הרשות">
-                      <Input value={report.clientName} onChange={(e) => update({ clientName: e.target.value })} autoComplete="organization" />
+                      <Input readOnly={identityLock} value={report.clientName} onChange={(e) => update({ clientName: e.target.value })} autoComplete="organization" />
                     </Field>
                     <Field label="מיקום האירוע">
-                      <Input value={report.address} onChange={(e) => update({ address: e.target.value })} autoComplete="street-address" />
+                      <Input readOnly={identityLock} value={report.address} onChange={(e) => update({ address: e.target.value })} autoComplete="street-address" />
                     </Field>
                     <Field label="תאריך הסיור">
                       <DateInput value={report.surveyDate} onChange={(v) => update({ surveyDate: v })} />
@@ -827,16 +930,16 @@ export default function ReportEditor() {
                   <>
                     <Section title="פרטי הבדיקה">
                     <Field label="שם הסקר">
-                      <Input value={report.placeName} onChange={(e) => update({ placeName: e.target.value })} placeholder="לדוגמה: בדיקת יציבות - אתר X" autoComplete="off" />
+                      <Input readOnly={identityLock} value={report.placeName} onChange={(e) => update({ placeName: e.target.value })} placeholder="לדוגמה: בדיקת יציבות - אתר X" autoComplete="off" />
                     </Field>
                     <Field label="שם המזמין">
-                      <Input value={report.clientName} onChange={(e) => update({ clientName: e.target.value })} autoComplete="organization" />
+                      <Input readOnly={identityLock} value={report.clientName} onChange={(e) => update({ clientName: e.target.value })} autoComplete="organization" />
                     </Field>
                     {/* Who inspected is asked for once, in הגדרות;
                         lib/report-identity fills it in. Typed here, one
                         name reached 142 reports in four spellings. */}
                     <Field label="מיקום">
-                      <Input value={report.address} onChange={(e) => update({ address: e.target.value })} autoComplete="street-address" />
+                      <Input readOnly={identityLock} value={report.address} onChange={(e) => update({ address: e.target.value })} autoComplete="street-address" />
                     </Field>
                     <Field label="תאריך הבדיקה">
                       <DateInput value={report.surveyDate} onChange={(v) => update({ surveyDate: v })} />
@@ -850,7 +953,7 @@ export default function ReportEditor() {
                   <>
                     <Section title="פרטי המסגרת">
                     <Field label="שם המסגרת">
-                      <Input value={report.placeName} onChange={(e) => update({ placeName: e.target.value })} placeholder="שם המסגרת שנבדקה" autoComplete="organization" />
+                      <Input readOnly={identityLock} value={report.placeName} onChange={(e) => update({ placeName: e.target.value })} placeholder="שם המסגרת שנבדקה" autoComplete="organization" />
                     </Field>
                     <Field label="לפרט את סוג המסגרת (לשמש כ...)">
                       <Input value={report.welfareFrameworkPurpose || ""} onChange={(e) => update({ welfareFrameworkPurpose: e.target.value })} placeholder="לדוגמה: פנימייה / מעון" />
@@ -862,7 +965,7 @@ export default function ReportEditor() {
                       <Input value={report.welfareInquiry || ""} onChange={(e) => update({ welfareInquiry: e.target.value })} />
                     </Field>
                     <Field label="כתובת (עיר, רחוב, מספר)">
-                      <Input value={report.address} onChange={(e) => update({ address: e.target.value })} autoComplete="street-address" />
+                      <Input readOnly={identityLock} value={report.address} onChange={(e) => update({ address: e.target.value })} autoComplete="street-address" />
                     </Field>
                     <Field label="בעלות הנכס">
                       <Input value={report.welfarePropertyOwner || ""} onChange={(e) => update({ welfarePropertyOwner: e.target.value })} />
@@ -909,13 +1012,13 @@ export default function ReportEditor() {
                   <>
                     <Section title="פרטי המוסד">
                     <Field label="הישוב">
-                      <Input value={report.city || ""} onChange={(e) => update({ city: e.target.value })} placeholder="לדוגמה: זכרון יעקב" />
+                      <Input readOnly={identityLock} value={report.city || ""} onChange={(e) => update({ city: e.target.value })} placeholder="לדוגמה: זכרון יעקב" />
                     </Field>
                     <Field label="הבעלות / הרשות">
-                      <Input value={report.clientName} onChange={(e) => update({ clientName: e.target.value })} placeholder="לדוגמה: מועצה מקומית זכרון יעקב" />
+                      <Input readOnly={identityLock} value={report.clientName} onChange={(e) => update({ clientName: e.target.value })} placeholder="לדוגמה: מועצה מקומית זכרון יעקב" />
                     </Field>
                     <Field label="שם המוסד">
-                      <Input value={report.placeName} onChange={(e) => update({ placeName: e.target.value })} placeholder="לדוגמה: בית ספר יסודי א'" autoComplete="organization" />
+                      <Input readOnly={identityLock} value={report.placeName} onChange={(e) => update({ placeName: e.target.value })} placeholder="לדוגמה: בית ספר יסודי א'" autoComplete="organization" />
                     </Field>
                     <Field label="סמל המוסד">
                       <Input value={report.institutionSymbol || ""} onChange={(e) => update({ institutionSymbol: e.target.value })} />
@@ -924,7 +1027,7 @@ export default function ReportEditor() {
                       <Input value={report.studentCount || ""} onChange={(e) => update({ studentCount: e.target.value })} placeholder="לדוגמה: 320 תלמידים, 12 כיתות" />
                     </Field>
                     <Field label="כתובת המוסד">
-                      <Input value={report.address} onChange={(e) => update({ address: e.target.value })} autoComplete="street-address" />
+                      <Input readOnly={identityLock} value={report.address} onChange={(e) => update({ address: e.target.value })} autoComplete="street-address" />
                     </Field>
                     <Field label="שנת הקמה">
                       <Input value={report.establishedYear || ""} onChange={(e) => update({ establishedYear: e.target.value })} placeholder="לדוגמה: 1985" />
@@ -965,13 +1068,13 @@ export default function ReportEditor() {
                   <>
                     <Section title="פרטי הדוח">
                     <Field label="שם המקום / העסק">
-                      <Input value={report.placeName} onChange={(e) => update({ placeName: e.target.value })} placeholder="לדוגמה: בית קפה הגליל" autoComplete="organization" />
+                      <Input readOnly={identityLock} value={report.placeName} onChange={(e) => update({ placeName: e.target.value })} placeholder="לדוגמה: בית קפה הגליל" autoComplete="organization" />
                     </Field>
                     <Field label="שם הלקוח">
-                      <Input value={report.clientName} onChange={(e) => update({ clientName: e.target.value })} autoComplete="name" />
+                      <Input readOnly={identityLock} value={report.clientName} onChange={(e) => update({ clientName: e.target.value })} autoComplete="name" />
                     </Field>
                     <Field label="כתובת">
-                      <Input value={report.address} onChange={(e) => update({ address: e.target.value })} autoComplete="street-address" />
+                      <Input readOnly={identityLock} value={report.address} onChange={(e) => update({ address: e.target.value })} autoComplete="street-address" />
                     </Field>
                     <Field label="תאריך הסקר">
                       <DateInput value={report.surveyDate} onChange={(v) => update({ surveyDate: v })} />
@@ -2563,13 +2666,30 @@ export default function ReportEditor() {
           <DialogHeader className="px-2">
             <DialogTitle>תצוגה מקדימה</DialogTitle>
           </DialogHeader>
-          <div data-pdf-content="" className="overflow-auto rounded-lg bg-muted p-2">
+          <div data-pdf-content="" className="relative overflow-auto rounded-lg bg-muted p-2">
             <div className="pdf-scale-wrapper origin-top-right scale-[0.42] sm:scale-[0.6]" style={{ transformOrigin: "top right" }}>
               <PrintableReport report={report} settings={settings} />
             </div>
+            {previewBlocker && (
+              // A report that may not be produced yet is shown as a draft: the
+              // mark repeats down the whole preview, over the content.
+              <div
+                aria-hidden="true"
+                className="pointer-events-none absolute inset-0 z-10 select-none overflow-hidden"
+                style={{
+                  backgroundImage: `url("data:image/svg+xml;utf8,${encodeURIComponent(
+                    "<svg xmlns='http://www.w3.org/2000/svg' width='360' height='260'><text x='180' y='140' text-anchor='middle' transform='rotate(-30 180 130)' font-family='Arial, sans-serif' font-size='34' font-weight='700' fill='rgba(200,30,30,0.28)' direction='rtl'>טיוטה – לא לשימוש</text></svg>",
+                  )}")`,
+                  backgroundRepeat: "repeat",
+                }}
+              />
+            )}
           </div>
+          {previewBlocker && (
+            <p className="px-2 text-center text-xs text-destructive">{previewBlocker.message}</p>
+          )}
           <DialogFooter className="px-2">
-            <Button onClick={handleGenerate} disabled={generating} className="w-full gap-2">
+            <Button onClick={handleGenerate} disabled={generating || !!previewBlocker} className="w-full gap-2">
               {generating ? <Loader2 className="h-4 w-4 animate-spin" /> : <FileDown className="h-4 w-4" />}
               הורד PDF
             </Button>

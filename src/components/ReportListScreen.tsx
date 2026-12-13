@@ -7,6 +7,7 @@ import { AppShell } from "@/components/AppShell";
 import { ReportRow } from "@/components/ReportRow";
 import { useResolvedTheme } from "@/hooks/use-theme";
 import { useAuth } from "@/contexts/AuthContext";
+import { isRestrictedRole } from "@/lib/report-rules";
 import { isDirty } from "@/lib/offline-db";
 import { cachedReports, getReport, listReportAuthors, loadUserSettings, refreshReports } from "@/lib/storage";
 import { importWithReload } from "@/lib/dynamic-import";
@@ -41,7 +42,7 @@ export function ReportListScreen({
   showAuthor?: boolean;
   emptyText: string;
 }) {
-  const { user } = useAuth();
+  const { user, role } = useAuth();
   const isDark = useResolvedTheme() === "dark";
   const [params, setParams] = useSearchParams();
   const [reports, setReports] = useState<SurveyReport[]>([]);
@@ -179,13 +180,17 @@ export function ReportListScreen({
         const patch = user ? reportIdentitySync(report, settings, user.id) : null;
         full.push(patch ? { ...report, ...patch } : report);
       }
-      const { files, failed } = await makeReportPdfs(full, settings, {
+      const { files, failed, refused } = await makeReportPdfs(full, settings, {
         download: !share,
         onProgress: (done, total) => setMaking({ done, total }),
+        restricted: isRestrictedRole(role),
       });
+      for (const { report, reason } of refused) {
+        toast.error(`${reportDisplayName(report) || "דוח ללא שם"}: ${reason}`, { duration: 10_000 });
+      }
       const notMade = missing.length + failed.length;
       if (files.length === 0) {
-        toast.error("לא הצלחתי להפיק את הדוחות");
+        if (refused.length === 0) toast.error("לא הצלחתי להפיק את הדוחות");
         return;
       }
       if (notMade > 0) {

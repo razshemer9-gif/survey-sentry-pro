@@ -4,11 +4,11 @@
 // the server.
 import { toast } from "sonner";
 import { reportDisplayNameOr } from "./report-name";
-import { getDirtyRows, markSynced, putCachedReport, removeCachedReport } from "./offline-db";
+import { getCachedReport, getDirtyRows, isDirty, markSynced, putCachedReport, removeCachedReport } from "./offline-db";
 import { currentUserId } from "./current-user";
 import { supabase } from "./supabase";
-import { remoteDeleteReport, remoteOldestOwnReports, remoteSaveReport, SaveOutcome } from "./reports-remote";
-import { isOutOfSpace, MAX_EVICTIONS_PER_SAVE, pickEviction } from "./storage-pressure";
+import { remoteDeleteReport, remoteSaveReport, SaveOutcome } from "./reports-remote";
+import { isOutOfSpace } from "./storage-pressure";
 import { SurveyReport } from "./types";
 
 export interface SyncStatus {
@@ -51,9 +51,6 @@ export async function syncPendingReports(): Promise<void> {
       const userId = await currentUserId();
       const dirty = await getDirtyRows(userId);
       setStatus({ pendingCount: dirty.length });
-      // Everything still waiting to be sent is off limits when room has to
-      // be made: it exists on this device only.
-      const unsent = new Set(dirty.map((r) => r.id));
 
       for (const row of dirty) {
         try {
@@ -61,8 +58,13 @@ export async function syncPendingReports(): Promise<void> {
             await remoteDeleteReport(row.id);
             await removeCachedReport(row.id);
           } else {
-            const outcome = await saveMakingRoomIfNeeded(row.report, unsent);
-            if (outcome.status === "stale") {
+            const outcome = await saveOrSayFull(row.report);
+            if (outcome.status === "gone") {
+              // Deleted elsewhere while this copy waited. The server keeps
+              // the report as it was when it was deleted.
+              console.warn("[sync] report was deleted elsewhere; local copy dropped", row.id);
+              await removeCachedReport(row.id);
+            } else if (outcome.status === "stale") {
               // Somebody saved this report after this device last had it.
               // The newer one wins: the server's copy replaces what is held
               // here, and the consultant is told rather than left to find out
@@ -94,35 +96,51 @@ export async function syncPendingReports(): Promise<void> {
   return syncPromise;
 }
 
+let toldFull = 0;
+
 /**
- * Sends a report, and if the database turns it away for want of room, makes
- * room and tries again.
+ * Sends a report. If the database has no room left, the report stays on
+ * this device, waiting, and the consultant is told once in a while.
  *
- * The oldest of this account's reports goes first, one at a time, until the
- * save goes through — so the day's work is never the thing that is lost. It
- * only ever runs on an error that means "no room"; see ./storage-pressure
- * for how narrowly that is read, and why.
+ * This used to make room by deleting the oldest report. A deleted report is
+ * now kept on the server (supabase/report-protection), so deleting frees
+ * nothing and would only have hidden people's reports from them; making room
+ * is the owner's decision (a larger plan, or an authorised clean-up).
  */
-async function saveMakingRoomIfNeeded(report: SurveyReport, unsent: Set<string>): Promise<SaveOutcome> {
-  for (let attempt = 0; ; attempt++) {
-    try {
-      return await remoteSaveReport(report);
-    } catch (err) {
-      if (!isOutOfSpace(err) || attempt >= MAX_EVICTIONS_PER_SAVE) throw err;
-
-      const candidates = await remoteOldestOwnReports();
-      const victim = pickEviction(candidates, [report.id, ...unsent]);
-      if (!victim) throw err;
-
-      await remoteDeleteReport(victim.id);
-      await removeCachedReport(victim.id);
-      console.warn("[storage] out of room — removed the oldest report", victim.id, victim.name);
-      toast.warning(
-        `האחסון התמלא. נמחק הדוח הישן ביותר כדי לשמור את החדש: ${victim.name?.trim() || "דוח ללא שם"}`,
-        { duration: 10_000 },
-      );
+async function saveOrSayFull(report: SurveyReport): Promise<SaveOutcome> {
+  try {
+    return await remoteSaveReport(report);
+  } catch (err) {
+    if (isOutOfSpace(err) && Date.now() - toldFull > 10 * 60_000) {
+      toldFull = Date.now();
+      console.warn("[storage] the server is out of room; reports wait on this device");
+      toast.warning("האחסון בשרת מלא. הדוחות שמורים במכשיר וישלחו כשיתפנה מקום — יש לעדכן את בעל המשרד.", {
+        duration: 12_000,
+      });
     }
+    throw err;
   }
+}
+
+export type PushResult = "synced" | "offline" | "stale" | "gone";
+
+/**
+ * Sends one report now and says whether the server holds exactly this copy
+ * (the edit made at `updatedAt`). A final PDF is only ever made of a report
+ * the server has, so this is what the PDF step waits on.
+ */
+export async function pushReportNow(id: string, updatedAt: number): Promise<PushResult> {
+  for (let attempt = 0; attempt < 3; attempt++) {
+    // A sync already running may have started before this report was saved,
+    // so one more pass is made when it is still waiting afterwards.
+    await syncPendingReports();
+    if (!(await isDirty(id))) break;
+  }
+  if (await isDirty(id)) return "offline";
+  const userId = await currentUserId();
+  const held = await getCachedReport(id, userId);
+  if (!held) return "gone";
+  return held.updatedAt === updatedAt ? "synced" : "stale";
 }
 
 let started = false;

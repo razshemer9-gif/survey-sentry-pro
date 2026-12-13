@@ -48,6 +48,10 @@ export function copyOfReport(
   copy.createdAt = now;
   copy.updatedAt = now;
   if (ownerId) copy.ownerId = ownerId;
+  // Where the copy came from, for the activity log (a copy of a report
+  // whose identity is locked starts unlocked, and the owner should be able
+  // to see that it is a copy, and of what).
+  copy.duplicatedFrom = original.id;
 
   return copy;
 }

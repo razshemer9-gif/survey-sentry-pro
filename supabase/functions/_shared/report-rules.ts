@@ -48,7 +48,7 @@ type Item = Record<string, unknown>;
 /** Text a person actually wrote: not empty, not spaces, not invisible marks. */
 export function hasText(v: unknown): boolean {
   if (typeof v !== "string") return false;
-  return v.replace(/[\s​-‏‪-‮⁠-⁩﻿ ]/g, "").length > 0;
+  return v.replace(/[\s\u200b-\u200f\u202a-\u202e\u2060-\u2069\ufeff\u00a0]/g, "").length > 0;
 }
 
 function anyText(d: Data, keys: string[]): boolean {

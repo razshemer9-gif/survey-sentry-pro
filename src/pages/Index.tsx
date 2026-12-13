@@ -7,7 +7,8 @@ import { AppShell } from "@/components/AppShell";
 import {
   Dialog, DialogContent, DialogHeader, DialogTitle,
 } from "@/components/ui/dialog";
-import { loadPublishedDisplayName, loadStartingItems, loadUserSettings, newReport, refreshReports, saveReport } from "@/lib/storage";
+import { loadPublishedDisplayName, loadStartingItems, loadUserSettings, newReport, refreshReports } from "@/lib/storage";
+import { holdDraft } from "@/lib/draft-reports";
 import { startSyncEngine } from "@/lib/sync-engine";
 import { welfareInspectorPrefill } from "@/lib/welfare-prefill";
 import { form8ExpertPrefill, form8IdentityMissing } from "@/lib/form8-prefill";
@@ -95,6 +96,16 @@ const Index = () => {
 
   // `type` is passed when a survey type is opened with a single tap (new
   // design); otherwise the type chosen in the dialog is used.
+  /**
+   * A new report is not saved when it is opened: it waits in memory until
+   * the first real change (see lib/draft-reports), so opening one and going
+   * back leaves nothing behind - no report, no history.
+   */
+  function holdNew(r: SurveyReport): SurveyReport {
+    holdDraft(r);
+    return r;
+  }
+
   async function createNew(type: SurveyType | null = selectedType) {
     const selectedType = type;
     if (!selectedType || creating) return;
@@ -126,7 +137,7 @@ const Index = () => {
             form8ServiceApproved: true,
           }),
         };
-        const r = await saveReport(draft);
+        const r = holdNew(draft);
         setTypeDialogOpen(false);
         navigate(`/report/${r.id}`);
         return;
@@ -143,7 +154,7 @@ const Index = () => {
           ...newReport(selectedType),
           ...(settings ? welfareInspectorPrefill(settings) : {}),
         };
-        const r = await saveReport(draft);
+        const r = holdNew(draft);
         setTypeDialogOpen(false);
         navigate(`/report/${r.id}`);
         return;
@@ -158,7 +169,7 @@ const Index = () => {
           ...newReport(selectedType, busStopStartingItems(settings)),
           ...(settings ? busStopIdentity(settings) : {}),
         };
-        const r = await saveReport(draft);
+        const r = holdNew(draft);
         setTypeDialogOpen(false);
         navigate(`/report/${r.id}`);
         return;
@@ -168,7 +179,7 @@ const Index = () => {
       // the logo set for this type already in it.
       if (selectedType === "safety_controller") {
         const settings = user ? await loadUserSettings(user.id) : null;
-        const r = await saveReport({ ...newReport(selectedType), ...safetyControllerPrefill(settings) });
+        const r = holdNew({ ...newReport(selectedType), ...safetyControllerPrefill(settings) });
         setTypeDialogOpen(false);
         navigate(`/report/${r.id}`);
         return;
@@ -177,7 +188,7 @@ const Index = () => {
       // education_safety, element_stability and risk_survey start empty
       // (no template needed)
       if (selectedType === "education_safety" || selectedType === "element_stability" || selectedType === "risk_survey") {
-        const r = await saveReport(newReport(selectedType));
+        const r = holdNew(newReport(selectedType));
         setTypeDialogOpen(false);
         navigate(`/report/${r.id}`);
         return;
@@ -191,7 +202,7 @@ const Index = () => {
       const savedItems = await loadStartingItems(selectedType);
       // The certification scope is not asked here: it is chosen inside the
       // report, and a report with none recorded covers both.
-      const r = await saveReport(newReport(selectedType, savedItems ?? undefined));
+      const r = holdNew(newReport(selectedType, savedItems ?? undefined));
       setTypeDialogOpen(false);
       navigate(`/report/${r.id}`);
     } catch {
