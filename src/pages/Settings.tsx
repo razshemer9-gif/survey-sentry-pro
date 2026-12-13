@@ -12,7 +12,7 @@ import { OvertimeMailPanel } from "@/components/settings/OvertimeMail";
 import { Check, Field, Fields, HeaderLink, Hint, PageHeader, Section } from "@/components/ds";
 import { useSettings } from "@/hooks/use-settings";
 import { useResolvedTheme } from "@/hooks/use-theme";
-import { SETTINGS_TYPES, TypeFact, isTypeConfigured, typeFacts } from "@/lib/settings-types";
+import { SETTINGS_TYPES, TypeFact, isTypeConfigured, settingsSourceType, typeFacts } from "@/lib/settings-types";
 import { surveyColor } from "@/lib/survey-colors";
 import { useAuth } from "@/contexts/AuthContext";
 import { currentUserId } from "@/lib/current-user";
@@ -198,7 +198,7 @@ export default function Settings() {
               label={label}
               color={surveyColor(id, isDark)}
               facts={typeFacts(s, id)}
-              stamp={s.reportFormats?.[id]?.signatureImage}
+              stamp={s.reportFormats?.[settingsSourceType(id)]?.signatureImage}
               configured={isTypeConfigured(s, id)}
               onClick={() => openType(id)}
             />

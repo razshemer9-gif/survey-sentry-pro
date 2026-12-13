@@ -112,8 +112,8 @@ describe("what a type's card lists", () => {
 
 describe("the list itself", () => {
   it("covers every survey type the editor can create", () => {
-    expect(SETTINGS_TYPES).toHaveLength(8);
-    expect(new Set(SETTINGS_TYPES.map((t) => t.id)).size).toBe(8);
+    expect(SETTINGS_TYPES).toHaveLength(9);
+    expect(new Set(SETTINGS_TYPES.map((t) => t.id)).size).toBe(9);
   });
 
   it("names a type, and falls back to the id rather than showing nothing", () => {
@@ -141,5 +141,16 @@ describe("which types ask for a role, certification and licence number", () => {
   it("no company template is asked for a licence number", () => {
     expect(LICENSE_TYPES.filter((t) => COMPANY_TEMPLATE_TYPES.includes(t))).toEqual([]);
     expect(LICENSE_TYPES).toContain("education_safety");
+  });
+});
+
+describe("טופס 8ב in הגדרות", () => {
+  it("has a row under its full name that shows טופס 8's settings", async () => {
+    const { SETTINGS_TYPES, settingsSourceType, isTypeConfigured } = await import("./settings-types");
+    expect(SETTINGS_TYPES.find((t) => t.id === "accessibility_form_8b")?.label)
+      .toBe("טופס 8 ב - אישור נגישות לרישוי עסקים");
+    expect(settingsSourceType("accessibility_form_8b")).toBe("accessibility_form_8");
+    const s = { reportFormats: { accessibility_form_8: { surveyType: "accessibility_form_8", matosSignatureImage: "data:,M" } } } as never;
+    expect(isTypeConfigured(s, "accessibility_form_8b")).toBe(isTypeConfigured(s, "accessibility_form_8"));
   });
 });
