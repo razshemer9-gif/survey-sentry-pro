@@ -80,12 +80,11 @@ describe("the inspector's details", () => {
     accessibilityMatosRegistry: 'מורשה נגישות מתו"ס ושירות',
   });
 
-  it("are copied from הגדרות", () => {
+  // The company's own template: the stamp is enough, so no identity number,
+  // registration number or register name (owner decision 13.12.2026).
+  it("are copied from הגדרות — without identity number or registration", () => {
     expect(busStopIdentity(mine)).toEqual({
       busStopExpertName: "יוסי שמר",
-      busStopExpertId: "123456789",
-      busStopExpertRegistration: "52502",
-      busStopExpertRegistry: 'מורשה נגישות מתו"ס ושירות',
       busStopExpertAddress: "שד' האלונים 9",
       busStopExpertPhone: "050-0000000",
       busStopExpertEmail: "a@b.c",

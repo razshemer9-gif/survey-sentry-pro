@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { RefreshCw, UserPlus, Loader2 } from "lucide-react";
+import { RefreshCw, Stamp, UserPlus, Loader2 } from "lucide-react";
 import { toast } from "sonner";
 import { supabase } from "@/lib/supabase";
 import { AppShell } from "@/components/AppShell";
@@ -81,6 +81,9 @@ export default function UserManagement() {
 
   /**
    * Name an account, or rename one.
+   *
+   * Only the owner does this (owner decision 13.12.2026; the database refuses
+   * anyone else, and the box is disabled for them).
    *
    * This is the name the person is greeted by, and it is set here so that
    * nobody has to set it for themselves: a consultant who has never opened
@@ -244,7 +247,7 @@ export default function UserManagement() {
                         defaultValue={p.full_name ?? ""}
                         placeholder="ללא שם — הקלד כדי להוסיף"
                         aria-label={`שם לתצוגה עבור ${p.email}`}
-                        disabled={updating === p.user_id || (isOwner && !isSelf && !viewerIsOwner)}
+                        disabled={updating === p.user_id || !viewerIsOwner}
                         className="h-9 font-semibold"
                         onKeyDown={(e) => { if (e.key === "Enter") e.currentTarget.blur(); }}
                         onBlur={(e) => {
@@ -287,6 +290,19 @@ export default function UserManagement() {
                     </Select>
                   )}
                 </div>
+                {/* The employee's details and stamps: entered here by the
+                    owner, since the employee can no longer reach them. The
+                    owner's own are on his הגדרות screen. */}
+                {viewerIsOwner && !isSelf && (
+                  <Button
+                    variant="outline" size="sm"
+                    className="mt-3 w-full gap-2 rounded-md"
+                    onClick={() => navigate(`/admin/users/${p.user_id}/settings`)}
+                  >
+                    <Stamp className="h-4 w-4" />
+                    פרטים וחותמות
+                  </Button>
+                )}
               </div>
             );
           })
