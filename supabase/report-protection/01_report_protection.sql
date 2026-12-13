@@ -374,6 +374,42 @@ alter table public.reports          add column if not exists deleted_by uuid;
 alter table public.report_summaries add column if not exists deleted_at timestamptz;
 create index if not exists reports_deleted_at_idx on public.reports (deleted_at) where deleted_at is not null;
 
+-- Set by the server when the first final PDF of a report is produced.
+-- From then on a Worker (role 'employee') can no longer change what the
+-- report is about: its name, its site/address, its client (and its type).
+-- Admin and owner are exempt; their changes are logged as usual.
+alter table public.reports add column if not exists identity_locked_at timestamptz;
+
+-- The fields that identify a report, for every report type. The app keeps
+-- the same list in supabase/functions/_shared/report-rules.ts (a unit test
+-- checks the two agree).
+create or replace function archive.identity_keys()
+returns text[]
+language sql
+immutable
+set search_path = ''
+as $$
+  select array[
+    'placeName', 'form8BusinessName', 'form8EventName',              -- the report's name
+    'address', 'city', 'form8BusinessAddress', 'form8EventAddress',  -- the site
+    'clientName', 'form8BusinessOwnerName',                          -- the client
+    'surveyType'                                                     -- what kind of report it is
+  ]::text[];
+$$;
+
+-- Restrictions that make work harder apply to Workers only. Anything
+-- that is not owner or admin (including an account with no profile)
+-- counts as a Worker.
+create or replace function archive.caller_is_worker()
+returns boolean
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+  select coalesce((select p.role not in ('owner', 'admin') from public.profiles p where p.user_id = auth.uid()), true);
+$$;
+
 -- Employees: their own rows that are not deleted. The owner: everything,
 -- deleted rows included (the archive); the lists hide deleted rows.
 drop policy if exists "user reads own reports"   on public.reports;
@@ -475,6 +511,7 @@ set search_path = ''
 as $$
 declare
   v_blocked jsonb := '[]'::jsonb;
+  k         text;
 begin
   if coalesce(auth.role(), '') not in ('authenticated', 'anon')
      or current_setting('app.report_lifecycle', true) = 'on' then
@@ -486,6 +523,10 @@ begin
       v_blocked := v_blocked || jsonb_build_object('field', 'deleted_at', 'attempted', new.deleted_at);
       new.deleted_at := null;
       new.deleted_by := null;
+    end if;
+    if new.identity_locked_at is not null then
+      v_blocked := v_blocked || jsonb_build_object('field', 'identity_locked_at', 'attempted', new.identity_locked_at);
+      new.identity_locked_at := null;
     end if;
   else
     if new.device_id is distinct from old.device_id then
@@ -500,6 +541,28 @@ begin
       v_blocked := v_blocked || jsonb_build_object('field', 'deleted_at', 'kept', old.deleted_at, 'attempted', new.deleted_at);
       new.deleted_at := old.deleted_at;
       new.deleted_by := old.deleted_by;
+    end if;
+    if new.identity_locked_at is distinct from old.identity_locked_at then
+      v_blocked := v_blocked || jsonb_build_object('field', 'identity_locked_at', 'kept', old.identity_locked_at,
+                                                   'attempted', new.identity_locked_at);
+      new.identity_locked_at := old.identity_locked_at;
+    end if;
+    -- After the first final PDF, a Worker cannot change what the report is
+    -- about - not by editing, not by emptying the report, not through the
+    -- API. The rest of the save goes through.
+    if old.identity_locked_at is not null and archive.caller_is_worker() then
+      foreach k in array archive.identity_keys() loop
+        if (new.data -> k) is distinct from (old.data -> k) then
+          v_blocked := v_blocked || jsonb_build_object('field', 'data.' || k, 'reason', 'identity_locked',
+                                                       'kept', audit.brief(old.data -> k),
+                                                       'attempted', audit.brief(new.data -> k));
+          if old.data ? k then
+            new.data := jsonb_set(new.data, array[k], old.data -> k, true);
+          else
+            new.data := new.data - k;
+          end if;
+        end if;
+      end loop;
     end if;
   end if;
 
@@ -585,6 +648,11 @@ begin
     v_diff := audit.report_diff(old.data, new.data);
     if v_diff is not null then
       for f in select x from jsonb_array_elements(coalesce(v_diff -> 'fields', '[]'::jsonb)) x loop
+        -- A change to a locked field can only come from an owner or admin;
+        -- it says so in the log.
+        if old.identity_locked_at is not null and (f ->> 'field') = any (archive.identity_keys()) then
+          f := f || jsonb_build_object('while_locked', true);
+        end if;
         if f ->> 'field' = 'clientName' then
           perform audit.append('client_name_changed', new.id, v_type, f);
         elsif f ->> 'field' in ('address', 'form8BusinessAddress', 'form8EventAddress') then
@@ -905,6 +973,9 @@ begin
                                     report_updated_at)
   values (p_id, p_report_id, p_report_type, v_no, p_actor, v_name, v_at, p_watermark_id, p_file_sha, p_content_sha,
           p_storage_path, p_size, p_pages, p_report_updated_at);
+  -- The first final PDF locks the report's identity fields for Workers.
+  update public.reports set identity_locked_at = v_at
+   where id = p_report_id and identity_locked_at is null;
   perform audit.append(case when v_no = 1 then 'pdf_generated' else 'pdf_regenerated' end,
                        p_report_id, p_report_type,
                        jsonb_build_object('version_no', v_no, 'watermark_id', p_watermark_id,
