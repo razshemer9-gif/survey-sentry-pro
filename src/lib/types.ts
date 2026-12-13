@@ -219,8 +219,10 @@ export interface SurveyReport {
   // clauses. Superseded by safetyClauses below, and kept because reports
   // written before the list could be edited still print from it.
   selectedClauses?: number[];
-  /** general_safety: the closing clauses as this report prints them, once
-   *  the consultant has edited the list. See lib/general-safety. */
+  /** general_safety: the closing clauses as this report prints them. Every
+   *  report started since 13.12.2026 carries its own copy from the moment it
+   *  is created; an older one has none and prints the legacy wording. Only
+   *  the owner changes it: see lib/clause-lock. */
   safetyClauses?: string[];
   /** general_safety: how long the approval holds — "YYYY-MM-DD" or
    *  "YYYY-MM-DDTHH:mm". An approval for one evening is as common as one
@@ -277,6 +279,9 @@ export interface SurveyReport {
   // Findings themselves are the existing report.items — each uses only
   // photo (the hazard image) and fieldNotes (its short description).
   riskInspectorName?: string;        // שם עורך הדו"ח
+  // The fencing note is shared with general_safety since the risk survey
+  // stopped being offered. There it prints only when Enabled is true (off by
+  // default); in a risk survey it prints unless Enabled is false.
   riskFencingNote?: string;          // הנחיה בנושא גידור — free text, editable
   riskFencingNoteEnabled?: boolean;  // allows hiding the note entirely
   /**
@@ -287,6 +292,10 @@ export interface SurveyReport {
    * that reorders and removes them is the one people already know.
    */
   riskDisclaimers?: string[];
+  /** The report this one was duplicated from. Set by שכפול and read by the
+   *  database, which lets a copy keep its original's clauses and nothing
+   *  else: see supabase/clauses-lock. */
+  copiedFromId?: string;
   // ── Form 8 — חוות דעת מורשה נגישות (טופס 8) ────────────────────────────────
   // חלק א' — פרטי העסק (report-specific; never taken from the sample DOCX)
   form8LocalAuthority?: string;      // אל: רשות רישוי עסקים __

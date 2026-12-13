@@ -9,7 +9,7 @@ import { PhotoPicker } from "@/components/PhotoPicker";
 import { Row, RowInput } from "@/components/settings/Rows";
 import { ChoiceGroup, Hint, PageHeader, Section, SectionAction } from "@/components/ds";
 import { useSettings } from "@/hooks/use-settings";
-import { LICENSE_TYPES, SETTINGS_TYPES, labelForType, usesCredentials } from "@/lib/settings-types";
+import { hasSettingsScreen, LICENSE_TYPES, SETTINGS_TYPES, labelForType, usesCredentials } from "@/lib/settings-types";
 import { ELEMENT_STABILITY_DEFAULT_TERMS } from "@/lib/element-stability";
 import { BUS_STOP_DEFAULT_REGULATION, BUS_STOP_DEFAULT_REQUIREMENTS, BusStopRequirement } from "@/lib/bus-stop";
 import { SurveyReportFormat, SurveyType } from "@/lib/types";
@@ -32,7 +32,7 @@ export default function SettingsType() {
   const { settings, setSettings, formatFor, patchFormat, save, saving, loadFailed } = useSettings(userId);
   const back = userId ? `/admin/users/${userId}/settings` : "/settings";
 
-  const known = SETTINGS_TYPES.some((t) => t.id === type);
+  const known = hasSettingsScreen(type);
   if (!known) {
     navigate(back, { replace: true });
     return null;

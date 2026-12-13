@@ -7,13 +7,14 @@ import { AppShell } from "@/components/AppShell";
 import {
   Dialog, DialogContent, DialogHeader, DialogTitle,
 } from "@/components/ui/dialog";
-import { loadPublishedDisplayName, loadStartingItems, loadUserSettings, newReport, refreshReports, saveReport } from "@/lib/storage";
+import { startableTypes, canStartReportOfType } from "@/lib/clause-lock";
+import { loadCompanySafetyClauses, loadPublishedDisplayName, loadStartingItems, loadUserSettings, newReport, refreshReports, saveReport } from "@/lib/storage";
 import { startSyncEngine } from "@/lib/sync-engine";
 import { welfareInspectorPrefill } from "@/lib/welfare-prefill";
 import { form8ExpertPrefill, form8IdentityMissing } from "@/lib/form8-prefill";
 import { busStopIdentity, busStopStartingItems } from "@/lib/bus-stop";
 import { safetyControllerPrefill } from "@/lib/safety-controller";
-import { SurveyReport, SurveyType, SurveyTypeConfig } from "@/lib/types";
+import { SURVEY_TYPES, SurveyReport, SurveyType, SurveyTypeConfig } from "@/lib/types";
 import { REPORT_CATEGORIES, categoryTypes, uncategorizedTypes } from "@/lib/report-categories";
 import { toast } from "sonner";
 import { Loader2 } from "lucide-react";
@@ -102,6 +103,8 @@ const Index = () => {
   async function createNew(type: SurveyType | null = selectedType) {
     const selectedType = type;
     if (!selectedType || creating) return;
+    // A retired type cannot be started, whatever asked for it.
+    if (!canStartReportOfType(selectedType)) return;
     setCreating(true);
     try {
       // Form 8 copies the consultant's own details into the report as it is
@@ -178,9 +181,9 @@ const Index = () => {
         return;
       }
 
-      // education_safety, element_stability and risk_survey start empty
-      // (no template needed)
-      if (selectedType === "education_safety" || selectedType === "element_stability" || selectedType === "risk_survey") {
+      // education_safety and element_stability start empty (no template
+      // needed)
+      if (selectedType === "education_safety" || selectedType === "element_stability") {
         const r = await saveReport(newReport(selectedType));
         setTypeDialogOpen(false);
         navigate(`/report/${r.id}`);
@@ -195,7 +198,9 @@ const Index = () => {
       const savedItems = await loadStartingItems(selectedType);
       // The certification scope is not asked here: it is chosen inside the
       // report, and a report with none recorded covers both.
-      const r = await saveReport(newReport(selectedType, savedItems ?? undefined));
+      // A general-safety report is stamped with the company's clauses.
+      const companyClauses = selectedType === "general_safety" ? await loadCompanySafetyClauses() : null;
+      const r = await saveReport(newReport(selectedType, savedItems ?? undefined, companyClauses ?? undefined));
       setTypeDialogOpen(false);
       navigate(`/report/${r.id}`);
     } catch {
@@ -371,7 +376,7 @@ const Index = () => {
                 belong to none of them follow as rows of their own. */}
             {REPORT_CATEGORIES.map((c) => {
               const open = openCategory === c.id;
-              const types = categoryTypes(c);
+              const types = categoryTypes(c, startableTypes(SURVEY_TYPES));
               if (types.length === 0) return null;
               return (
                 <div key={c.id} className="space-y-2">
@@ -404,7 +409,7 @@ const Index = () => {
               );
             })}
 
-            {uncategorizedTypes().map(typeRow)}
+            {uncategorizedTypes(startableTypes(SURVEY_TYPES)).map(typeRow)}
 
             {/* Last in the list, and not one of the choices above: it starts
                 nothing here but opens our separate static-calculations app,

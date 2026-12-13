@@ -36,14 +36,15 @@ import {
 
 import { ChecklistItem, ConsultantSettings, DEFAULT_CHECKLIST, DEFAULT_SETTINGS, getSurveyType, ReferencePhotoEntry, SurveyReport } from "@/lib/types";
 import { EDU_INSPECTION_TABLE } from "@/lib/edu-inspection-table";
-import { safetyClauseDrafts } from "@/lib/general-safety";
+import { safetyClauseDrafts, safetyFencingNote } from "@/lib/general-safety";
+import { SafetyClausesEditor } from "@/components/SafetyClausesEditor";
 import { ELEMENT_STABILITY_DEFAULT_TERMS, composeElementIntro, resolveElementValidity, resolveStabilityTermList } from "@/lib/element-stability";
 import { FORM8_REQUIREMENTS } from "@/lib/form8-data";
 import { form8HasSeats, withForm8Attendance, withForm8HasSeats, withForm8Requirement } from "@/lib/form8-derived";
 import { accessibilityScopeOf, accessibilityScopeLabel, scopeChecks, scopeFromChecks } from "@/lib/accessibility-scope";
 import { STANDARDS_DATA } from "@/lib/standards-data";
 import { reportIdentitySync } from "@/lib/report-identity";
-import { getReport, loadUserSettings, saveReferencePhotos, saveReport } from "@/lib/storage";
+import { getReport, loadCompanySafetyClauses, loadUserSettings, saveCompanySafetyClauses, saveReferencePhotos, saveReport } from "@/lib/storage";
 import { isDirty } from "@/lib/offline-db";
 import { subscribeSyncStatus } from "@/lib/sync-engine";
 import { importWithReload } from "@/lib/dynamic-import";
@@ -56,6 +57,7 @@ import { AutoTextarea } from "@/components/AutoTextarea";
 import { BUS_STOP_STATUS, BUS_STOP_TYPES, BusStopPatch, addBusStop, addBusStopRow, busStopExtraItem, busStops, isBusStopTemplateRow, removeBusStop, updateBusStop } from "@/lib/bus-stop";
 import { SAFETY_CONTROLLER_SIGNATORIES, SAFETY_CONTROLLER_STATUS, safetyControllerExtraItem, safetyControllerExtras, safetyControllerGroups, safetyControllerStatus } from "@/lib/safety-controller";
 import { PhotoStrip } from "@/components/PhotoStrip";
+import { canEditClauses, startingSafetyClauses, withoutLockedClauses } from "@/lib/clause-lock";
 import { RISK_APPROVALS_DEFAULT, RISK_SURVEY_DEFAULT_FENCING_NOTE, riskApprovals, riskDisclaimerDrafts } from "@/lib/risk-survey";
 import { cn } from "@/lib/utils";
 import { SignaturePad } from "@/components/SignaturePad";
@@ -94,7 +96,9 @@ function findingMatches(item: ChecklistItem, terms: string[]): boolean {
 export default function ReportEditor() {
   const { id } = useParams();
   const navigate = useNavigate();
-  const { user } = useAuth();
+  const { user, role } = useAuth();
+  // The notes and disclaimers are the owner's to write: see lib/clause-lock.
+  const mayEditClauses = canEditClauses(role);
   // Small print can be pinched larger here, and only here: see lib/pinch-zoom.
   useEffect(() => allowPinchZoom(), []);
   // The new design (preview users only): a pinned toolbar, and number
@@ -306,7 +310,8 @@ export default function ReportEditor() {
     setReport(...args);
   };
 
-  const update = (patch: Partial<SurveyReport>) => {
+  const update = (rawPatch: Partial<SurveyReport>) => {
+    const patch = withoutLockedClauses(rawPatch, role);
     editReport((r) => (r ? { ...r, ...patch } : r));
   };
 
@@ -1969,17 +1974,23 @@ export default function ReportEditor() {
             );
           })()}
 
-          {/* Risk survey — fencing guidance note (once, at the end) */}
-          {report.surveyType === "risk_survey" && (
+          {/* Fencing guidance note (once, at the end). In a risk survey it
+              is on unless switched off; in general safety, which took it
+              over, it is off until somebody ticks the box. */}
+          {(report.surveyType === "risk_survey" || report.surveyType === "general_safety") && (() => {
+            const fencingOn = report.surveyType === "general_safety"
+              ? safetyFencingNote(report, RISK_SURVEY_DEFAULT_FENCING_NOTE).enabled
+              : report.riskFencingNoteEnabled !== false;
+            return (
             <Section
               title="הנחיה בנושא גידור"
               actions={
-                <CheckOption checked={report.riskFencingNoteEnabled !== false} onChange={(v) => update({ riskFencingNoteEnabled: v })} className="text-xs text-muted-foreground">
+                <CheckOption checked={fencingOn} onChange={(v) => update({ riskFencingNoteEnabled: v })} className="text-xs text-muted-foreground">
                   הצג בדוח
                 </CheckOption>
               }
             >
-              {report.riskFencingNoteEnabled !== false && (
+              {fencingOn && (
                 <Textarea
                   value={report.riskFencingNote ?? RISK_SURVEY_DEFAULT_FENCING_NOTE}
                   onChange={(e) => update({ riskFencingNote: e.target.value })}
@@ -1987,7 +1998,8 @@ export default function ReportEditor() {
                 />
               )}
             </Section>
-          )}
+            );
+          })()}
 
           {/* Element stability — notes, result, editable terms, valid-until */}
           {report.surveyType === "element_stability" && (() => {
@@ -2201,12 +2213,24 @@ export default function ReportEditor() {
               <Section
                 title="הערות וסייגים"
                 bodyClassName="space-y-2"
-                actions={<SectionAction icon={RotateCcw} onClick={() => update({ riskDisclaimers: undefined })}>שחזר ברירת מחדל</SectionAction>}
+                actions={mayEditClauses && <SectionAction icon={RotateCcw} onClick={() => update({ riskDisclaimers: undefined })}>שחזר ברירת מחדל</SectionAction>}
               >
                 <p className="ds-hint">
-                  מופיעים בדוח מתחת לאישורים הנדרשים. ניתן לערוך, להוסיף, למחוק ולשנות סדר.
+                  {mayEditClauses
+                    ? "מופיעים בדוח מתחת לאישורים הנדרשים. ניתן לערוך, להוסיף, למחוק ולשנות סדר."
+                    : "מופיעים בדוח מתחת לאישורים הנדרשים. לצפייה בלבד: רק בעלים יכול לשנות אותם."}
                 </p>
-                {lines.map((line, i) => (
+                {!mayEditClauses && (
+                  <ol className="space-y-2" data-testid="clauses-readonly">
+                    {lines.filter((l) => l.trim()).map((line, i) => (
+                      <li key={i} className="flex items-start gap-2 text-sm leading-relaxed">
+                        <span className="shrink-0 font-semibold text-muted-foreground">{i + 1}.</span>
+                        <span className="flex-1" style={{ unicodeBidi: "plaintext" }}>{line}</span>
+                      </li>
+                    ))}
+                  </ol>
+                )}
+                {mayEditClauses && lines.map((line, i) => (
                   <div key={i} className="flex items-start gap-1.5">
                     <span className="text-xs font-bold text-muted-foreground pt-2 w-4 shrink-0">{i + 1}.</span>
                     <GrowingTextarea
@@ -2225,11 +2249,13 @@ export default function ReportEditor() {
                     </div>
                   </div>
                 ))}
+                {mayEditClauses && (
                 <button
                   type="button"
                   onClick={() => setLines([...lines, ""])}
                   className="w-full rounded-lg border border-dashed border-border py-2 text-xs font-semibold text-muted-foreground hover:border-primary/50 hover:text-primary"
                 >+ הוסף סעיף</button>
+                )}
               </Section>
             );
           })()}
@@ -2284,52 +2310,34 @@ export default function ReportEditor() {
             <Section
               title="הערות וסייגים לדוח"
               bodyClassName="space-y-3"
-              actions={report.safetyClauses && (
-                <SectionAction icon={RotateCcw} onClick={() => update({ safetyClauses: undefined, selectedClauses: undefined })}>
-                  החזרת הנוסח המקורי
+              actions={mayEditClauses && (
+                <SectionAction
+                  icon={RotateCcw}
+                  onClick={async () => {
+                    // Back to what a new report starts with today: the
+                    // company's list, or the built-in one when there is none.
+                    const company = await loadCompanySafetyClauses();
+                    update({ safetyClauses: startingSafetyClauses(company ?? undefined), selectedClauses: undefined });
+                  }}
+                >
+                  החזרת ברירת המחדל
                 </SectionAction>
               )}
             >
-              <Hint>אפשר לערוך כל סעיף, למחוק סעיף או להוסיף אחד משלך.</Hint>
-
-              <ul className="space-y-2">
-                {safetyClauseDrafts(report).map((clause, idx) => (
-                  <li key={idx} className="flex items-start gap-2">
-                    <span className="mt-2.5 shrink-0 text-sm font-semibold text-muted-foreground">{idx + 1}.</span>
-                    <Textarea
-                      rows={2}
-                      value={clause}
-                      onChange={(e) => {
-                        const next = safetyClauseDrafts(report).slice();
-                        next[idx] = e.target.value;
-                        update({ safetyClauses: next });
-                      }}
-                      className="flex-1 text-sm leading-relaxed"
-                    />
-                    <button
-                      type="button"
-                      onClick={() => {
-                        const next = safetyClauseDrafts(report).filter((_, i) => i !== idx);
-                        update({ safetyClauses: next });
-                      }}
-                      aria-label={`מחיקת סעיף ${idx + 1}`}
-                      className="mt-1.5 grid h-9 w-9 shrink-0 place-items-center rounded-xl text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
-                    >
-                      <X className="h-4 w-4" />
-                    </button>
-                  </li>
-                ))}
-              </ul>
-
-              <Button
-                type="button"
-                variant="outline"
-                className="w-full gap-2 rounded-md"
-                onClick={() => update({ safetyClauses: [...safetyClauseDrafts(report), ""] })}
-              >
-                <Plus className="h-4 w-4" />
-                הוספת סעיף
-              </Button>
+              <SafetyClausesEditor
+                drafts={safetyClauseDrafts(report)}
+                canEdit={mayEditClauses}
+                onChange={(next) => update({ safetyClauses: next })}
+                onSaveAsDefault={async (clauses) => {
+                  try {
+                    await saveCompanySafetyClauses(clauses);
+                    toast.success("הנוסח נשמר כברירת המחדל לדוחות חדשים");
+                  } catch (err) {
+                    console.error("[clauses] default not saved", err);
+                    toast.error("ברירת המחדל לא נשמרה");
+                  }
+                }}
+              />
             </Section>
             </>
           )}
