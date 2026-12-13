@@ -86,18 +86,26 @@ function form8Identity(settings: ConsultantSettings): Partial<SurveyReport> {
 /**
  * What to change on this report, or null to leave it alone.
  *
- * Null when the report is not a טופס 8, when the person looking at it did not
- * write it, or when הגדרות says nothing the report does not already say. A
- * detail that הגדרות has not been given is never copied, so an empty box in
- * הגדרות cannot wipe a value the report already carries.
+ * Null when the report's type carries no such details, when the settings are
+ * not those of the person who wrote it, or when הגדרות says nothing the
+ * report does not already say. A detail that הגדרות has not been given is
+ * never copied, so an empty box in הגדרות cannot wipe a value the report
+ * already carries.
+ *
+ * `settingsOf` is the account the settings belong to. It is the viewer's own
+ * unless said otherwise; the owner, who can read every account's settings,
+ * passes the author's — see ./report-author-settings — so that a report is
+ * brought up to date whoever opens it, and never with anyone's details but
+ * its author's.
  */
 export function reportIdentitySync(
   report: SurveyReport,
   settings: ConsultantSettings,
   viewerId: string,
+  settingsOf: string = viewerId,
 ): Partial<SurveyReport> | null {
-  if (!viewerId) return null;
-  if (resolveOwnerId(report, viewerId) !== viewerId) return null;
+  if (!viewerId || !settingsOf) return null;
+  if (resolveOwnerId(report, viewerId) !== settingsOf) return null;
 
   const wanted = identityForType(report.surveyType, settings);
   const current = report as unknown as Record<string, unknown>;

@@ -1,5 +1,5 @@
 import { reportDisplayNameOr } from "@/lib/report-name";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useNavigate, useParams } from "react-router-dom";
 import { AlertTriangle, ArrowRight, Check, Download, RotateCcw, Eye, FileDown, Images, Loader2, Plus, RotateCw, Save, Search, Share2, Trash2, X } from "lucide-react";
@@ -44,6 +44,7 @@ import { form8HasSeats, withForm8Attendance, withForm8HasSeats, withForm8Require
 import { accessibilityScopeOf, accessibilityScopeLabel, scopeChecks, scopeFromChecks } from "@/lib/accessibility-scope";
 import { STANDARDS_DATA } from "@/lib/standards-data";
 import { reportIdentitySync } from "@/lib/report-identity";
+import { settingsAccountFor } from "@/lib/report-author-settings";
 import { getReport, loadCompanySafetyClauses, loadUserSettings, saveCompanySafetyClauses, saveReferencePhotos, saveReport } from "@/lib/storage";
 import { isDirty } from "@/lib/offline-db";
 import { subscribeSyncStatus } from "@/lib/sync-engine";
@@ -109,6 +110,7 @@ export default function ReportEditor() {
   const [generating, setGenerating] = useState(false);
   const [zipping, setZipping] = useState(false);
   const [settings, setSettings] = useState<ConsultantSettings>({ ...DEFAULT_SETTINGS });
+  const [settingsLoaded, setSettingsLoaded] = useState(false);
   const [signatureOpen, setSignatureOpen] = useState(false);
   /** בקר בטיחות: whose signature is being drawn — a role, or "" for the inspector. */
   const [scSigning, setScSigning] = useState<string | null>(null);
@@ -146,23 +148,53 @@ export default function ReportEditor() {
 
   useEffect(() => {
     if (!user) return;
-    loadUserSettings(user.id).then(setSettings);
+    loadUserSettings(user.id).then((s) => { setSettings(s); setSettingsLoaded(true); });
   }, [user]);
 
-  // A טופס 8 carries its own copy of who signed it, so that an owner or an
-  // admin opening somebody else's report cannot print their own name on it.
-  // The copy is refreshed here, from הגדרות, and only for the person who
-  // wrote the report — see lib/form8-identity. Without this the details would
-  // be frozen at the moment the report was created, with nowhere to correct
-  // them now that the editor no longer asks for them.
+  // The report is printed with its author's הגדרות, not with those of
+  // whoever has it open: the owner producing an employee's report must not
+  // put his own name and stamp on it. Only the owner can read another
+  // account's settings, so for anyone else this is their own, as before —
+  // see lib/report-author-settings.
+  const reportOwnerId = report?.ownerId;
+  const settingsAccount = report && user ? settingsAccountFor({ ownerId: reportOwnerId }, user.id, role) : null;
+  const foreignAccount = settingsAccount && settingsAccount !== user?.id ? settingsAccount : null;
+  const [foreignSettings, setForeignSettings] = useState<{ id: string; settings: ConsultantSettings } | null>(null);
+  useEffect(() => {
+    if (!foreignAccount) return;
+    let stale = false;
+    loadUserSettings(foreignAccount).then((s) => { if (!stale) setForeignSettings({ id: foreignAccount, settings: s }); });
+    return () => { stale = true; };
+  }, [foreignAccount]);
+  const foreignReady = !!foreignAccount && foreignSettings?.id === foreignAccount;
+  /** The author's settings: what the report prints with and takes its
+   *  signer's details from. `settings` stays the viewer's own — the photo
+   *  library, and the name under a signature drawn now. Until another
+   *  account's have arrived this is the bare defaults, never the viewer's. */
+  const reportSettings = useMemo(
+    () => (!foreignAccount ? settings : foreignReady ? foreignSettings!.settings : { ...DEFAULT_SETTINGS }),
+    [foreignAccount, foreignReady, foreignSettings, settings],
+  );
+  const reportSettingsReady = foreignAccount ? foreignReady : settingsLoaded;
+
+  // A report carries its own copy of who signed it (טופס 8, מבדק רווחה,
+  // תחנות אוטובוס, יציבות אלמנטים), so that it never depends on who has it
+  // open. The copy is refreshed here from its author's הגדרות — see
+  // lib/report-identity. Without this the details would be frozen at the
+  // moment the report was created, with nowhere to correct them now that the
+  // editor no longer asks for them.
+  //
+  // It waits for the settings to have really arrived: run against the blank
+  // defaults it finds nothing to change, and used to count that as done.
   const syncedIdentity = useRef<string | null>(null);
   useEffect(() => {
-    if (!report || !user) return;
-    if (syncedIdentity.current === report.id) return;
-    const patch = reportIdentitySync(report, settings, user.id);
-    syncedIdentity.current = report.id;
+    if (!report || !user || !settingsAccount || !reportSettingsReady) return;
+    const key = `${report.id}:${settingsAccount}`;
+    if (syncedIdentity.current === key) return;
+    const patch = reportIdentitySync(report, reportSettings, user.id, settingsAccount);
+    syncedIdentity.current = key;
     if (patch) setReport((prev) => (prev ? { ...prev, ...patch } : prev));
-  }, [report, settings, user]);
+  }, [report, reportSettings, reportSettingsReady, settingsAccount, user]);
 
   // Keep reportRef in sync so handleGenerate always saves the latest state
   useEffect(() => { reportRef.current = report; }, [report]);
@@ -1804,7 +1836,7 @@ export default function ReportEditor() {
                   tour's date, escorts and inspector. */}
               <Button
                 onClick={() => {
-                  editReport((r) => (r ? addBusStop(r, settings) : r));
+                  editReport((r) => (r ? addBusStop(r, reportSettings) : r));
                   // Bring the new stop's details into view, ready to type.
                   setTimeout(() => {
                     const all = document.querySelectorAll<HTMLElement>("[data-bus-stop]");
@@ -2003,7 +2035,7 @@ export default function ReportEditor() {
 
           {/* Element stability — notes, result, editable terms, valid-until */}
           {report.surveyType === "element_stability" && (() => {
-            const settingsDefaults = settings.reportFormats?.element_stability?.stabilityTermsDefault;
+            const settingsDefaults = reportSettings.reportFormats?.element_stability?.stabilityTermsDefault;
             const terms = report.stabilityTerms ?? settingsDefaults ?? [...ELEMENT_STABILITY_DEFAULT_TERMS];
             const setTerms = (next: string[]) => update({ stabilityTerms: next });
             const validity = resolveElementValidity(report);
@@ -2699,7 +2731,7 @@ export default function ReportEditor() {
           </DialogHeader>
           <div data-pdf-content="" className="overflow-auto rounded-lg bg-muted p-2">
             <div className="pdf-scale-wrapper origin-top-right scale-[0.42] sm:scale-[0.6]" style={{ transformOrigin: "top right" }}>
-              <PrintableReport report={report} settings={settings} />
+              <PrintableReport report={report} settings={reportSettings} />
             </div>
           </div>
           <DialogFooter className="px-2">
@@ -2853,7 +2885,7 @@ export default function ReportEditor() {
         <PrintableReport
           ref={printRef}
           report={croppedCoverPhoto ? { ...report, coverPhoto: croppedCoverPhoto } : report}
-          settings={settings}
+          settings={reportSettings}
         />
       </div>,
       document.body
