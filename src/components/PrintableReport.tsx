@@ -621,7 +621,7 @@ export const PrintableReport = forwardRef<HTMLDivElement, Props>(({ report: full
     const rows = (report.form8bAdjustments ?? []).filter((r) => r.description.trim() || r.clause.trim());
 
     const Part = ({ children }: { children: React.ReactNode }) => (
-      <div data-pdf-keep-with-next="" style={{ fontSize: 19, fontWeight: 700, textAlign: "center", margin: "26px 0 12px" }}>{children}</div>
+      <div data-pdf-keep-with-next="" style={{ fontSize: 19, fontWeight: 700, textAlign: "center", margin: "20px 0 10px" }}>{children}</div>
     );
     const Mark = ({ checked }: { checked?: boolean }) => (
       <span style={{ display: "inline-block", width: 22, flexShrink: 0, fontWeight: 700, color: "#1f3fa8" }}>
@@ -653,7 +653,7 @@ export const PrintableReport = forwardRef<HTMLDivElement, Props>(({ report: full
         style={{ width: "794px", background: "#ffffff", color: ink, fontFamily: 'Arial, "Segoe UI", Heebo, sans-serif' }}>
         <section style={{ padding: "64px 96px 48px", lineHeight: 1.5, fontSize: 16 }}>
           <div data-pdf-no-break="">
-            <div>אל: רשות רישוי עסקים <strong>{report.form8LocalAuthority || "______________"}</strong></div>
+            <div style={{ textAlign: "center" }}>אל: רשות רישוי עסקים <strong>{report.form8LocalAuthority || "______________"}</strong></div>
             <div style={{ textAlign: "center", marginTop: 18 }}>
               <div style={{ fontSize: 19, fontWeight: 700, textDecoration: "underline" }}>
                 הנדון: חוות דעת מורשה נגישות – התקיימות הוראות הנגישות בעסק
@@ -698,6 +698,9 @@ export const PrintableReport = forwardRef<HTMLDivElement, Props>(({ report: full
             `כתובת דוא"ל: ${report.form8ExpertEmail || ""}`,
           ]} />
 
+          {/* Page 2 opens on חלק ג', so the opinion, its signature and the table
+              it leads to stand together, and page 1 ends after the מורשים. */}
+          <div data-pdf-page-break="" />
           <Part>{"חלק ג' - חוות הדעת של מורשה הנגישות"}</Part>
           <div data-pdf-no-break="">
             <p style={{ margin: "0 0 10px" }}>בחוות דעת זו אני מאשר/ת כי מתקיימות בעסק (נא לסמן את המשבצות הרלבנטיות):</p>
@@ -714,11 +717,10 @@ export const PrintableReport = forwardRef<HTMLDivElement, Props>(({ report: full
               <strong>{visitDate || "__________"}</strong>
             </p>
             <p style={{ margin: 0 }}>ולאחר שווידאתי את התקיימותן של הוראות הנגישות שסומנו לעיל.</p>
-          </div>
-          <div data-pdf-no-break="" style={{ marginTop: 22, display: "flex", alignItems: "flex-end", justifyContent: "space-between", gap: 24 }}>
+          <div style={{ marginTop: 18, display: "flex", alignItems: "flex-end", justifyContent: "space-between", gap: 24 }}>
             <div>
               <div style={{ display: "flex", alignItems: "flex-end", gap: 12, minHeight: 40 }}>
-                <strong>{report.form8ExpertName || report.form8ServiceExpertName || ""}</strong>
+                <strong>{report.form8ExpertName || report.form8ServiceExpertName || sigName || ""}</strong>
                 {form8Stamps.map((src) => (
                   <img key={src} src={src} alt="חותמת המורשה" crossOrigin="anonymous"
                     style={{ maxHeight: 86, maxWidth: form8Stamps.length > 1 ? 190 : 240, height: "auto", display: "block" }} />
@@ -731,8 +733,8 @@ export const PrintableReport = forwardRef<HTMLDivElement, Props>(({ report: full
               <div style={{ fontSize: 14 }}>תאריך</div>
             </div>
           </div>
+          </div>
 
-          <div data-pdf-page-break="" style={{ marginTop: 18 }} />
           <Part>{"חלק ד' - התאמות נגישות בבניין קיים שאינן באחריות בעל העסק"}</Part>
           <div data-pdf-no-break="" style={{ fontSize: 14, lineHeight: 1.7, marginBottom: 12 }}>
             <div style={{ fontWeight: 700, textDecoration: "underline" }}>{"הנחיות למילוי חלק ד':"}</div>
@@ -769,7 +771,7 @@ export const PrintableReport = forwardRef<HTMLDivElement, Props>(({ report: full
             </tbody>
           </table>
 
-          <div data-pdf-no-break="" style={{ marginTop: 24, fontSize: 15, lineHeight: 1.8 }}>
+          <div data-pdf-no-break="" style={{ marginTop: 18, fontSize: 15, lineHeight: 1.7 }}>
             <div style={{ fontWeight: 700, textDecoration: "underline" }}>{"אישור בעל העסק לעניין העברת הרשימה לחייב:"}</div>
             <p style={{ margin: 0 }}>
               {'אני הח"מ, '}
