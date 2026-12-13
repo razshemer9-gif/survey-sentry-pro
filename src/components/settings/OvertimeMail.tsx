@@ -38,7 +38,9 @@ export function OvertimeMailPanel({ ownerId }: { ownerId: string }) {
         const [config, boxes, profiles] = await Promise.all([
           loadOvertimeConfig(),
           listMailboxes(),
-          supabase.from("profiles").select("user_id, email, full_name").order("created_at"),
+          // Wrapped, so a failure here is caught below with the others'
+          // rather than thrown while the list is still being built.
+          (async () => supabase.from("profiles").select("user_id, email, full_name").order("created_at"))(),
         ]);
         if (!alive) return;
         const r = { email: config?.recipientEmail ?? "", name: config?.recipientName ?? "מריס" };
