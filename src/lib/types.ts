@@ -255,10 +255,15 @@ export interface SurveyReport {
   welfareInspectorYearsExperience?: string;
   // ── Element stability inspection (דוח בדיקת יציבות אלמנטים) ───────────────
   elementInspectorName?: string;   // שם הבודק
-  elementIntroText?: string;       // "בתאריך:" free text intro
+  elementIntroText?: string;       // the whole opening, typed by hand — replaces the automatic sentence
+  elementIntroDetail?: string;     // what was inspected: the end of the automatic opening (see composeElementIntro)
   elementNotes?: string;           // הערות (free text below the table)
   elementStabilityStatus?: "stable" | "unstable"; // המתקנים נמצאו יציבים/לא יציבים
   elementValidUntil?: string;      // date filled into the last default clause
+  // How long the approval holds: ticked "24 שעות" / "שנה מעת הבדיקה", or a
+  // date typed by hand. Unset on reports written before 13.12.2026, which
+  // print as they always did (see resolveElementValidity).
+  elementValidityMode?: "24h" | "year" | "date";
   // Editable list of fixed terms shown below the result (per-report override).
   // undefined ⇒ use ELEMENT_STABILITY_DEFAULT_TERMS.
   stabilityTerms?: string[];
