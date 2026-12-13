@@ -7,7 +7,7 @@
 
 import type { ChecklistItem, SurveyReport, SurveyType } from "../types";
 import { FORM8_REQUIREMENTS } from "../form8-data";
-import { derivedRowText, viewingPositionsFromText } from "../form8-derived";
+import { requirementsOf, withForm8Attendance, withForm8Requirement } from "../form8-derived";
 import { ChoiceOption, cleanDictation, normalizeUtterance, speakableDate } from "./hebrew";
 
 export type FieldInput =
@@ -623,28 +623,8 @@ function riskSurvey(): ScriptStep[] {
   ];
 }
 
-function requirementsOf(r: SurveyReport): { id: number; response: string }[] {
-  return r.form8Requirements?.length
-    ? r.form8Requirements
-    : Array.from({ length: 14 }, (_, i) => ({ id: i + 1, response: "" }));
-}
-
-/** The editor's own rule: the count in row 4 rewrites rows 6 and 7. */
-export function writeForm8Requirement(r: SurveyReport, id: number, response: string): SurveyReport {
-  const requirements = requirementsOf(r);
-  const rows = requirements.map((x) => (x.id === id ? { ...x, response } : x));
-  if (id !== 4) return { ...r, form8Requirements: rows };
-  const prev = viewingPositionsFromText(requirements.find((x) => x.id === 4)?.response ?? "");
-  const next = viewingPositionsFromText(response);
-  if (next === null || next === prev) return { ...r, form8Requirements: rows };
-  return {
-    ...r,
-    form8Requirements: rows.map((x) => {
-      const derived = derivedRowText(x.id, next);
-      return derived === null ? x : { ...x, response: derived };
-    }),
-  };
-}
+/** The editor's own rule: the count in row 4 rewrites the rows counted from it. */
+export const writeForm8Requirement = withForm8Requirement;
 
 function form8(): ScriptStep[] {
   return [
@@ -652,7 +632,8 @@ function form8(): ScriptStep[] {
     text("form8FileNumber", "מס' תיק / בקשה", "מה מספר התיק או הבקשה לרישיון עסק?"),
     text("form8BusinessName", "שם העסק", "מה שם העסק?"),
     date("form8EventDate", "תאריך האירוע", "אפשר לדלג. מתי האירוע, אם יש?", { future: true }),
-    text("form8Attendance", "מספר משתתפים / תפוסה", "כמה משתתפים, או מה התפוסה?"),
+    // As in the editor: the audience figure fills the rows calculated from it.
+    { ...text("form8Attendance", "מספר משתתפים / תפוסה", "כמה משתתפים, או מה התפוסה?"), write: (r, v) => withForm8Attendance(r, String(v)) },
     text("form8LicenseItemNumber", "מס' פריט רישוי", "מה מספר פריט הרישוי?"),
     text("form8BusinessAddress", "כתובת העסק", "מה כתובת העסק?"),
     text("form8BusinessOwnerName", "בעל/ת העסק", "מי בעל העסק?"),

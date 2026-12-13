@@ -304,6 +304,10 @@ export interface SurveyReport {
   form8EventPhone?: string;          // טלפון
   form8EventCompanyId?: string;      // ח.פ
   form8Attendance?: string;          // מספר משתתפים / תפוסה
+  // "האירוע כולל מושבים". Unset reads as true — what every report written
+  // before the choice assumed. False leaves the adapted seats (row 6) out of
+  // the rows calculated from the audience figure (lib/form8-derived).
+  form8HasSeats?: boolean;
   form8LicenseItemNumber?: string;   // מס' פריט רישוי
   form8BusinessAddress?: string;     // כתובת העסק
   form8BusinessOwnerName?: string;   // בעל/ת העסק
