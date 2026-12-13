@@ -29,14 +29,14 @@ insert into public.user_settings (user_id, settings, updated_at) values
   (bridge_test.uid('admin'), '{"consultantName":"TEST מנהל"}', 1),
   (bridge_test.uid('emp1'),  '{"consultantName":"TEST עובד","idNumber":"000000018","reportFormats":{"accessibility":{"surveyType":"accessibility","signatureImage":"data:,stamp"}}}', 1);
 
--- ── BEFORE the fix (result on 13.12.2026: all five ALLOWED = what the owner asked to close) ──
+-- ── BEFORE the fix (expected: all five ALLOWED = what the owner asked to close) ──
 select bridge_test.probe('EMP-B01 employee edits his own details', 'emp1', $q$update public.user_settings set settings = settings || '{"consultantName":"x"}' where user_id = auth.uid() returning settings->>'consultantName'$q$, false);
 select bridge_test.probe('EMP-B02 employee replaces his own stamp', 'emp1', $q$update public.user_settings set settings = jsonb_set(settings, '{reportFormats,accessibility,signatureImage}', '"data:,forged"') where user_id = auth.uid() returning 'changed'$q$, false);
 select bridge_test.probe('EMP-B03 employee creates his own settings row', 'emp2', $q$insert into public.user_settings (user_id, settings, updated_at) values (auth.uid(), '{"consultantName":"x"}', 1) returning user_id::text$q$, false);
 select bridge_test.probe('EMP-B04 employee renames himself', 'emp1', $q$update public.profiles set full_name = 'x' where user_id = auth.uid() returning full_name$q$, false);
 select bridge_test.probe('EMP-B05 admin renames an employee', 'admin', $q$update public.profiles set full_name = 'x' where user_id = bridge_test.uid('emp1') returning full_name$q$, false);
 
--- ── AFTER the fix (result on 13.12.2026: 28 of 28 ok) ──
+-- ── AFTER the fix (expected: 30 of 30 ok) ──
 select bridge_test.probe('EMP-A01 employee edits his own details', 'emp1', $q$update public.user_settings set settings = settings || '{"consultantName":"x"}' where user_id = auth.uid() returning settings->>'consultantName'$q$, false);
 select bridge_test.probe('EMP-A02 employee replaces his own stamp', 'emp1', $q$update public.user_settings set settings = jsonb_set(settings, '{reportFormats,accessibility,signatureImage}', '"data:,forged"') where user_id = auth.uid() returning 'changed'$q$, false);
 select bridge_test.probe('EMP-A03 employee creates his own settings row', 'emp2', $q$insert into public.user_settings (user_id, settings, updated_at) values (auth.uid(), '{"consultantName":"x"}', 1) returning user_id::text$q$, false);
