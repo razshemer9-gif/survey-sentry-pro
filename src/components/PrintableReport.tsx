@@ -165,6 +165,11 @@ export const PrintableReport = forwardRef<HTMLDivElement, Props>(({ report: full
    * comes first.
    */
   const form8Stamp = report.form8ExpertSignature || settingsSignature;
+  /** The second stamp a טופס 8 may carry beside the first — set on טופס 8's
+   *  settings screen, and printed by both forms. As with the first, the copy
+   *  on the report comes first. */
+  const form8ExtraStamp = report.form8ExpertExtraSignature
+    || settings.reportFormats?.accessibility_form_8?.extraSignatureImage;
 
   // The closing clauses, as this report prints them — see lib/general-safety.
   const safetyClauseList = safetyClauses(report);
@@ -545,9 +550,13 @@ export const PrintableReport = forwardRef<HTMLDivElement, Props>(({ report: full
           }}>
             <span />
             <span style={{ justifySelf: "center", lineHeight: 0 }}>
-              {form8Stamp && (
-                <img src={form8Stamp} alt="חותמת המורשה" crossOrigin="anonymous"
-                  style={{ maxHeight: 92, maxWidth: 240, height: "auto", display: "block" }} />
+              {(form8Stamp || form8ExtraStamp) && (
+                <span style={{ display: "flex", alignItems: "flex-end", gap: 14 }}>
+                  {[form8Stamp, form8ExtraStamp].filter(Boolean).map((src, i) => (
+                    <img key={i} src={src} alt="חותמת המורשה" crossOrigin="anonymous"
+                      style={{ maxHeight: 92, maxWidth: form8ExtraStamp && form8Stamp ? 200 : 240, height: "auto", display: "block" }} />
+                  ))}
+                </span>
               )}
             </span>
             <span />
@@ -647,10 +656,10 @@ export const PrintableReport = forwardRef<HTMLDivElement, Props>(({ report: full
         </div>
         {/* Beside the text rather than under it: stacked, the stamp only had the
             leftover strip at the foot of the page and came out unreadably small. */}
-        {form8Stamp && (
-          <img src={form8Stamp} alt="חותמת המורשה" crossOrigin="anonymous"
-            style={{ maxHeight: 86, maxWidth: 260, height: "auto", display: "block", flexShrink: 0 }} />
-        )}
+        {[form8Stamp, form8ExtraStamp].filter(Boolean).map((src, i) => (
+          <img key={i} src={src} alt="חותמת המורשה" crossOrigin="anonymous"
+            style={{ maxHeight: 86, maxWidth: form8ExtraStamp && form8Stamp ? 210 : 260, height: "auto", display: "block", flexShrink: 0 }} />
+        ))}
       </div>
     );
 

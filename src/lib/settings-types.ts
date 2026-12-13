@@ -114,6 +114,7 @@ export function typeFacts(settings: ConsultantSettings | null, type: SurveyType)
 
   if (type === "accessibility_form_8") {
     facts.push(...form8Registrations(settings));
+    facts.push({ label: "חותמת נוספת", value: fmt?.extraSignatureImage ? "הוגדרה" : undefined });
   } else if (type === "bus_stop_accessibility") {
     facts.push(
       { label: "סעיפים", value: fmt?.busStopRequirementsDefault ? `${fmt.busStopRequirementsDefault.length} סעיפים` : undefined },

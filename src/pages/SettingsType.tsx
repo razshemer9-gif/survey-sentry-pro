@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import { RotateCcw, Save } from "lucide-react";
 import { AppShell } from "@/components/AppShell";
@@ -31,6 +32,8 @@ export default function SettingsType() {
   const { type, userId } = useParams<{ type: string; userId?: string }>();
   const { settings, setSettings, formatFor, patchFormat, save, saving, loadFailed } = useSettings(userId);
   const back = userId ? `/admin/users/${userId}/settings` : "/settings";
+  // טופס 8: the second stamp's picker, opened by its button before one is set.
+  const [addingExtraStamp, setAddingExtraStamp] = useState(false);
 
   const known = hasSettingsScreen(type);
   if (!known) {
@@ -82,6 +85,32 @@ export default function SettingsType() {
             </Button>
           )}
         </Section>
+
+        {/* טופס 8 may be signed with a second stamp, printed beside the first
+            on both forms (טופס 8 and its event variant). */}
+        {id === "accessibility_form_8" && (fmt.extraSignatureImage || addingExtraStamp ? (
+          <Section title="חותמת נוספת" bodyClassName="space-y-2">
+            <PhotoPicker
+              value={fmt.extraSignatureImage}
+              onChange={(u) => upd({ extraSignatureImage: u || undefined })}
+              aspect="video"
+              label="העלה חותמת נוספת"
+            />
+            <Button
+              onClick={() => { upd({ extraSignatureImage: undefined }); setAddingExtraStamp(false); }}
+              variant="outline" size="sm"
+              className="w-full text-destructive hover:bg-destructive/10"
+            >
+              הסר
+            </Button>
+            <Hint>מודפסת בטופס לצד החותמת הראשונה.</Hint>
+          </Section>
+        ) : (
+          <button type="button" onClick={() => setAddingExtraStamp(true)}
+            className="w-full rounded-md border border-dashed border-border py-2.5 text-sm font-semibold text-muted-foreground hover:border-primary/50 hover:text-primary">
+            + הוסף חותמת נוספת
+          </button>
+        ))}
 
         {/* בקר בטיחות: the logo at the top of the report. Copied into a
             report when it is created, and changeable there at the bottom. */}

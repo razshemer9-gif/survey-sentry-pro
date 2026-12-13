@@ -57,6 +57,11 @@ function form8Identity(settings: ConsultantSettings): Partial<SurveyReport> {
   const name = settings.consultantName?.trim();
   const id = settings.idNumber?.trim();
   const stamp = anySignature(settings);
+  // The second stamp is set on טופס 8's own settings screen and both forms
+  // print it. Unlike the other details, taking it out of הגדרות takes it off
+  // the report too — but only when הגדרות holds a stamp at all, which is what
+  // says they were really read and not merely empty.
+  const extra = settings.reportFormats?.accessibility_form_8?.extraSignatureImage;
   return {
     ...(name && { form8ExpertName: name, form8ServiceExpertName: name }),
     ...(id && { form8ExpertId: id, form8ServiceExpertId: id }),
@@ -76,6 +81,7 @@ function form8Identity(settings: ConsultantSettings): Partial<SurveyReport> {
       form8ServiceRegistryName: settings.accessibilityServiceRegistry.trim(),
     }),
     ...(stamp && { form8ExpertSignature: stamp }),
+    ...(stamp && { form8ExpertExtraSignature: extra || undefined }),
   };
 }
 
