@@ -9,9 +9,9 @@ describe("report categories in the new-report picker", () => {
     expect(REPORT_CATEGORIES.map((c) => c.label)).toEqual(["נגישות", "קונסטרוקציה", "בדיקות מוסדיות"]);
   });
 
-  it("נגישות opens the two surveys and both טופס 8", () => {
+  it("נגישות opens the two surveys and the three טופס 8", () => {
     expect(categoryTypes(byLabel("נגישות")).map((t) => t.id)).toEqual([
-      "accessibility", "bus_stop_accessibility", "accessibility_form_8", "accessibility_form_8_event",
+      "accessibility", "bus_stop_accessibility", "accessibility_form_8b", "accessibility_form_8", "accessibility_form_8_event",
     ]);
   });
 
@@ -69,5 +69,9 @@ describe("the two טופס 8 names", () => {
   it("tells the two apart on a report card", () => {
     expect(getSurveyType("accessibility_form_8").shortLabel)
       .not.toBe(getSurveyType("accessibility_form_8_event").shortLabel);
+  });
+
+  it("names טופס 8ב for business licensing", () => {
+    expect(getSurveyType("accessibility_form_8b").label).toBe("טופס 8 ב - אישור נגישות לרישוי עסקים");
   });
 });

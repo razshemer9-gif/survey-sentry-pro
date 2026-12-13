@@ -689,6 +689,7 @@ export default function ReportEditor() {
             const isRisk = report.surveyType === "risk_survey";
             const isForm8 = report.surveyType === "accessibility_form_8";
             const isForm8Event = report.surveyType === "accessibility_form_8_event";
+            const isForm8b = report.surveyType === "accessibility_form_8b";
             const isBusStop = report.surveyType === "bus_stop_accessibility";
             const isSafetyController = report.surveyType === "safety_controller";
             return (
@@ -807,6 +808,36 @@ export default function ReportEditor() {
                         They are one person's and they are asked for once, in
                         הגדרות; lib/form8-identity carries a change there into the
                         reports that person wrote. */}
+                  </>
+                ) : isForm8b ? (
+                  <>
+                    <Section title="חלק א' — פרטי העסק">
+                    <Field label="אל: רשות רישוי עסקים">
+                      <Input value={report.form8LocalAuthority || ""} onChange={(e) => update({ form8LocalAuthority: e.target.value })} placeholder="שם הרשות המקומית" />
+                    </Field>
+                    <Field label="מס' תיק/בקשה לרישיון עסק">
+                      <Input value={report.form8FileNumber || ""} onChange={(e) => update({ form8FileNumber: e.target.value })} />
+                    </Field>
+                    <Field label="שם העסק">
+                      <Input value={report.form8BusinessName || ""} onChange={(e) => update({ form8BusinessName: e.target.value })} autoComplete="off" />
+                    </Field>
+                    <Field label="מס' פריט">
+                      <Input value={report.form8LicenseItemNumber || ""} onChange={(e) => update({ form8LicenseItemNumber: e.target.value })} />
+                    </Field>
+                    <Field label="כתובת העסק">
+                      <Textarea value={report.form8BusinessAddress || ""} onChange={(e) => update({ form8BusinessAddress: e.target.value })} rows={2} />
+                    </Field>
+                    <FieldPair>
+                      <Field label="בעל/ת העסק">
+                        <Input value={report.form8BusinessOwnerName || ""} onChange={(e) => update({ form8BusinessOwnerName: e.target.value })} />
+                      </Field>
+                      <Field label='ת.ז./ח.פ'>
+                        <Input value={report.form8BusinessOwnerId || ""} onChange={(e) => update({ form8BusinessOwnerId: e.target.value })} dir="ltr" inputMode="numeric" />
+                      </Field>
+                    </FieldPair>
+                    </Section>
+                    {/* חלק ב' — the מורשה's details — come from הגדרות (טופס 8),
+                        as on the other טופס 8 forms; lib/report-identity. */}
                   </>
                 ) : isForm8 ? (
                   <>
@@ -1120,7 +1151,7 @@ export default function ReportEditor() {
           {/* Form 8 doesn't use the generic findings/items list at all — its
               content lives in form8Requirements (Part D), rendered further
               below as its own dedicated section. */}
-          {report.surveyType !== "accessibility_form_8" && report.surveyType !== "accessibility_form_8_event" && (
+          {report.surveyType !== "accessibility_form_8" && report.surveyType !== "accessibility_form_8_event" && report.surveyType !== "accessibility_form_8b" && (
           <>
           {report.surveyType !== "bus_stop_accessibility" && report.surveyType !== "safety_controller" && (
           <SectionHeading count={isAccessibilityReport ? report.items.filter(isIncluded).length : report.items.length} className="pt-2">
@@ -1993,6 +2024,82 @@ export default function ReportEditor() {
                     <Input
                       value={report.form8OwnerDeclarationName ?? report.form8BusinessOwnerName ?? ""}
                       onChange={(e) => update({ form8OwnerDeclarationName: e.target.value })}
+                    />
+                  </Field>
+                  <Field label="חתימת בעל העסק (אופציונלי)">
+                    <PhotoPicker value={report.form8OwnerSignature} onChange={(u) => update({ form8OwnerSignature: u })} aspect="video" label="העלה חתימה" />
+                  </Field>
+                  <Field label="תאריך חתימת בעל העסק (אופציונלי)">
+                    <DateInput value={report.form8OwnerSignatureDate || ""} onChange={(v) => update({ form8OwnerSignatureDate: v })} />
+                  </Field>
+                </Section>
+              </>
+            );
+          })()}
+
+          {/* טופס 8ב — חלק ג' (חוות הדעת), חלק ד' (התאמות שאינן באחריות בעל
+              העסק) and the owner's declaration that follows it. */}
+          {report.surveyType === "accessibility_form_8b" && (() => {
+            const rows = report.form8bAdjustments ?? [];
+            const setRow = (id: string, patch: Partial<{ description: string; clause: string }>) =>
+              update({ form8bAdjustments: rows.map((r) => (r.id === id ? { ...r, ...patch } : r)) });
+            return (
+              <>
+                <Section title="חלק ג' — חוות הדעת" bodyClassName="space-y-3">
+                  <p className="ds-hint">בחוות דעת זו אני מאשר/ת כי מתקיימות בעסק:</p>
+                  <div className="space-y-3">
+                    <CheckOption checked={!!report.form8BuildingApproved} onChange={(v) => update({ form8BuildingApproved: v })}>
+                      הוראות הנגישות החלות על העסק מכוח תקנות הנגישות לבניין קיים/ תקנות הנגישות לבניין חדש.
+                    </CheckOption>
+                    <CheckOption checked={!!report.form8ServiceApproved} onChange={(v) => update({ form8ServiceApproved: v })}>
+                      הוראות הנגישות החלות על העסק מכוח תקנות הנגישות לשירות.
+                    </CheckOption>
+                  </div>
+                  <FieldPair>
+                    <Field label="יום הביקור במקום">
+                      <DateInput value={report.surveyDate} onChange={(v) => update({ surveyDate: v })} />
+                    </Field>
+                    <Field label="תאריך (ליד חתימת המורשה)">
+                      <DateInput value={report.form8OpinionDate || report.surveyDate || ""} onChange={(v) => update({ form8OpinionDate: v })} />
+                    </Field>
+                  </FieldPair>
+                </Section>
+
+                <Section title="חלק ד' — התאמות נגישות בבניין קיים שאינן באחריות בעל העסק" bodyClassName="space-y-2">
+                  <p className="ds-hint">
+                    רק לעסק בבניין ציבורי קיים שבקשה להיתר להקמתו הוגשה לפני 1.8.2009. בלי שורות — הטבלה מודפסת עם "אין הערות".
+                  </p>
+                  {rows.map((row, i) => (
+                    <div key={row.id} className="rounded-xl border border-border bg-background p-3 space-y-2">
+                      <div className="flex items-center justify-between">
+                        <span className="ds-field-label">{i + 1}.</span>
+                        <button
+                          onClick={() => update({ form8bAdjustments: rows.filter((r) => r.id !== row.id) })}
+                          className="text-muted-foreground hover:text-destructive" aria-label="מחק שורה"
+                        ><Trash2 className="h-4 w-4" /></button>
+                      </div>
+                      <Field label="התאמת הנגישות שלא בוצעה">
+                        <Textarea value={row.description} onChange={(e) => setRow(row.id, { description: e.target.value })} rows={2} />
+                      </Field>
+                      <Field label="מס' הסעיף בתקנות">
+                        <Input value={row.clause} onChange={(e) => setRow(row.id, { clause: e.target.value })} />
+                      </Field>
+                    </div>
+                  ))}
+                  <Button
+                    variant="outline" className="w-full"
+                    onClick={() => update({ form8bAdjustments: [...rows, { id: uuid(), description: "", clause: "" }] })}
+                  >
+                    <Plus className="h-4 w-4" /> הוסף התאמה
+                  </Button>
+                </Section>
+
+                <Section title="אישור בעל העסק לעניין העברת הרשימה לחייב" bodyClassName="space-y-3">
+                  <Field label="שם בעל העסק (החתום)">
+                    <Input
+                      value={report.form8OwnerDeclarationName ?? ""}
+                      onChange={(e) => update({ form8OwnerDeclarationName: e.target.value })}
+                      placeholder="ריק — יודפס קו למילוי ביד"
                     />
                   </Field>
                   <Field label="חתימת בעל העסק (אופציונלי)">

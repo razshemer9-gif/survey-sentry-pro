@@ -1,7 +1,7 @@
 export type ComplianceStatus = "compliant" | "non_compliant" | "not_applicable" | "pending";
 
 // ── Survey types registry ──────────────────────────────────────────────────
-export type SurveyType = "accessibility" | "education_safety" | "general_safety" | "welfare_inspection" | "element_stability" | "risk_survey" | "accessibility_form_8" | "accessibility_form_8_event" | "bus_stop_accessibility" | "safety_controller";
+export type SurveyType = "accessibility" | "education_safety" | "general_safety" | "welfare_inspection" | "element_stability" | "risk_survey" | "accessibility_form_8" | "accessibility_form_8_event" | "accessibility_form_8b" | "bus_stop_accessibility" | "safety_controller";
 
 export interface SurveyTypeConfig {
   id: SurveyType;
@@ -78,6 +78,16 @@ export const SURVEY_TYPES: SurveyTypeConfig[] = [
     pdfTitle: "חוות דעת מורשה נגישות — אירוע המוני",
     filePrefix: "טופס-8-אירוע-המוני",
     color: "#9333ea",
+  },
+  {
+    id: "accessibility_form_8b",
+    // טופס 8ב as the רשות רישוי עסקים gives it (owner, 13.12.2026): the
+    // business form, without the event rows accessibility_form_8 grew into.
+    label: "טופס 8 ב - אישור נגישות לרישוי עסקים",
+    shortLabel: "טופס 8ב — רישוי עסקים",
+    pdfTitle: "חוות דעת מורשה נגישות – רישוי עסקים",
+    filePrefix: "טופס-8ב-רישוי-עסקים",
+    color: "#6d28d9",
   },
   {
     id: "bus_stop_accessibility",
@@ -335,6 +345,9 @@ export interface SurveyReport {
   form8OwnerDeclarationName?: string; // ברירת מחדל מ-form8BusinessOwnerName, ניתן לעריכה
   form8OwnerSignature?: string;       // dataURL, אופציונלי
   form8OwnerSignatureDate?: string;
+  // טופס 8ב (accessibility_form_8b) — חלק ד': התאמות נגישות לפי התקנות שאינן
+  // באחריות בעל העסק. Free rows, written by the מורשה; none prints "אין הערות".
+  form8bAdjustments?: { id: string; description: string; clause: string }[];
   // חלק ב' — פרטי מורשה נגישות: SNAPSHOT שהועתק מהגדרות היועץ (reportFormats.
   // accessibility_form_8) בעת יצירת הדוח — לעולם לא נקרא מחדש מההגדרות
   // החיות, כדי שדוחות ישנים לא ישתנו רטרואקטיבית אם היועץ יעדכן את פרטיו.

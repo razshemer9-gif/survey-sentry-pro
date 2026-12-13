@@ -337,6 +337,7 @@ export function newReport(
     : surveyType === "safety_controller"
     ? safetyControllerItems()
     : surveyType === "risk_survey" || surveyType === "accessibility_form_8" || surveyType === "accessibility_form_8_event"
+      || surveyType === "accessibility_form_8b"
     // risk_survey: findings are created from uploaded photos (bulk picker).
     // the form 8 types: content lives in their own fields, not in items.
     ? []

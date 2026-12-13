@@ -607,6 +607,193 @@ export const PrintableReport = forwardRef<HTMLDivElement, Props>(({ report: full
     );
   }
 
+  // ── טופס 8ב: אישור נגישות לרישוי עסקים ─────────────────────────────────────
+  // The form as the רשות רישוי עסקים issues it (the owner's template,
+  // 13.12.2026): four parts, in its order and wording; this adds only the
+  // values in the blanks.
+  if (report.surveyType === "accessibility_form_8b") {
+    const ink = "#000000";
+    const shade = "#DEEAF6";
+    const line = `1px solid ${ink}`;
+    const date = (v?: string) => (v ? formatHebrewDate(v) : "");
+    const visitDate = date(report.surveyDate);
+    const opinionDate = date(report.form8OpinionDate || report.surveyDate);
+    const rows = (report.form8bAdjustments ?? []).filter((r) => r.description.trim() || r.clause.trim());
+
+    const Part = ({ children }: { children: React.ReactNode }) => (
+      <div data-pdf-keep-with-next="" style={{ fontSize: 19, fontWeight: 700, textAlign: "center", margin: "26px 0 12px" }}>{children}</div>
+    );
+    const Mark = ({ checked }: { checked?: boolean }) => (
+      <span style={{ display: "inline-block", width: 22, flexShrink: 0, fontWeight: 700, color: "#1f3fa8" }}>
+        {checked ? "V" : "☐"}
+      </span>
+    );
+    const Cell = ({ label, value, last }: { label: string; value?: string; last?: boolean }) => (
+      <div style={{ padding: "6px 8px", borderLeft: last ? "none" : line, fontSize: 14, minHeight: 58, boxSizing: "border-box" }}>
+        <div>{label}</div>
+        <div style={{ fontWeight: 700, marginTop: 3, whiteSpace: "pre-wrap" }}>{value || ""}</div>
+      </div>
+    );
+    const ExpertCell = ({ text, full }: { text: string; full?: boolean }) => (
+      <div style={{
+        padding: "8px 9px", borderLeft: full ? "none" : line, borderTop: line, background: shade,
+        fontSize: 15, ...(full ? { gridColumn: "1 / -1" } : {}),
+      }}>{text}</div>
+    );
+    const ExpertBlock = ({ rows: items }: { rows: string[] }) => (
+      <div data-pdf-no-break="" style={{ display: "grid", gridTemplateColumns: "1fr 1fr", border: line, borderTop: "none", marginBottom: 14 }}>
+        {items.map((t, i) => <ExpertCell key={i} text={t} full={i === 4} />)}
+      </div>
+    );
+    const th: React.CSSProperties = { border: line, padding: "6px 8px", fontWeight: 700, textAlign: "center", verticalAlign: "middle" };
+    const td: React.CSSProperties = { border: line, padding: "6px 8px", verticalAlign: "top", whiteSpace: "pre-wrap" };
+
+    return (
+      <div ref={ref} dir="rtl" lang="he"
+        style={{ width: "794px", background: "#ffffff", color: ink, fontFamily: 'Arial, "Segoe UI", Heebo, sans-serif' }}>
+        <section style={{ padding: "64px 96px 48px", lineHeight: 1.5, fontSize: 16 }}>
+          <div data-pdf-no-break="">
+            <div>אל: רשות רישוי עסקים <strong>{report.form8LocalAuthority || "______________"}</strong></div>
+            <div style={{ textAlign: "center", marginTop: 18 }}>
+              <div style={{ fontSize: 19, fontWeight: 700, textDecoration: "underline" }}>
+                הנדון: חוות דעת מורשה נגישות – התקיימות הוראות הנגישות בעסק
+              </div>
+              <div style={{ fontSize: 17, lineHeight: 1.4 }}>{'לפי סעיף 8ב לחוק רישוי עסקים, התשכ"ח- 1968'}</div>
+              <div style={{ fontSize: 17, lineHeight: 1.4 }}>לצורך מתן/ חידוש רישיון עסק</div>
+            </div>
+          </div>
+
+          <Part>{"חלק א' - פרטי העסק"}</Part>
+          <div data-pdf-no-break="">
+            <div style={{ marginBottom: 8 }}>
+              {"מס' תיק/בקשה לרישיון עסק   "}
+              <strong style={{ display: "inline-block", minWidth: 140, borderBottom: line, textAlign: "center" }}>{report.form8FileNumber || " "}</strong>
+            </div>
+            <div style={{ display: "grid", gridTemplateColumns: "1.4fr 0.8fr 1.4fr 1.2fr 1fr", border: line }}>
+              <Cell label="שם העסק:" value={report.form8BusinessName} />
+              <Cell label="מס' פריט:" value={report.form8LicenseItemNumber} />
+              <Cell label="כתובת העסק:" value={report.form8BusinessAddress} />
+              <Cell label="בעל/ת העסק:" value={report.form8BusinessOwnerName} />
+              <Cell label="ת.ז./ח.פ:" value={report.form8BusinessOwnerId} last />
+            </div>
+          </div>
+
+          <Part>{"חלק ב' - פרטי מורשה נגישות"}</Part>
+          <ExpertBlock rows={[
+            `שם המורשה שירות: ${report.form8ServiceExpertName || ""}`,
+            `מספר ת"ז: ${report.form8ServiceExpertId || ""}`,
+            `מס' רישום בפנקס הרשם: ${report.form8ServiceRegistrationNumber || ""}`,
+            `שם הפנקס: ${report.form8ServiceRegistryName || ""}`,
+            `כתובת: ${report.form8ExpertAddress || ""}`,
+            `מספר טלפון: ${report.form8ExpertPhone || ""}`,
+            `כתובת דוא"ל: ${report.form8ExpertEmail || ""}`,
+          ]} />
+          <ExpertBlock rows={[
+            `שם המורשה מתו"ס: ${report.form8ExpertName || ""}`,
+            `מספר ת"ז: ${report.form8ExpertId || ""}`,
+            `מס' רישום בפנקס הרשם: ${report.form8ExpertRegistrationNumber || ""}`,
+            `שם הפנקס: ${report.form8ExpertRegistryName || ""}`,
+            `כתובת: ${report.form8ExpertAddress || ""}`,
+            `מספר טלפון: ${report.form8ExpertPhone || ""}`,
+            `כתובת דוא"ל: ${report.form8ExpertEmail || ""}`,
+          ]} />
+
+          <Part>{"חלק ג' - חוות הדעת של מורשה הנגישות"}</Part>
+          <div data-pdf-no-break="">
+            <p style={{ margin: "0 0 10px" }}>בחוות דעת זו אני מאשר/ת כי מתקיימות בעסק (נא לסמן את המשבצות הרלבנטיות):</p>
+            <div style={{ display: "flex", gap: 6, marginBottom: 8 }}>
+              <Mark checked={report.form8BuildingApproved} />
+              <span>הוראות הנגישות החלות על העסק מכוח תקנות הנגישות לבניין קיים/ תקנות הנגישות לבניין חדש (לפי מועד קבלת ההיתר לבניין שבו ניתן השירות).</span>
+            </div>
+            <div style={{ display: "flex", gap: 6, marginBottom: 12 }}>
+              <Mark checked={report.form8ServiceApproved} />
+              <span>הוראות הנגישות החלות על העסק מכוח תקנות הנגישות לשירות.</span>
+            </div>
+            <p style={{ margin: 0 }}>
+              {"אני נותן/ת חוות דעת זו לאחר שביקרתי במקום בו ניתן השירות ביום "}
+              <strong>{visitDate || "__________"}</strong>
+            </p>
+            <p style={{ margin: 0 }}>ולאחר שווידאתי את התקיימותן של הוראות הנגישות שסומנו לעיל.</p>
+          </div>
+          <div data-pdf-no-break="" style={{ marginTop: 22, display: "flex", alignItems: "flex-end", justifyContent: "space-between", gap: 24 }}>
+            <div>
+              <div style={{ display: "flex", alignItems: "flex-end", gap: 12, minHeight: 40 }}>
+                <strong>{report.form8ExpertName || report.form8ServiceExpertName || ""}</strong>
+                {form8Stamps.map((src) => (
+                  <img key={src} src={src} alt="חותמת המורשה" crossOrigin="anonymous"
+                    style={{ maxHeight: 86, maxWidth: form8Stamps.length > 1 ? 190 : 240, height: "auto", display: "block" }} />
+                ))}
+              </div>
+              <div style={{ borderTop: line, marginTop: 4, paddingTop: 2, fontSize: 14 }}>שם + חתימת המורשה</div>
+            </div>
+            <div style={{ textAlign: "center" }}>
+              <div style={{ minWidth: 110, borderBottom: line, paddingBottom: 4, fontWeight: 700 }}>{opinionDate}</div>
+              <div style={{ fontSize: 14 }}>תאריך</div>
+            </div>
+          </div>
+
+          <div data-pdf-page-break="" style={{ marginTop: 18 }} />
+          <Part>{"חלק ד' - התאמות נגישות בבניין קיים שאינן באחריות בעל העסק"}</Part>
+          <div data-pdf-no-break="" style={{ fontSize: 14, lineHeight: 1.7, marginBottom: 12 }}>
+            <div style={{ fontWeight: 700, textDecoration: "underline" }}>{"הנחיות למילוי חלק ד':"}</div>
+            <div>{"חלק ד' ימולא רק עבור עסק הנמצא בבניין ציבורי קיים, שבקשה להיתר להקמתו הוגשה לפני 1.8.2009."}</div>
+            <div>הטבלה מפרטת התאמות נגישות הנדרשות להשלמת רצף הנגישות מפתח העסק ועד לפתח הבניין, שאינן באחריות בעל העסק.</div>
+            <div>הטבלה תמולא בידי מורשה נגישות.</div>
+            <div>{'"התקנות" – תקנות שוויון זכויות לאנשים עם מוגבלות (התאמות נגישות למקום ציבורי שהוא בניין קיים), תשע"ב-2011.'}</div>
+          </div>
+          <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 14 }}>
+            <thead>
+              <tr data-pdf-keep-with-next="">
+                <th colSpan={3} style={{ ...th, background: shade }}>חוות דעת מורשה נגישות לעניין התאמות נגישות שאינו באחריות בעל העסק</th>
+              </tr>
+              <tr data-pdf-keep-with-next="">
+                <th style={{ ...th, width: 60 }}>{"מס' סידורי"}</th>
+                <th style={th}>התאמות נגישות נוספות לפי התקנות, הנדרשות להשלמת רצף הנגישות מפתח העסק ועד לפתח הבניין בו מצוי העסק, אשר לא בוצעו. ההתאמות המפורטות כאן אינן באחריות בעל העסק וביצוען מונע מתן אישור עסק</th>
+                <th style={{ ...th, width: 110 }}>{"מס' הסעיף בתקנות"}</th>
+              </tr>
+            </thead>
+            <tbody>
+              {rows.length ? rows.map((r, i) => (
+                <tr key={r.id} data-pdf-no-break="">
+                  <td style={{ ...td, textAlign: "center" }}>{i + 1}</td>
+                  <td style={td}>{r.description}</td>
+                  <td style={{ ...td, textAlign: "center" }}>{r.clause}</td>
+                </tr>
+              )) : (
+                <tr data-pdf-no-break="">
+                  <td style={{ ...td, textAlign: "center" }}>1</td>
+                  <td style={td}>אין הערות</td>
+                  <td style={td}></td>
+                </tr>
+              )}
+            </tbody>
+          </table>
+
+          <div data-pdf-no-break="" style={{ marginTop: 24, fontSize: 15, lineHeight: 1.8 }}>
+            <div style={{ fontWeight: 700, textDecoration: "underline" }}>{"אישור בעל העסק לעניין העברת הרשימה לחייב:"}</div>
+            <p style={{ margin: 0 }}>
+              {'אני הח"מ, '}
+              <strong>{report.form8OwnerDeclarationName || "__________________"}</strong>
+              {", בעל העסק שפרטיו מופיעים בחלק א' לעיל, מצהיר בזאת שהעברתי לחייב בביצוע נגישות את רשימת התאמות הנגישות הנוספות, המפורטות בטבלה שבסעיף 1 בחלק ד', ודרשתי ממנו לבצען."}
+            </p>
+            <div style={{ marginTop: 22, display: "flex", justifyContent: "space-between", alignItems: "flex-end" }}>
+              <div style={{ textAlign: "center" }}>
+                {report.form8OwnerSignature
+                  ? <img src={report.form8OwnerSignature} alt="חתימה" crossOrigin="anonymous" style={{ maxHeight: 90, maxWidth: 260, display: "block" }} />
+                  : <div style={{ minWidth: 140, height: 30 }} />}
+                <div style={{ borderTop: line, minWidth: 140 }}>חתימה</div>
+              </div>
+              <div style={{ textAlign: "center" }}>
+                <div style={{ minWidth: 140, paddingBottom: 2 }}>{date(report.form8OwnerSignatureDate)}</div>
+                <div style={{ borderTop: line }}>תאריך</div>
+              </div>
+            </div>
+          </div>
+        </section>
+      </div>
+    );
+  }
+
   // ── Form 8: חוות דעת מורשה נגישות (טופס 8) ─────────────────────────────────
   if (report.surveyType === "accessibility_form_8") {
     const accent = "#1e3a8a"; // blue accent (matches brand)

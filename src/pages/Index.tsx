@@ -111,7 +111,7 @@ const Index = () => {
       // created — see lib/form8-prefill for why they are copied and not read
       // live. Missing details never block creation: the form can still be
       // completed inside the report, as it always could.
-      if (selectedType === "accessibility_form_8" || selectedType === "accessibility_form_8_event") {
+      if (selectedType === "accessibility_form_8" || selectedType === "accessibility_form_8_event" || selectedType === "accessibility_form_8b") {
         if (!user) return;
         const settings = await loadUserSettings(user.id);
         const missing = form8IdentityMissing(settings);
@@ -128,7 +128,7 @@ const Index = () => {
           // The event form is an approval: it is filed once both sets of
           // provisions hold, so both boxes start ticked and the consultant
           // unticks one only where it does not apply.
-          ...(selectedType === "accessibility_form_8_event" && {
+          ...((selectedType === "accessibility_form_8_event" || selectedType === "accessibility_form_8b") && {
             form8BuildingApproved: true,
             form8ServiceApproved: true,
           }),
