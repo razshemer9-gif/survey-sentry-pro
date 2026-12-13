@@ -36,6 +36,24 @@ export async function remoteListWorkHours(limit = 500): Promise<WorkHoursEntry[]
   return ((data ?? []) as Row[]).map((row) => withOwner(row.data, row.device_id));
 }
 
+/**
+ * One month of what this account may see, however long ago it was.
+ *
+ * The list above stops at its limit, newest first, which is right for "what
+ * did I log lately" and wrong for "what did I claim in March two years ago".
+ * Hours are kept for good, so a month is asked for by its dates.
+ */
+export async function remoteListWorkHoursForMonth(monthISO: string): Promise<WorkHoursEntry[]> {
+  const { data, error } = await supabase
+    .from("work_hours")
+    .select("id, device_id, data")
+    .gte("data->>date", `${monthISO}-01`)
+    .lte("data->>date", `${monthISO}-31`)
+    .limit(5000);
+  if (error) throw error;
+  return ((data ?? []) as Row[]).map((row) => withOwner(row.data, row.device_id));
+}
+
 export async function remoteSaveWorkHours(entry: WorkHoursEntry): Promise<WorkHoursEntry> {
   const userId = await getUserId();
   const saved: WorkHoursEntry = { ...entry, ownerId: entry.ownerId || userId, updatedAt: Date.now() };

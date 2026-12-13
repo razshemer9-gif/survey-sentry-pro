@@ -31,6 +31,7 @@ vi.mock("@/hooks/use-settings", () => ({
 vi.mock("@/hooks/use-theme", () => ({ useResolvedTheme: () => "light" }));
 vi.mock("@/components/AppShell", () => ({ AppShell: ({ children }: { children: ReactNode }) => <div>{children}</div> }));
 vi.mock("@/components/settings/GoUsage", () => ({ GoUsagePanel: () => <div>GO</div> }));
+vi.mock("@/components/settings/OvertimeMail", () => ({ OvertimeMailPanel: () => <div>OVERTIME</div> }));
 vi.mock("@/components/PhotoPicker", () => ({ PhotoPicker: ({ label }: { label: string }) => <div>{label}</div> }));
 vi.mock("@/lib/supabase", () => ({
   supabase: {
