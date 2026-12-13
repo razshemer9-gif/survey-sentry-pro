@@ -130,14 +130,16 @@ export async function contentFingerprint(doc: PDFDocument): Promise<string> {
 }
 
 // Where the printed code sits. A4 is 595.28 x 841.89 pt; 1 mm = 2.835 pt.
-// Up the outer edge of the sheet, in the margin no report layout uses, far
-// enough in (5 mm) to survive a printer's unprintable border. Small and
-// light enough not to be noticed in reading, dark enough to survive a copy.
+// Up both outer edges of the sheet, in the margins no report layout uses,
+// far enough in (5 mm) to survive a printer's unprintable border, so that
+// trimming one edge does not lose it. Small and light enough not to be
+// noticed in reading; size and gray were chosen by a print-and-scan
+// simulation (200 dpi, blur, noise, JPEG) after which the code still reads.
 export const MARK_LAYOUT = {
-  size: 3.6,          // pt (about 1.3 mm high)
-  gray: 0.62,         // 0 = black, 1 = white
-  edgeX: 14.2,        // pt from the left edge (5 mm)
-  fromBottom: 200,    // pt from the bottom where the line starts (about 70 mm)
+  size: 4.5,          // pt (about 1.6 mm high)
+  gray: 0.5,          // 0 = black, 1 = white
+  edgeX: 14.2,        // pt between the side edge and the letters (5 mm)
+  fromBottom: 200,    // pt from the bottom where the left line starts (about 70 mm)
 };
 
 export interface MarkResult {
@@ -253,15 +255,17 @@ export async function markPdf(
   const printed = opts.code.replace(/-/g, "·").replace(/^SB·/, "SB ");
   const pages = doc.getPages();
   for (const page of pages) {
-    const { height } = page.getSize();
-    // Layer 1a: the printed code, rotated up the left margin.
+    const { width, height } = page.getSize();
+    const ink = rgb(MARK_LAYOUT.gray, MARK_LAYOUT.gray, MARK_LAYOUT.gray);
+    // Layer 1a: the printed code, up the left margin...
     page.drawText(printed, {
-      x: MARK_LAYOUT.edgeX,
-      y: Math.min(MARK_LAYOUT.fromBottom, height / 3),
-      size: MARK_LAYOUT.size,
-      font,
-      color: rgb(MARK_LAYOUT.gray, MARK_LAYOUT.gray, MARK_LAYOUT.gray),
-      rotate: degrees(90),
+      x: MARK_LAYOUT.edgeX + MARK_LAYOUT.size, y: Math.min(MARK_LAYOUT.fromBottom, height / 3),
+      size: MARK_LAYOUT.size, font, color: ink, rotate: degrees(90),
+    });
+    // ...and down the right margin, higher up the page.
+    page.drawText(printed, {
+      x: width - MARK_LAYOUT.edgeX - MARK_LAYOUT.size, y: Math.min(height - 120, height * 0.62),
+      size: MARK_LAYOUT.size, font, color: ink, rotate: degrees(-90),
     });
     // Layer 1b: the code as invisible text - found by a search in any PDF
     // reader, never drawn.

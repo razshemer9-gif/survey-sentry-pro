@@ -749,7 +749,7 @@ export default function ReportEditor() {
                 {isSafetyController ? (
                   <Section title="פרטי הבדיקה">
                     <Field label="האתר">
-                      <Input readOnly={identityLock} value={report.placeName} onChange={(e) => update({ placeName: e.target.value })} placeholder="שם הפרויקט / כתובת" autoComplete="off" />
+                      <Input readOnly={identityLock} data-locked={identityLock || undefined} value={report.placeName} onChange={(e) => update({ placeName: e.target.value })} placeholder="שם הפרויקט / כתובת" autoComplete="off" />
                     </Field>
                     <FieldPair>
                       <Field label="תאריך הבדיקה">
@@ -760,7 +760,7 @@ export default function ReportEditor() {
                       </Field>
                     </FieldPair>
                     <Field label="שם היזם">
-                      <Input readOnly={identityLock} value={report.clientName} onChange={(e) => update({ clientName: e.target.value })} autoComplete="organization" />
+                      <Input readOnly={identityLock} data-locked={identityLock || undefined} value={report.clientName} onChange={(e) => update({ clientName: e.target.value })} autoComplete="organization" />
                     </Field>
                     <FieldPair>
                       <Field label="שם הקבלן">
@@ -786,7 +786,7 @@ export default function ReportEditor() {
                       <Input value={report.busStopEscorts || ""} onChange={(e) => update({ busStopEscorts: e.target.value })} placeholder="מי השתתף בסיור" />
                     </Field>
                     <Field label="המזמין / הרשות (אופציונלי)">
-                      <Input readOnly={identityLock} value={report.clientName} onChange={(e) => update({ clientName: e.target.value })} autoComplete="organization" />
+                      <Input readOnly={identityLock} data-locked={identityLock || undefined} value={report.clientName} onChange={(e) => update({ clientName: e.target.value })} autoComplete="organization" />
                     </Field>
                     </Section>
                   </>
@@ -800,10 +800,10 @@ export default function ReportEditor() {
                     {/* The event's name is also the report's name, so the
                         list of reports shows it rather than "ללא שם". */}
                     <Field label="שם האירוע">
-                      <Input readOnly={identityLock} value={report.form8EventName || ""} onChange={(e) => update({ form8EventName: e.target.value, placeName: e.target.value })} placeholder="לדוגמה: מופע פתיחת שנה" />
+                      <Input readOnly={identityLock} data-locked={identityLock || undefined} value={report.form8EventName || ""} onChange={(e) => update({ form8EventName: e.target.value, placeName: e.target.value })} placeholder="לדוגמה: מופע פתיחת שנה" />
                     </Field>
                     <Field label="כתובת האירוע">
-                      <Textarea readOnly={identityLock} value={report.form8EventAddress || ""} onChange={(e) => update({ form8EventAddress: e.target.value })} rows={2} />
+                      <Textarea readOnly={identityLock} data-locked={identityLock || undefined} value={report.form8EventAddress || ""} onChange={(e) => update({ form8EventAddress: e.target.value })} rows={2} />
                     </Field>
                     <FieldPair>
                       <Field label="תאריך האירוע">
@@ -871,7 +871,7 @@ export default function ReportEditor() {
                       <Input value={report.form8FileNumber || ""} onChange={(e) => update({ form8FileNumber: e.target.value })} />
                     </Field>
                     <Field label="שם העסק">
-                      <Textarea readOnly={identityLock} value={report.form8BusinessName || ""} onChange={(e) => update({ form8BusinessName: e.target.value })} rows={2} placeholder="שם העסק, ובמידת הצורך גם תיאור/שם האירוע" />
+                      <Textarea readOnly={identityLock} data-locked={identityLock || undefined} value={report.form8BusinessName || ""} onChange={(e) => update({ form8BusinessName: e.target.value })} rows={2} placeholder="שם העסק, ובמידת הצורך גם תיאור/שם האירוע" />
                     </Field>
                     <FieldPair>
                       <Field label="תאריך האירוע (אם רלוונטי)">
@@ -885,11 +885,11 @@ export default function ReportEditor() {
                       <Input value={report.form8LicenseItemNumber || ""} onChange={(e) => update({ form8LicenseItemNumber: e.target.value })} />
                     </Field>
                     <Field label="כתובת העסק">
-                      <Textarea readOnly={identityLock} value={report.form8BusinessAddress || ""} onChange={(e) => update({ form8BusinessAddress: e.target.value })} rows={2} />
+                      <Textarea readOnly={identityLock} data-locked={identityLock || undefined} value={report.form8BusinessAddress || ""} onChange={(e) => update({ form8BusinessAddress: e.target.value })} rows={2} />
                     </Field>
                     <FieldPair>
                       <Field label="בעל/ת העסק">
-                        <Input readOnly={identityLock} value={report.form8BusinessOwnerName || ""} onChange={(e) => update({ form8BusinessOwnerName: e.target.value })} />
+                        <Input readOnly={identityLock} data-locked={identityLock || undefined} value={report.form8BusinessOwnerName || ""} onChange={(e) => update({ form8BusinessOwnerName: e.target.value })} />
                       </Field>
                       <Field label='ת.ז./ח.פ'>
                         <Input value={report.form8BusinessOwnerId || ""} onChange={(e) => update({ form8BusinessOwnerId: e.target.value })} dir="ltr" inputMode="numeric" />
@@ -910,13 +910,13 @@ export default function ReportEditor() {
                   <>
                     <Section title="פרטי הסיור">
                     <Field label="שם האירוע">
-                      <Input readOnly={identityLock} value={report.placeName} onChange={(e) => update({ placeName: e.target.value })} placeholder="לדוגמה: פארק רמון גבעת שמואל" autoComplete="off" />
+                      <Input readOnly={identityLock} data-locked={identityLock || undefined} value={report.placeName} onChange={(e) => update({ placeName: e.target.value })} placeholder="לדוגמה: פארק רמון גבעת שמואל" autoComplete="off" />
                     </Field>
                     <Field label="שם הלקוח / הרשות">
-                      <Input readOnly={identityLock} value={report.clientName} onChange={(e) => update({ clientName: e.target.value })} autoComplete="organization" />
+                      <Input readOnly={identityLock} data-locked={identityLock || undefined} value={report.clientName} onChange={(e) => update({ clientName: e.target.value })} autoComplete="organization" />
                     </Field>
                     <Field label="מיקום האירוע">
-                      <Input readOnly={identityLock} value={report.address} onChange={(e) => update({ address: e.target.value })} autoComplete="street-address" />
+                      <Input readOnly={identityLock} data-locked={identityLock || undefined} value={report.address} onChange={(e) => update({ address: e.target.value })} autoComplete="street-address" />
                     </Field>
                     <Field label="תאריך הסיור">
                       <DateInput value={report.surveyDate} onChange={(v) => update({ surveyDate: v })} />
@@ -930,16 +930,16 @@ export default function ReportEditor() {
                   <>
                     <Section title="פרטי הבדיקה">
                     <Field label="שם הסקר">
-                      <Input readOnly={identityLock} value={report.placeName} onChange={(e) => update({ placeName: e.target.value })} placeholder="לדוגמה: בדיקת יציבות - אתר X" autoComplete="off" />
+                      <Input readOnly={identityLock} data-locked={identityLock || undefined} value={report.placeName} onChange={(e) => update({ placeName: e.target.value })} placeholder="לדוגמה: בדיקת יציבות - אתר X" autoComplete="off" />
                     </Field>
                     <Field label="שם המזמין">
-                      <Input readOnly={identityLock} value={report.clientName} onChange={(e) => update({ clientName: e.target.value })} autoComplete="organization" />
+                      <Input readOnly={identityLock} data-locked={identityLock || undefined} value={report.clientName} onChange={(e) => update({ clientName: e.target.value })} autoComplete="organization" />
                     </Field>
                     {/* Who inspected is asked for once, in הגדרות;
                         lib/report-identity fills it in. Typed here, one
                         name reached 142 reports in four spellings. */}
                     <Field label="מיקום">
-                      <Input readOnly={identityLock} value={report.address} onChange={(e) => update({ address: e.target.value })} autoComplete="street-address" />
+                      <Input readOnly={identityLock} data-locked={identityLock || undefined} value={report.address} onChange={(e) => update({ address: e.target.value })} autoComplete="street-address" />
                     </Field>
                     <Field label="תאריך הבדיקה">
                       <DateInput value={report.surveyDate} onChange={(v) => update({ surveyDate: v })} />
@@ -953,7 +953,7 @@ export default function ReportEditor() {
                   <>
                     <Section title="פרטי המסגרת">
                     <Field label="שם המסגרת">
-                      <Input readOnly={identityLock} value={report.placeName} onChange={(e) => update({ placeName: e.target.value })} placeholder="שם המסגרת שנבדקה" autoComplete="organization" />
+                      <Input readOnly={identityLock} data-locked={identityLock || undefined} value={report.placeName} onChange={(e) => update({ placeName: e.target.value })} placeholder="שם המסגרת שנבדקה" autoComplete="organization" />
                     </Field>
                     <Field label="לפרט את סוג המסגרת (לשמש כ...)">
                       <Input value={report.welfareFrameworkPurpose || ""} onChange={(e) => update({ welfareFrameworkPurpose: e.target.value })} placeholder="לדוגמה: פנימייה / מעון" />
@@ -965,7 +965,7 @@ export default function ReportEditor() {
                       <Input value={report.welfareInquiry || ""} onChange={(e) => update({ welfareInquiry: e.target.value })} />
                     </Field>
                     <Field label="כתובת (עיר, רחוב, מספר)">
-                      <Input readOnly={identityLock} value={report.address} onChange={(e) => update({ address: e.target.value })} autoComplete="street-address" />
+                      <Input readOnly={identityLock} data-locked={identityLock || undefined} value={report.address} onChange={(e) => update({ address: e.target.value })} autoComplete="street-address" />
                     </Field>
                     <Field label="בעלות הנכס">
                       <Input value={report.welfarePropertyOwner || ""} onChange={(e) => update({ welfarePropertyOwner: e.target.value })} />
@@ -1012,13 +1012,13 @@ export default function ReportEditor() {
                   <>
                     <Section title="פרטי המוסד">
                     <Field label="הישוב">
-                      <Input readOnly={identityLock} value={report.city || ""} onChange={(e) => update({ city: e.target.value })} placeholder="לדוגמה: זכרון יעקב" />
+                      <Input readOnly={identityLock} data-locked={identityLock || undefined} value={report.city || ""} onChange={(e) => update({ city: e.target.value })} placeholder="לדוגמה: זכרון יעקב" />
                     </Field>
                     <Field label="הבעלות / הרשות">
-                      <Input readOnly={identityLock} value={report.clientName} onChange={(e) => update({ clientName: e.target.value })} placeholder="לדוגמה: מועצה מקומית זכרון יעקב" />
+                      <Input readOnly={identityLock} data-locked={identityLock || undefined} value={report.clientName} onChange={(e) => update({ clientName: e.target.value })} placeholder="לדוגמה: מועצה מקומית זכרון יעקב" />
                     </Field>
                     <Field label="שם המוסד">
-                      <Input readOnly={identityLock} value={report.placeName} onChange={(e) => update({ placeName: e.target.value })} placeholder="לדוגמה: בית ספר יסודי א'" autoComplete="organization" />
+                      <Input readOnly={identityLock} data-locked={identityLock || undefined} value={report.placeName} onChange={(e) => update({ placeName: e.target.value })} placeholder="לדוגמה: בית ספר יסודי א'" autoComplete="organization" />
                     </Field>
                     <Field label="סמל המוסד">
                       <Input value={report.institutionSymbol || ""} onChange={(e) => update({ institutionSymbol: e.target.value })} />
@@ -1027,7 +1027,7 @@ export default function ReportEditor() {
                       <Input value={report.studentCount || ""} onChange={(e) => update({ studentCount: e.target.value })} placeholder="לדוגמה: 320 תלמידים, 12 כיתות" />
                     </Field>
                     <Field label="כתובת המוסד">
-                      <Input readOnly={identityLock} value={report.address} onChange={(e) => update({ address: e.target.value })} autoComplete="street-address" />
+                      <Input readOnly={identityLock} data-locked={identityLock || undefined} value={report.address} onChange={(e) => update({ address: e.target.value })} autoComplete="street-address" />
                     </Field>
                     <Field label="שנת הקמה">
                       <Input value={report.establishedYear || ""} onChange={(e) => update({ establishedYear: e.target.value })} placeholder="לדוגמה: 1985" />
@@ -1068,13 +1068,13 @@ export default function ReportEditor() {
                   <>
                     <Section title="פרטי הדוח">
                     <Field label="שם המקום / העסק">
-                      <Input readOnly={identityLock} value={report.placeName} onChange={(e) => update({ placeName: e.target.value })} placeholder="לדוגמה: בית קפה הגליל" autoComplete="organization" />
+                      <Input readOnly={identityLock} data-locked={identityLock || undefined} value={report.placeName} onChange={(e) => update({ placeName: e.target.value })} placeholder="לדוגמה: בית קפה הגליל" autoComplete="organization" />
                     </Field>
                     <Field label="שם הלקוח">
-                      <Input readOnly={identityLock} value={report.clientName} onChange={(e) => update({ clientName: e.target.value })} autoComplete="name" />
+                      <Input readOnly={identityLock} data-locked={identityLock || undefined} value={report.clientName} onChange={(e) => update({ clientName: e.target.value })} autoComplete="name" />
                     </Field>
                     <Field label="כתובת">
-                      <Input readOnly={identityLock} value={report.address} onChange={(e) => update({ address: e.target.value })} autoComplete="street-address" />
+                      <Input readOnly={identityLock} data-locked={identityLock || undefined} value={report.address} onChange={(e) => update({ address: e.target.value })} autoComplete="street-address" />
                     </Field>
                     <Field label="תאריך הסקר">
                       <DateInput value={report.surveyDate} onChange={(v) => update({ surveyDate: v })} />
