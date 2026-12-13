@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
-import { Plus, Calculator, CalendarDays, ChevronLeft, Clock, ExternalLink, FolderKanban, UserRound } from "lucide-react";
+import { Plus, Calculator, CalendarDays, ChevronDown, ChevronLeft, Clock, ExternalLink, FolderKanban, UserRound } from "lucide-react";
 import { projectsEnabled } from "@/lib/projects/enabled";
 import { useModuleAccess } from "@/lib/projects/access";
 import { AppShell } from "@/components/AppShell";
@@ -14,7 +14,8 @@ import { welfareInspectorPrefill } from "@/lib/welfare-prefill";
 import { form8ExpertPrefill, form8IdentityMissing } from "@/lib/form8-prefill";
 import { busStopIdentity, busStopStartingItems } from "@/lib/bus-stop";
 import { safetyControllerPrefill } from "@/lib/safety-controller";
-import { getSurveyType, SURVEY_TYPES, SurveyReport, SurveyType } from "@/lib/types";
+import { SURVEY_TYPES, SurveyReport, SurveyType, SurveyTypeConfig } from "@/lib/types";
+import { REPORT_CATEGORIES, categoryTypes, uncategorizedTypes } from "@/lib/report-categories";
 import { toast } from "sonner";
 import { Loader2 } from "lucide-react";
 import { cn } from "@/lib/utils";
@@ -35,6 +36,8 @@ const Index = () => {
   const projectsAccess = useModuleAccess();
   const [typeDialogOpen, setTypeDialogOpen] = useState(false);
   const [selectedType, setSelectedType] = useState<SurveyType | null>(null);
+  /** The category whose types are showing in the picker; one at a time. */
+  const [openCategory, setOpenCategory] = useState<string | null>(null);
   const [creating, setCreating] = useState(false);
   // Account id -> display name, used to label reports written by someone else.
   // Only populated with other people's names for owners/admins; RLS returns
@@ -91,6 +94,7 @@ const Index = () => {
 
   function openNewDialog() {
     setSelectedType(null);
+    setOpenCategory(null);
     setTypeDialogOpen(true);
   }
 
@@ -206,6 +210,43 @@ const Index = () => {
     }
   }
 
+  /** One report type in the picker: tap it and the report opens. */
+  const typeRow = (t: SurveyTypeConfig) => (
+    <button
+      key={t.id}
+      disabled={creating}
+      onClick={() => {
+        setSelectedType(t.id);
+        // Every type opens at once. The accessibility survey's
+        // certification is chosen inside the report.
+        createNew(t.id);
+      }}
+      className={cn(
+        "w-full rounded-[22px] border px-4 py-3.5 text-right transition-colors",
+        "disabled:opacity-60",
+        // The dot carries the survey's colour; the row stays the
+        // same card as every other row, so they read as a list
+        // rather than as competing labels.
+        selectedType !== t.id && "hover:brightness-110",
+      )}
+      style={{
+        background: selectedType === t.id ? t.color + "14" : "var(--home-surface)",
+        borderColor: selectedType === t.id ? t.color : "var(--home-surface-border)",
+      }}
+    >
+      <div className="flex items-center gap-3">
+        <span className="h-3 w-3 shrink-0 rounded-full" style={{ background: t.color }} />
+        <span className="text-[17px] font-bold" style={{ color: selectedType === t.id ? t.color : undefined }}>
+          {t.label}
+        </span>
+        {creating && selectedType === t.id ? (
+          <Loader2 className="ms-auto h-5 w-5 shrink-0 animate-spin" style={{ color: "var(--home-muted)" }} />
+        ) : (
+          <ChevronLeft className="ms-auto h-5 w-5 shrink-0" style={{ color: "var(--home-muted)" }} />
+        )}
+      </div>
+    </button>
+  );
 
   return (
     <AppShell>
@@ -327,54 +368,48 @@ const Index = () => {
           style={{ background: "var(--home-field)" }}
         >
           <DialogHeader>
-            <DialogTitle className="text-center text-[19px] font-extrabold">בחר סוג סקר</DialogTitle>
+            <DialogTitle className="text-center text-[19px] font-extrabold">בחר סוג דוח</DialogTitle>
           </DialogHeader>
           <div className="space-y-2">
-            {/* Only the types that can still be started: סקר סיכונים is not
-                offered any more (see lib/clause-lock), though its reports
-                stay in the lists. */}
-            {startableTypes(SURVEY_TYPES).map((t) => (
-              <button
-                key={t.id}
-                disabled={creating}
-                onClick={() => {
-                  setSelectedType(t.id);
-                  // Every type opens at once. The accessibility survey's
-                  // certification is chosen inside the report.
-                  createNew(t.id);
-                }}
-                className={cn(
-                  "w-full rounded-[22px] border px-4 py-3.5 text-right transition-colors",
-                  "disabled:opacity-60",
-                  // The dot carries the survey's colour; the row stays the
-                  // same card as every other row, so eight of them read as a
-                  // list rather than as eight competing labels.
-                  selectedType !== t.id && "hover:brightness-110",
-                )}
-                style={{
-                  background: selectedType === t.id ? t.color + "14" : "var(--home-surface)",
-                  borderColor: selectedType === t.id ? t.color : "var(--home-surface-border)",
-                }}
-              >
-                <div className="flex items-center gap-3">
-                  <span
-                    className="h-3 w-3 shrink-0 rounded-full"
-                    style={{ background: t.color }}
-                  />
-                  <span
-                    className="text-[17px] font-bold"
-                    style={{ color: selectedType === t.id ? t.color : undefined }}
+            {/* Three categories first (owner, 13.12.2026): each is a button
+                that opens onto its own types, one at a time. The types that
+                belong to none of them follow as rows of their own. */}
+            {REPORT_CATEGORIES.map((c) => {
+              const open = openCategory === c.id;
+              const types = categoryTypes(c, startableTypes(SURVEY_TYPES));
+              if (types.length === 0) return null;
+              return (
+                <div key={c.id} className="space-y-2">
+                  <button
+                    type="button"
+                    disabled={creating}
+                    aria-expanded={open}
+                    onClick={() => setOpenCategory(open ? null : c.id)}
+                    className="flex w-full items-center gap-3 rounded-[22px] border px-4 py-3.5 text-right transition-colors hover:brightness-110 disabled:opacity-60"
+                    style={{
+                      background: "var(--home-surface)",
+                      borderColor: open ? "var(--home-cta-top)" : "var(--home-surface-border)",
+                    }}
                   >
-                    {t.label}
-                  </span>
-                  {creating && selectedType === t.id ? (
-                    <Loader2 className="ms-auto h-5 w-5 shrink-0 animate-spin" style={{ color: "var(--home-muted)" }} />
-                  ) : (
-                    <ChevronLeft className="ms-auto h-5 w-5 shrink-0" style={{ color: "var(--home-muted)" }} />
+                    <span className="text-[18px] font-extrabold">{c.label}</span>
+                    <span className="text-[13px] font-semibold" style={{ color: "var(--home-muted)" }}>
+                      {types.length}
+                    </span>
+                    <ChevronDown
+                      className={cn("ms-auto h-5 w-5 shrink-0 transition-transform", open && "rotate-180")}
+                      style={{ color: "var(--home-muted)" }}
+                    />
+                  </button>
+                  {open && (
+                    <div className="space-y-2 pe-3">
+                      {types.map(typeRow)}
+                    </div>
                   )}
                 </div>
-              </button>
-            ))}
+              );
+            })}
+
+            {uncategorizedTypes(startableTypes(SURVEY_TYPES)).map(typeRow)}
 
             {/* Last in the list, and not one of the choices above: it starts
                 nothing here but opens our separate static-calculations app,

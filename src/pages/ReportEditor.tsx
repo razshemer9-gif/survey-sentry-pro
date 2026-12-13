@@ -34,7 +34,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 
-import { ChecklistItem, ConsultantSettings, DEFAULT_CHECKLIST, DEFAULT_SETTINGS, ReferencePhotoEntry, SurveyReport } from "@/lib/types";
+import { ChecklistItem, ConsultantSettings, DEFAULT_CHECKLIST, DEFAULT_SETTINGS, getSurveyType, ReferencePhotoEntry, SurveyReport } from "@/lib/types";
 import { EDU_INSPECTION_TABLE } from "@/lib/edu-inspection-table";
 import { safetyClauseDrafts, safetyFencingNote } from "@/lib/general-safety";
 import { SafetyClausesEditor } from "@/components/SafetyClausesEditor";
@@ -44,7 +44,7 @@ import { derivedRowText, viewingPositionsFromText } from "@/lib/form8-derived";
 import { accessibilityScopeOf, accessibilityScopeLabel, scopeChecks, scopeFromChecks } from "@/lib/accessibility-scope";
 import { STANDARDS_DATA } from "@/lib/standards-data";
 import { reportIdentitySync } from "@/lib/report-identity";
-import { getReport, loadCompanySafetyClauses, loadUserSettings, saveCompanySafetyClauses, saveReport, saveUserSettings } from "@/lib/storage";
+import { getReport, loadCompanySafetyClauses, loadUserSettings, saveCompanySafetyClauses, saveReferencePhotos, saveReport } from "@/lib/storage";
 import { isDirty } from "@/lib/offline-db";
 import { subscribeSyncStatus } from "@/lib/sync-engine";
 import { importWithReload } from "@/lib/dynamic-import";
@@ -612,13 +612,20 @@ export default function ReportEditor() {
           >
             <ArrowRight className="h-5 w-5" />
           </button>
-          <div className="flex min-w-0 flex-1 items-center gap-1.5">
+          <div className="min-w-0 flex-1">
+            {/* Which type of report this is, on every editor. People opened
+                the wrong type from the list and only found out pages in. */}
+            <p className="truncate text-[13px] font-semibold leading-tight opacity-90" data-testid="editor-report-type">
+              {getSurveyType(report.surveyType).label}
+            </p>
+          <div className="flex min-w-0 items-center gap-1.5">
             <h1 className="ds-page-title truncate">{reportDisplayNameOr(report, "סקר ללא שם")}</h1>
             {saveStatus === "pending" && <span className="h-1.5 w-1.5 rounded-full bg-white/60" aria-label="ממתין לשמירה" />}
             {saveStatus === "saving" && <Loader2 className="h-3.5 w-3.5 animate-spin" aria-label="שומר..." />}
             {saveStatus === "saved" && !pendingSync && <Check className="h-3.5 w-3.5 text-emerald-300" aria-label="נשמר בענן" />}
             {saveStatus === "saved" && pendingSync && <Check className="h-3.5 w-3.5 text-amber-300" aria-label="נשמר במכשיר — ממתין לסנכרון" />}
             {saveStatus === "error" && <AlertTriangle className="h-3.5 w-3.5 text-red-300" aria-label="שגיאת שמירה" />}
+          </div>
           </div>
           {/* GO: tap and talk — the report fills in while you speak, with
               the guided questions as a fallback. Every type but the
@@ -2803,12 +2810,12 @@ export default function ReportEditor() {
         onAddPersonal={async (entry) => {
           const newSettings = { ...settings, referencePhotos: [...(settings.referencePhotos ?? []), entry] };
           setSettings(newSettings);
-          if (user) await saveUserSettings(user.id, newSettings);
+          if (user) await saveReferencePhotos(user.id, newSettings);
         }}
         onDeletePersonal={async (id) => {
           const newSettings = { ...settings, referencePhotos: (settings.referencePhotos ?? []).filter((p) => p.id !== id) };
           setSettings(newSettings);
-          if (user) await saveUserSettings(user.id, newSettings);
+          if (user) await saveReferencePhotos(user.id, newSettings);
         }}
       />
 
