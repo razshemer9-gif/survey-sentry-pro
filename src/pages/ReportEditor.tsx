@@ -37,7 +37,7 @@ import {
 import { ChecklistItem, ConsultantSettings, DEFAULT_CHECKLIST, DEFAULT_SETTINGS, ReferencePhotoEntry, SurveyReport } from "@/lib/types";
 import { EDU_INSPECTION_TABLE } from "@/lib/edu-inspection-table";
 import { safetyClauseDrafts } from "@/lib/general-safety";
-import { ELEMENT_STABILITY_DEFAULT_TERMS, ELEMENT_STABILITY_STABLE_ONLY_INDICES } from "@/lib/element-stability";
+import { ELEMENT_STABILITY_DEFAULT_TERMS, composeElementIntro, resolveElementValidity, resolveStabilityTermList } from "@/lib/element-stability";
 import { FORM8_REQUIREMENTS } from "@/lib/form8-data";
 import { derivedRowText, viewingPositionsFromText } from "@/lib/form8-derived";
 import { accessibilityScopeOf, accessibilityScopeLabel, scopeChecks, scopeFromChecks } from "@/lib/accessibility-scope";
@@ -847,9 +847,8 @@ export default function ReportEditor() {
                     <Field label="תאריך הבדיקה">
                       <DateInput value={report.surveyDate} onChange={(v) => update({ surveyDate: v })} />
                     </Field>
-                    <Field label="הקדמה (טקסט חופשי)">
-                      <Textarea value={report.elementIntroText || ""} onChange={(e) => update({ elementIntroText: e.target.value })} rows={3} placeholder="פסקת פתיחה חופשית שתופיע מתחת לפרטי הדוח" />
-                    </Field>
+                    {/* The opening sentence is written under "תוקף הבדיקה"
+                        further down, where it fills itself in from these. */}
                     </Section>
                   </>
                 ) : isWelfare ? (
@@ -1986,6 +1985,10 @@ export default function ReportEditor() {
             const settingsDefaults = settings.reportFormats?.element_stability?.stabilityTermsDefault;
             const terms = report.stabilityTerms ?? settingsDefaults ?? [...ELEMENT_STABILITY_DEFAULT_TERMS];
             const setTerms = (next: string[]) => update({ stabilityTerms: next });
+            const validity = resolveElementValidity(report);
+            const resolved = resolveStabilityTermList(terms, validity, report.elementStabilityStatus);
+            const autoIntro = composeElementIntro(report);
+            const introOverridden = !!report.elementIntroText?.trim();
             return (
               <div className="ds-stack">
                 <Section title="הערות" bodyClassName="space-y-2">
@@ -2002,8 +2005,74 @@ export default function ReportEditor() {
                       { value: "unstable", label: "המתקנים נמצאו לא יציבים", tone: "negative" },
                     ] as const}
                   />
-                  <Field label="תוקף הבדיקה עד תאריך ושעה (סעיף 8 ברשימה)">
-                    <DateInput type="datetime-local" placeholder="בחירת תאריך ושעה" value={report.elementValidUntil} onChange={(v) => update({ elementValidUntil: v })} />
+                  {/* Daily, yearly, or until a date (an event). The two
+                      ticks are for the inspector only — the report prints the
+                      period in words, and the terms below follow it. */}
+                  <Field label="תוקף הבדיקה">
+                    <div className="space-y-2">
+                      <CheckOption
+                        checked={report.elementValidityMode === "24h"}
+                        onChange={(v) => update({ elementValidityMode: v ? "24h" : (report.elementValidUntil ? "date" : undefined) })}
+                      >
+                        24 שעות
+                      </CheckOption>
+                      <CheckOption
+                        checked={report.elementValidityMode === "year"}
+                        onChange={(v) => update({ elementValidityMode: v ? "year" : (report.elementValidUntil ? "date" : undefined) })}
+                      >
+                        שנה מעת הבדיקה
+                      </CheckOption>
+                      {report.elementValidityMode === "24h" || report.elementValidityMode === "year" ? (
+                        <Hint>
+                          {validity.untilText
+                            ? `בתוקף עד ${validity.untilText}, לפי תאריך הבדיקה. לתאריך אחר, הסירו את הסימון.`
+                            : "יש למלא את תאריך הבדיקה כדי לחשב את סוף התוקף."}
+                        </Hint>
+                      ) : (
+                        <>
+                          <FieldLabel>או עד תאריך ושעה (לאירוע)</FieldLabel>
+                          <DateInput
+                            type="datetime-local"
+                            placeholder="בחירת תאריך ושעה"
+                            value={report.elementValidUntil}
+                            onChange={(v) => update({ elementValidUntil: v, elementValidityMode: v ? "date" : undefined })}
+                          />
+                        </>
+                      )}
+                    </div>
+                  </Field>
+                  {/* The opening sentence. Date and place come from the report
+                      details; the inspector types what was inspected. The
+                      whole sentence stays editable, and once it has been
+                      typed over it no longer follows the details. */}
+                  <Field label="הקדמה: בוצעה בדיקת קונסטרוקציה ב...">
+                    <Input
+                      value={report.elementIntroDetail || ""}
+                      onChange={(e) => update({ elementIntroDetail: e.target.value })}
+                      placeholder="מה נבדק ומה נעשה בבדיקה"
+                      disabled={introOverridden}
+                    />
+                  </Field>
+                  <Field label="נוסח ההקדמה שיופיע בדוח">
+                    <Textarea
+                      value={introOverridden ? report.elementIntroText : autoIntro}
+                      onChange={(e) => update({ elementIntroText: e.target.value === autoIntro ? undefined : e.target.value })}
+                      rows={3}
+                      dir="rtl"
+                      style={{ unicodeBidi: "plaintext" }}
+                    />
+                    <Hint>
+                      {introOverridden
+                        ? "הנוסח נערך ידנית ולכן אינו מתעדכן עוד מפרטי הדוח."
+                        : report.elementIntroDetail?.trim()
+                          ? "מתעדכן אוטומטית מתאריך הבדיקה, שם הסקר והמיקום. אפשר לערוך את המשפט כולו."
+                          : "ההקדמה תופיע בדוח אחרי שימולא מה נבדק. אפשר גם לערוך את המשפט כולו."}
+                    </Hint>
+                    {introOverridden && (
+                      <button type="button" onClick={() => update({ elementIntroText: undefined })} className="text-xs font-semibold text-primary hover:underline">
+                        חזרה לנוסח האוטומטי
+                      </button>
+                    )}
                   </Field>
                   <Field label="סוג מסמך">
                     <ChoiceGroup
@@ -2020,13 +2089,17 @@ export default function ReportEditor() {
                   bodyClassName="space-y-2"
                   actions={<SectionAction icon={RotateCcw} onClick={() => update({ stabilityTerms: undefined })}>שחזר ברירת מחדל</SectionAction>}
                 >
-                  <p className="ds-hint">ניתן לערוך, להוסיף, למחוק ולשנות סדר. הכיתוב "{"{validUntil}"}" יוחלף בתאריך התוקף.{report.elementStabilityStatus === "unstable" ? " במצב \"לא יציבים\" סעיפים 1, 3, 4, 8 לא יופיעו בדוח." : ""}</p>
+                  <p className="ds-hint">ניתן לערוך, להוסיף, למחוק ולשנות סדר. הכיתוב "{"{validUntil}"}" יוחלף בתאריך התוקף.{validity.mode ? " סעיפי התוקף מתעדכנים לפי התוקף שנבחר למעלה." : ""}{report.elementStabilityStatus === "unstable" ? " במצב \"לא יציבים\" סעיפים 1, 3, 4, 8 לא יופיעו בדוח." : ""}</p>
                   {terms.map((t, i) => {
-                    const hiddenWhenUnstable = report.elementStabilityStatus === "unstable" && ELEMENT_STABILITY_STABLE_ONLY_INDICES.includes(i);
+                    const r = resolved[i];
                     return (
-                    <div key={i} className={cn("flex items-start gap-1.5", hiddenWhenUnstable && "opacity-40")}>
+                    <div key={i} className={cn("flex items-start gap-1.5", r.hidden && "opacity-40")}>
                       <span className="text-xs font-bold text-muted-foreground pt-2 w-4 shrink-0">{i + 1}.</span>
-                      <Textarea value={t} onChange={(e) => { const n = [...terms]; n[i] = e.target.value; setTerms(n); }} rows={2} className="flex-1" dir="rtl" style={{ unicodeBidi: "plaintext" }} />
+                      <div className="flex-1 min-w-0">
+                        <Textarea value={t} onChange={(e) => { const n = [...terms]; n[i] = e.target.value; setTerms(n); }} rows={2} className="w-full" dir="rtl" style={{ unicodeBidi: "plaintext" }} />
+                        {r.hiddenReason === "validity" && <Hint>לא יופיע בדוח לפי התוקף שנבחר.</Hint>}
+                        {!r.hidden && r.auto && <Hint>בדוח יופיע: {r.text}</Hint>}
+                      </div>
                       <div className="flex flex-col gap-0.5 pt-1">
                         <button type="button" onClick={() => { if (i === 0) return; const n = [...terms]; [n[i - 1], n[i]] = [n[i], n[i - 1]]; setTerms(n); }} disabled={i === 0} className="text-muted-foreground hover:text-foreground disabled:opacity-30 text-xs">▲</button>
                         <button type="button" onClick={() => { if (i === terms.length - 1) return; const n = [...terms]; [n[i + 1], n[i]] = [n[i], n[i + 1]]; setTerms(n); }} disabled={i === terms.length - 1} className="text-muted-foreground hover:text-foreground disabled:opacity-30 text-xs">▼</button>
