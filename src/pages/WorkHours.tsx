@@ -10,15 +10,21 @@ import { Textarea } from "@/components/ui/textarea";
 import { DateInput, Field, FieldLabel, PageHeader, Section } from "@/components/ds";
 import { useAuth } from "@/contexts/AuthContext";
 import { listReportAuthors, loadUserSettings } from "@/lib/storage";
+import { supabase } from "@/lib/supabase";
 import {
   remoteDeleteWorkHours, remoteListWorkHours, remoteSaveWorkHours, workHoursTableReady,
 } from "@/lib/work-hours-remote";
 import {
   canSend, emailBody, emailSubject, entryMinutes, formatDate, formatMinutes,
   jobMinutes, JOB_KIND_SHORT, mailtoUrl, minutesInMonth, newEntry, newJob,
-  openMail, problemsWith, sortEntries, todayISO,
+  monthOf, openMail, problemsWith, sortEntries, todayISO,
   type JobKind, type WorkHoursEntry, type WorkJob,
 } from "@/lib/work-hours";
+import { OvertimeMonth } from "@/components/OvertimeMonth";
+import {
+  lastSendByMonth, listMailboxes, listOvertimeSends, loadOvertimeConfig,
+  type OvertimeConfig, type OvertimeSend,
+} from "@/lib/overtime";
 import { cn } from "@/lib/utils";
 
 /** Where the report is sent, remembered on the device after the first time. */
@@ -49,6 +55,14 @@ export default function WorkHours() {
   const [recipient, setRecipient] = useState("");
   const [consultantName, setConsultantName] = useState("");
   const [authors, setAuthors] = useState<Record<string, string>>({});
+  // The monthly send to payroll: where it goes, which Outlook address this
+  // account sends from, and what has been sent so far.
+  const [overtimeConfig, setOvertimeConfig] = useState<OvertimeConfig | null>(null);
+  const [mailbox, setMailbox] = useState("");
+  const [sends, setSends] = useState<OvertimeSend[]>([]);
+  const [overtimeReady, setOvertimeReady] = useState(false);
+  const [profileName, setProfileName] = useState("");
+  const [changes, setChanges] = useState(0);
 
   useEffect(() => {
     workHoursTableReady().then((ok) => {
@@ -76,6 +90,18 @@ export default function WorkHours() {
       })
       .catch(() => { /* the name and the address can be typed by hand */ });
     if (isAdmin) listReportAuthors().then(setAuthors).catch(() => setAuthors({}));
+    // Absent tables (overtime.sql not run yet) leave the section out rather
+    // than break a screen that worked before it.
+    Promise.all([loadOvertimeConfig(), listMailboxes(), listOvertimeSends()])
+      .then(([config, boxes, sent]) => {
+        setOvertimeConfig(config);
+        setMailbox(boxes[user.id] ?? "");
+        setSends(sent);
+        setOvertimeReady(true);
+      })
+      .catch(() => setOvertimeReady(false));
+    supabase.from("profiles").select("full_name").eq("user_id", user.id).maybeSingle()
+      .then(({ data }) => setProfileName((data as { full_name?: string } | null)?.full_name ?? ""));
   }, [user?.id, isAdmin]);
 
   // What is half-typed survives a closed app, a dropped connection and a
@@ -93,6 +119,7 @@ export default function WorkHours() {
     [entries, user?.id],
   );
   const thisMonth = minutesInMonth(mine, todayISO().slice(0, 7));
+  const mySends = useMemo(() => lastSendByMonth(sends, user?.id ?? ""), [sends, user?.id]);
 
   const authorName = useCallback((e: WorkHoursEntry) => {
     if (!e.ownerId || e.ownerId === user?.id) return "אני";
@@ -134,6 +161,7 @@ export default function WorkHours() {
     try {
       const saved = await remoteSaveWorkHours(entry);
       setEntries((prev) => sortEntries([saved, ...prev.filter((e) => e.id !== saved.id)]));
+      setChanges((n) => n + 1);
       return saved;
     } catch (err) {
       console.error("[hours] save failed", err);
@@ -178,6 +206,7 @@ export default function WorkHours() {
     try {
       await remoteDeleteWorkHours(id);
       setEntries((prev) => prev.filter((e) => e.id !== id));
+      setChanges((n) => n + 1);
       toast.success("הדיווח נמחק");
     } catch (err) {
       console.error("[hours] delete failed", err);
@@ -318,6 +347,23 @@ export default function WorkHours() {
           </Section>
         )}
 
+        {ready && overtimeReady && user && !draft && (
+          <OvertimeMonth
+            userId={user.id}
+            employeeName={profileName || consultantName}
+            config={overtimeConfig}
+            mailbox={mailbox}
+            lastSends={mySends}
+            refreshKey={changes}
+            onSent={(send, month) => {
+              if (send) { setSends((prev) => [send, ...prev]); return; }
+              // Sent, but the server could not hand the record back: read it.
+              listOvertimeSends().then(setSends).catch(() => { /* the mail has gone either way */ });
+              console.warn("[overtime] sent without a record for", month);
+            }}
+          />
+        )}
+
         <div className="mt-5">
           {loading ? (
             <p className="py-10 text-center text-sm text-[var(--home-muted)]">טוען…</p>
@@ -333,6 +379,9 @@ export default function WorkHours() {
                   entry={e}
                   author={isAdmin ? authorName(e) : undefined}
                   mine={!e.ownerId || e.ownerId === user?.id}
+                  sentToPayroll={Boolean(
+                    lastSendByMonth(sends, e.ownerId || user?.id || "")[monthOf(e.date)],
+                  )}
                   onEdit={() => setDraft(e)}
                   onDelete={() => remove(e.id)}
                 />
@@ -437,9 +486,11 @@ function JobRow({
 
 /** One day's claim, as it reads in the list. */
 function EntryRow({
-  entry, author, mine, onEdit, onDelete,
+  entry, author, mine, sentToPayroll, onEdit, onDelete,
 }: {
   entry: WorkHoursEntry;
+  /** Its month has gone to payroll: the day stays on record (overtime.sql). */
+  sentToPayroll: boolean;
   author?: string;
   /** Someone else's hours can be read, never edited — see work-hours-remote. */
   mine: boolean;
@@ -457,8 +508,8 @@ function EntryRow({
             {formatMinutes(payable)}
           </span>
         )}
-        <span className={cn("ms-auto text-[12px]", entry.sentAt ? "text-[var(--home-muted)]" : "text-amber-500")}>
-          {entry.sentAt ? "נשלח" : "לא נשלח"}
+        <span className={cn("ms-auto text-[12px]", sentToPayroll || entry.sentAt ? "text-[var(--home-muted)]" : "text-amber-500")}>
+          {sentToPayroll ? "החודש נשלח" : entry.sentAt ? "נשלח" : "לא נשלח"}
         </span>
       </div>
 
@@ -484,15 +535,17 @@ function EntryRow({
             <Button variant="ghost" size="sm" className="h-8 rounded-xl text-[13px]" onClick={onEdit}>
               עריכה
             </Button>
-            <Button
-              variant="ghost"
-              size="sm"
-              className="h-8 gap-1 rounded-xl text-[13px] text-destructive hover:text-destructive"
-              onClick={onDelete}
-            >
-              <Trash2 className="h-3.5 w-3.5" />
-              מחיקה
-            </Button>
+            {!sentToPayroll && (
+              <Button
+                variant="ghost"
+                size="sm"
+                className="h-8 gap-1 rounded-xl text-[13px] text-destructive hover:text-destructive"
+                onClick={onDelete}
+              >
+                <Trash2 className="h-3.5 w-3.5" />
+                מחיקה
+              </Button>
+            )}
           </div>
         )}
       </div>

@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Row, RowInput } from "@/components/settings/Rows";
 import { GoUsagePanel } from "@/components/settings/GoUsage";
+import { OvertimeMailPanel } from "@/components/settings/OvertimeMail";
 import { Check, Field, Fields, HeaderLink, Hint, PageHeader, Section } from "@/components/ds";
 import { useSettings } from "@/hooks/use-settings";
 import { useResolvedTheme } from "@/hooks/use-theme";
@@ -35,7 +36,7 @@ import { buildLabel } from "@/lib/build-version";
  */
 export default function Settings() {
   const navigate = useNavigate();
-  const { user, isAdmin } = useAuth();
+  const { user, isAdmin, isOwner } = useAuth();
   const { settings: s, setSettings: setS, save, saving, dirty } = useSettings();
   const isDark = useResolvedTheme() === "dark";
 
@@ -155,6 +156,8 @@ export default function Settings() {
             />
           ))}
         </Section>
+
+        {isOwner && <OvertimeMailPanel ownerId={user.id} />}
 
         {isAdmin && <GoUsagePanel />}
 
