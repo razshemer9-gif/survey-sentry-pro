@@ -119,6 +119,12 @@ async function once(app, rep, profile) {
       .slice(-4));
   } catch (err) {
     error = String(err?.message ?? err).split("\n")[0];
+    // What the person saw, and how the production request ended.
+    const toasts = await page.locator("[data-sonner-toast]").allInnerTexts().catch(() => []);
+    const fn = await page.evaluate(() => performance.getEntriesByType("resource")
+      .filter((e) => e.name.includes("report-pdf"))
+      .map((e) => `${Math.round(e.startTime / 1000)}s+${Math.round(e.duration / 1000)}s status=${e.responseStatus ?? "?"}`)).catch(() => []);
+    error += ` | toasts: ${JSON.stringify(toasts)} | report-pdf: ${fn.join(", ") || "none finished"}`;
   }
   await ctx.close();
   return { ms, bytes, error, steps, openMs };
@@ -127,7 +133,7 @@ async function once(app, rep, profile) {
 const results = [];
 for (const rep of REPORTS) {
   for (const profile of PROFILES) {
-    for (const app of ["old", "new"]) {
+    for (const app of (process.env.ONLY_APP ? [process.env.ONLY_APP] : ["old", "new"])) {
       const r = await once(app, rep, profile);
       results.push({ report: rep.name, reportLabel: rep.label, profile: profile.name, profileLabel: profile.label, app, ...r });
       console.log(`${rep.name.padEnd(6)} ${profile.name.padEnd(5)} ${app}: ${r.error ?? `${(r.ms / 1000).toFixed(1)} s, ${(r.bytes / 1e6).toFixed(2)} MB (opened in ${(r.openMs / 1000).toFixed(1)} s)`}`
