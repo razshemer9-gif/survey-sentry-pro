@@ -81,8 +81,16 @@ async function once(app, rep, profile) {
   await page.fill('input[type="password"]', PW);
   await page.click('button[type="submit"]');
   await page.waitForSelector("text=יצירת דוח חדש", { timeout: 30_000 });
+  const tOpen = Date.now();
   await page.goto(`${APPS[app]}/#/report/${rep.row.id}`);
-  await page.waitForSelector("text=הפק PDF", { timeout: 60_000 });
+  try {
+    await page.waitForSelector("text=הפק PDF", { timeout: 180_000 });
+  } catch (err) {
+    await page.screenshot({ path: `${OUT}/${app}-${rep.name}-${profile.name}-open-timeout.png` }).catch(() => {});
+    await ctx.close();
+    return { ms: null, bytes: null, error: `editor did not open: ${String(err?.message ?? err).split("\n")[0]}`, openMs: null };
+  }
+  const openMs = Date.now() - tOpen;
   // The PDF engine is a separate chunk the installed app already holds; load
   // it before throttling so the dev server's module loading is not timed.
   await page.evaluate(() => import("/src/lib/pdf-generate.ts"));
@@ -113,7 +121,7 @@ async function once(app, rep, profile) {
     error = String(err?.message ?? err).split("\n")[0];
   }
   await ctx.close();
-  return { ms, bytes, error, steps };
+  return { ms, bytes, error, steps, openMs };
 }
 
 const results = [];
@@ -122,7 +130,7 @@ for (const rep of REPORTS) {
     for (const app of ["old", "new"]) {
       const r = await once(app, rep, profile);
       results.push({ report: rep.name, reportLabel: rep.label, profile: profile.name, profileLabel: profile.label, app, ...r });
-      console.log(`${rep.name.padEnd(6)} ${profile.name.padEnd(5)} ${app}: ${r.error ?? `${(r.ms / 1000).toFixed(1)} s, ${(r.bytes / 1e6).toFixed(2)} MB`}`
+      console.log(`${rep.name.padEnd(6)} ${profile.name.padEnd(5)} ${app}: ${r.error ?? `${(r.ms / 1000).toFixed(1)} s, ${(r.bytes / 1e6).toFixed(2)} MB (opened in ${(r.openMs / 1000).toFixed(1)} s)`}`
         + (app === "new" && r.steps ? `  ${r.steps.map((x) => `${x.url.split("/").pop()} ${x.ms}ms ${x.server}`).join(" | ")}` : ""));
       writeFileSync(`${OUT}/timing.json`, JSON.stringify(results, null, 2));
     }
