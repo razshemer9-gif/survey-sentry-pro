@@ -307,14 +307,16 @@ export const BUS_STOP_STATUS = {
  *
  * Copied, not read live, for the reason lib/report-identity gives: an owner
  * opening somebody else's report must not print their own name on it.
+ *
+ * No identity number, registration number or register name: this survey is
+ * the company's own template, and on those the stamp is enough (owner
+ * decision 13.12.2026). A report written before that still holds the values
+ * it was given; the printed report no longer shows them.
  */
 export function busStopIdentity(settings: ConsultantSettings): Partial<SurveyReport> {
   const pick = (v: string | undefined) => v?.trim() || undefined;
   const fields: Partial<SurveyReport> = {
     busStopExpertName: pick(settings.consultantName),
-    busStopExpertId: pick(settings.idNumber),
-    busStopExpertRegistration: pick(settings.accessibilityMatosRegistration),
-    busStopExpertRegistry: pick(settings.accessibilityMatosRegistry),
     busStopExpertAddress: pick(settings.address),
     busStopExpertPhone: pick(settings.phone),
     busStopExpertEmail: pick(settings.email),

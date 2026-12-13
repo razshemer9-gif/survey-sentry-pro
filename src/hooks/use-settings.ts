@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { useAuth } from "@/contexts/AuthContext";
-import { loadUserSettings, saveUserSettings } from "@/lib/storage";
+import { loadUserSettings, loadUserSettingsForEdit, saveUserSettings } from "@/lib/storage";
 import { TimeoutError } from "@/lib/async";
 import { ConsultantSettings, SurveyReportFormat, SurveyType } from "@/lib/types";
 
@@ -12,22 +12,38 @@ import { ConsultantSettings, SurveyReportFormat, SurveyType } from "@/lib/types"
  * details, a list of survey types, and a screen per type. All three read and
  * write the same record, so loading and saving live here rather than three
  * times over.
+ *
+ * Only the owner writes settings — his own, and each employee's (owner
+ * decision 13.12.2026; the database refuses anyone else). `forUserId` is the
+ * account the owner is editing; without it the record is the viewer's own.
  */
-export function useSettings() {
+export function useSettings(forUserId?: string) {
   const { user } = useAuth();
+  const targetId = forUserId ?? user?.id;
+  // Somebody else's record is loaded strictly: see loadUserSettingsForEdit.
+  const foreign = !!forUserId && forUserId !== user?.id;
   const [settings, setSettings] = useState<ConsultantSettings | null>(null);
+  const [loadFailed, setLoadFailed] = useState(false);
   const [saving, setSaving] = useState(false);
   // What was last loaded or saved, so a screen can tell whether leaving it
   // would drop something typed.
   const saved = useRef<string | null>(null);
 
   useEffect(() => {
-    if (!user) return;
-    loadUserSettings(user.id).then((loaded) => {
-      saved.current = JSON.stringify(loaded);
-      setSettings(loaded);
-    });
-  }, [user]);
+    if (!user || !targetId) return;
+    let stale = false;
+    setSettings(null);
+    setLoadFailed(false);
+    (foreign ? loadUserSettingsForEdit(targetId) : loadUserSettings(targetId)).then(
+      (loaded) => {
+        if (stale) return;
+        saved.current = JSON.stringify(loaded);
+        setSettings(loaded);
+      },
+      () => { if (!stale) setLoadFailed(true); },
+    );
+    return () => { stale = true; };
+  }, [user, targetId, foreign]);
 
   const dirty = settings !== null && JSON.stringify(settings) !== saved.current;
 
@@ -49,10 +65,10 @@ export function useSettings() {
 
   /** Saves, and says whether it worked. */
   const save = useCallback(async (): Promise<boolean> => {
-    if (!user || !settings) return false;
+    if (!user || !targetId || !settings) return false;
     setSaving(true);
     try {
-      await saveUserSettings(user.id, settings);
+      await saveUserSettings(targetId, settings);
       saved.current = JSON.stringify(settings);
       toast.success("ההגדרות נשמרו");
       return true;
@@ -70,7 +86,7 @@ export function useSettings() {
     } finally {
       setSaving(false);
     }
-  }, [user, settings]);
+  }, [user, targetId, settings]);
 
-  return { settings, setSettings, formatFor, patchFormat, save, saving, dirty };
+  return { settings, setSettings, formatFor, patchFormat, save, saving, dirty, loadFailed };
 }
