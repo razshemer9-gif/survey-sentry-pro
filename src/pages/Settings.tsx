@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Row, RowInput } from "@/components/settings/Rows";
 import { GoUsagePanel } from "@/components/settings/GoUsage";
+import { OvertimeMailPanel } from "@/components/settings/OvertimeMail";
 import { Check, Field, Fields, HeaderLink, Hint, PageHeader, Section } from "@/components/ds";
 import { useSettings } from "@/hooks/use-settings";
 import { useResolvedTheme } from "@/hooks/use-theme";
@@ -205,6 +206,8 @@ export default function Settings() {
         </Section>
         </>
         )}
+
+        {!forUserId && isOwner && <OvertimeMailPanel ownerId={user.id} />}
 
         {!forUserId && isAdmin && <GoUsagePanel />}
 
