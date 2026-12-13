@@ -27,7 +27,8 @@ const FIELD_LABELS: Record<string, string> = {
   "data.placeName": "שם הדוח", "data.address": "כתובת", "data.city": "יישוב", "data.clientName": "שם הלקוח",
   "data.surveyType": "סוג הדוח", "data.form8BusinessName": "שם העסק", "data.form8EventName": "שם האירוע",
   "data.form8BusinessAddress": "כתובת העסק", "data.form8EventAddress": "כתובת האירוע",
-  "data.form8BusinessOwnerName": "שם בעל העסק",
+  "data.form8BusinessOwnerName": "שם בעל העסק", "data.busStopsMore": "כתובת תחנה נוספת",
+  locked_identity: "פרטי הנעילה",
   placeName: "שם הדוח", address: "כתובת", city: "יישוב", clientName: "שם הלקוח", surveyType: "סוג הדוח",
 };
 const fieldLabel = (f: string) => FIELD_LABELS[f] ?? f;

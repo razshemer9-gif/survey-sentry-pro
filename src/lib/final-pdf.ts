@@ -15,6 +15,9 @@
 import { supabase } from "./supabase";
 import { supabaseConfig } from "./supabase-config";
 import { saveReport } from "./storage";
+import { getCachedReport } from "./offline-db";
+import { currentUserId } from "./current-user";
+import { reportContentDiffers } from "./draft-reports";
 import { pushReportNow } from "./sync-engine";
 import { readinessMessage, reportReadiness } from "./report-rules";
 import { SurveyReport } from "./types";
@@ -102,17 +105,28 @@ function triggerDownload(file: File) {
   }
 }
 
+/** Two animation frames: React has committed what a save changed on screen. */
+function nextFrames(): Promise<void> {
+  if (typeof requestAnimationFrame !== "function") return Promise.resolve();
+  return new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => r())));
+}
+
 export async function produceFinalPdf(req: FinalPdfRequest): Promise<FinalPdf> {
   const blocker = finalPdfBlocker(req.report, req.restricted);
   if (blocker) throw blocker;
 
-  // The server must hold exactly the copy the pages are drawn from. Saving
-  // and sending it runs while the pages are drawn.
-  const saving = (async () => {
-    const saved = await saveReport(req.report);
-    return { saved, pushed: await pushReportNow(saved.id, saved.updatedAt) };
-  })();
-  const [drawn, { saved, pushed }] = await Promise.all([req.draw(), saving]);
+  // The server must hold exactly the copy the pages are drawn from. It is
+  // saved on the device first, as it always was before drawing: saving
+  // re-renders the editor, and the page must not change while it is being
+  // drawn. Sending it to the server then runs while the pages are drawn.
+  // A report already saved as it stands (the usual case: autosave ran) is
+  // not saved again - a new save would give it a new time and send the
+  // whole report, photographs included, to the server once more.
+  // The copy on the device only: nothing is fetched.
+  const stored = await currentUserId().then((u) => getCachedReport(req.report.id, u)).catch(() => undefined);
+  const saved = stored && !reportContentDiffers(stored, req.report) ? stored : await saveReport(req.report);
+  await nextFrames();
+  const [drawn, pushed] = await Promise.all([req.draw(), pushReportNow(saved.id, saved.updatedAt)]);
   if (pushed === "offline") {
     throw new FinalPdfRefused("הפקת PDF סופי דורשת חיבור לאינטרנט. הדוח נשמר במכשיר — נסו שוב כשיש קליטה.");
   }
@@ -132,6 +146,10 @@ export async function produceFinalPdf(req: FinalPdfRequest): Promise<FinalPdf> {
     const problem = await res.json().catch(() => ({})) as { error?: string; message?: string; missing?: string[] };
     if (problem.error === "incomplete") throw new FinalPdfRefused(problem.message ?? "הדוח אינו מלא", problem.missing ?? []);
     if (problem.error === "not_synced") throw new FinalPdfRefused("הדוח עדיין לא סונכרן עם השרת. נסו שוב בעוד רגע.");
+    if (problem.error === "changed_during_production") {
+      throw new FinalPdfRefused("פרטי הדוח השתנו בזמן ההפקה, ולכן ה-PDF לא הופק. נסו שוב.");
+    }
+    if (problem.error === "deleted") throw new FinalPdfRefused("הדוח נמחק.");
     if (res.status === 401) throw new FinalPdfRefused("יש להתחבר מחדש כדי להפיק PDF");
     throw new Error(`report-pdf ${res.status} ${problem.error ?? ""}`);
   }

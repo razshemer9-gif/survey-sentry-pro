@@ -31,7 +31,13 @@ To back out, follow the order written at the top of the rollback file.
 - **Reports:** a report is never removed by the app. Deleting one only hides it, and the owner can restore it from the archive.
 - **Final PDFs:** every final PDF is kept as its own file in the private bucket `report-pdfs`, with its row in `archive.pdf_versions`. Nobody can overwrite or remove one, the service role included.
 - **Activity log:** `audit.events` is append-only and hash-chained. The archive screen's integrity check, `audit.verify_chain()`, reports any gap or alteration.
-- **Retention period:** the owner's decision. Until one is set, everything is kept indefinitely.
+- **Retention period:** long term, subject to the company's data-retention policy. Nothing is deleted automatically:
+  - no scheduled job;
+  - no storage lifecycle rule;
+  - no clean-up in the app, which never removes a server copy (the phone's own offline cache may be cleared; the server copy stays).
+
+  A removal, when the policy requires one, is the authorized removal below.
+- **Storage:** the existing Supabase storage of the project, with no change of plan or provider. Watch the project's storage use in the dashboard (Settings → Usage): PDFs of a report are kept once per distinct version, so a re-issued identical PDF takes no extra space.
 
 ## Backup
 

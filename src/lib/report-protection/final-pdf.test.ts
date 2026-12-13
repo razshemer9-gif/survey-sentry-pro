@@ -6,6 +6,7 @@ import type { SurveyReport } from "../types";
 const state = {
   push: "synced" as string,
   saved: [] as SurveyReport[],
+  stored: undefined as SurveyReport | undefined,
   fetches: [] as { url: string; headers: Record<string, string>; body: Uint8Array }[],
   respond: null as null | ((body: Uint8Array) => Response),
 };
@@ -17,6 +18,8 @@ vi.mock("../supabase-config", () => ({ supabaseConfig: { ok: true, url: "https:/
 vi.mock("../storage", () => ({
   saveReport: async (r: SurveyReport) => { const s = { ...r, updatedAt: 4242 }; state.saved.push(s); return s; },
 }));
+vi.mock("../offline-db", () => ({ getCachedReport: async () => state.stored }));
+vi.mock("../current-user", () => ({ currentUserId: async () => "u1" }));
 vi.mock("../sync-engine", () => ({ pushReportNow: async () => state.push }));
 
 const { produceFinalPdf, FinalPdfRefused } = await import("../final-pdf");
@@ -33,7 +36,7 @@ const draw = vi.fn(async () => ({ file: new File([drawnBytes], "r.pdf", { type: 
 const sha = (b: Uint8Array) => createHash("sha256").update(b).digest("hex");
 
 beforeEach(() => {
-  state.push = "synced"; state.saved = []; state.fetches = []; state.respond = null; draw.mockClear();
+  state.push = "synced"; state.saved = []; state.stored = undefined; state.fetches = []; state.respond = null; draw.mockClear();
   globalThis.fetch = vi.fn(async (url: string, init: RequestInit) => {
     const body = init.body as Uint8Array;
     state.fetches.push({ url, headers: init.headers as Record<string, string>, body });
@@ -95,5 +98,25 @@ describe("produceFinalPdf", () => {
     state.push = "offline";
     await expect(produceFinalPdf({ report: ready, restricted: true, draw })).rejects.toBeInstanceOf(FinalPdfRefused);
     expect(state.fetches).toHaveLength(0);
+  });
+
+  it("does not save again a report already stored as it stands (no second upload of the report)", async () => {
+    state.stored = { ...ready, updatedAt: 777 };
+    const tail = new TextEncoder().encode("\n1 0 obj\n<<>>\nendobj\n");
+    state.respond = () => new Response(tail, { headers: {
+      "x-pdf-mode": "append", "x-pdf-sha256": sha(new Uint8Array([...drawnBytes, ...tail])), "x-pdf-version-no": "1" } });
+    await produceFinalPdf({ report: { ...ready, updatedAt: 1 }, restricted: true, draw });
+    expect(state.saved).toHaveLength(0);
+    expect(state.fetches[0].headers["x-report-updated-at"]).toBe("777");
+  });
+
+  it("saves a report that changed since it was stored", async () => {
+    state.stored = { ...ready, updatedAt: 777, generalNotes: "ישן" };
+    const tail = new TextEncoder().encode("\n1 0 obj\n<<>>\nendobj\n");
+    state.respond = () => new Response(tail, { headers: {
+      "x-pdf-mode": "append", "x-pdf-sha256": sha(new Uint8Array([...drawnBytes, ...tail])), "x-pdf-version-no": "1" } });
+    await produceFinalPdf({ report: { ...ready, generalNotes: "חדש" }, restricted: true, draw });
+    expect(state.saved).toHaveLength(1);
+    expect(state.fetches[0].headers["x-report-updated-at"]).toBe("4242");
   });
 });

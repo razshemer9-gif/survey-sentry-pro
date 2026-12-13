@@ -379,6 +379,11 @@ create index if not exists reports_deleted_at_idx on public.reports (deleted_at)
 -- report is about: its name, its site/address, its client (and its type).
 -- Admin and owner are exempt; their changes are logged as usual.
 alter table public.reports add column if not exists identity_locked_at timestamptz;
+-- What was locked, as it stood at the latest final PDF (set by the server
+-- only). Today it matters for the bus-stop report's additional stops: the
+-- addresses of the stops that were in the PDF stay fixed, while stops added
+-- afterwards can still be filled in until the next final PDF.
+alter table public.reports add column if not exists locked_identity jsonb;
 
 -- The fields that identify a report, for every report type. The app keeps
 -- the same list in supabase/functions/_shared/report-rules.ts (a unit test
@@ -396,6 +401,79 @@ as $$
     'surveyType'                                                     -- what kind of report it is
   ]::text[];
 $$;
+
+-- A report's identity: its identity fields, plus the address of every
+-- additional bus stop (by stop id). Same value for the same identity,
+-- whatever else in the report changes.
+create or replace function archive.identity_of(d jsonb)
+returns jsonb
+language sql
+immutable
+set search_path = ''
+as $$
+  select coalesce((select jsonb_object_agg(k, d -> k) from unnest(archive.identity_keys()) k where d ? k), '{}'::jsonb)
+         || jsonb_build_object('busStops', coalesce((
+              select jsonb_object_agg(s ->> 'id', s ->> 'address')
+                from jsonb_array_elements(case when jsonb_typeof(d -> 'busStopsMore') = 'array'
+                                               then d -> 'busStopsMore' else '[]'::jsonb end) s
+               where jsonb_typeof(s) = 'object' and coalesce(s ->> 'id', '') <> ''
+                 and coalesce(btrim(s ->> 'address'), '') <> ''), '{}'::jsonb));
+$$;
+
+-- Read by the PDF service together with the report, in the same query, so
+-- that it can tell later whether the identity changed while the PDF was
+-- being made. Reveals nothing but a hash of a row the caller already sees.
+create or replace function public.identity_fingerprint(r public.reports)
+returns text
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+  select md5(archive.identity_of(r.data)::text);
+$$;
+revoke execute on function public.identity_fingerprint(public.reports) from public, anon;
+grant  execute on function public.identity_fingerprint(public.reports) to authenticated, service_role;
+
+-- The report as the PDF service checks it: every image (a data: URL)
+-- replaced by a short marker. Whether a finding has a photograph is still
+-- visible; the megabytes of the photograph are not moved to look at it.
+create or replace function archive.without_images(j jsonb)
+returns jsonb
+language plpgsql
+immutable
+set search_path = ''
+as $$
+declare
+  t text := jsonb_typeof(j);
+  s text;
+begin
+  if t = 'object' then
+    return coalesce((select jsonb_object_agg(e.key, archive.without_images(e.value)) from jsonb_each(j) e), '{}'::jsonb);
+  elsif t = 'array' then
+    return coalesce((select jsonb_agg(archive.without_images(e.value) order by e.n)
+                       from jsonb_array_elements(j) with ordinality as e(value, n)), '[]'::jsonb);
+  elsif t = 'string' then
+    s := j #>> '{}';
+    if length(s) > 512 and left(s, 5) = 'data:' then
+      return to_jsonb('data:image'::text);
+    end if;
+  end if;
+  return j;
+end;
+$$;
+
+create or replace function public.report_check_data(r public.reports)
+returns jsonb
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+  select archive.without_images(r.data);
+$$;
+revoke execute on function public.report_check_data(public.reports) from public, anon;
+grant  execute on function public.report_check_data(public.reports) to authenticated, service_role;
 
 -- Restrictions that make work harder apply to Workers only. Anything
 -- that is not owner or admin (including an account with no profile)
@@ -512,6 +590,12 @@ as $$
 declare
   v_blocked jsonb := '[]'::jsonb;
   k         text;
+  v_locked  jsonb;
+  v_stop_id text;
+  v_addr    text;
+  v_stops   jsonb;
+  v_idx     integer;
+  v_elem    jsonb;
 begin
   if coalesce(auth.role(), '') not in ('authenticated', 'anon')
      or current_setting('app.report_lifecycle', true) = 'on' then
@@ -524,9 +608,10 @@ begin
       new.deleted_at := null;
       new.deleted_by := null;
     end if;
-    if new.identity_locked_at is not null then
+    if new.identity_locked_at is not null or new.locked_identity is not null then
       v_blocked := v_blocked || jsonb_build_object('field', 'identity_locked_at', 'attempted', new.identity_locked_at);
       new.identity_locked_at := null;
+      new.locked_identity := null;
     end if;
   else
     if new.device_id is distinct from old.device_id then
@@ -547,6 +632,10 @@ begin
                                                    'attempted', new.identity_locked_at);
       new.identity_locked_at := old.identity_locked_at;
     end if;
+    if new.locked_identity is distinct from old.locked_identity then
+      v_blocked := v_blocked || jsonb_build_object('field', 'locked_identity', 'reason', 'server_only');
+      new.locked_identity := old.locked_identity;
+    end if;
     -- After the first final PDF, a Worker cannot change what the report is
     -- about - not by editing, not by emptying the report, not through the
     -- API. The rest of the save goes through.
@@ -561,6 +650,40 @@ begin
           else
             new.data := new.data - k;
           end if;
+        end if;
+      end loop;
+
+      -- Bus stop reports: every additional stop that was in the latest final
+      -- PDF keeps its address, and is not removed. (Reports locked before
+      -- locked_identity existed: the stops as they stand now.)
+      v_locked := coalesce(old.locked_identity, archive.identity_of(old.data)) -> 'busStops';
+      for v_stop_id, v_addr in
+        select e.key, e.value #>> '{}' from jsonb_each(coalesce(v_locked, '{}'::jsonb)) e
+      loop
+        v_stops := case when jsonb_typeof(new.data -> 'busStopsMore') = 'array'
+                        then new.data -> 'busStopsMore' else '[]'::jsonb end;
+        v_idx := null;
+        v_elem := null;
+        select (t.n - 1)::integer, t.e into v_idx, v_elem
+          from jsonb_array_elements(v_stops) with ordinality as t(e, n)
+         where t.e ->> 'id' = v_stop_id
+         limit 1;
+        if v_elem is null then
+          select t.e into v_elem
+            from jsonb_array_elements(case when jsonb_typeof(old.data -> 'busStopsMore') = 'array'
+                                           then old.data -> 'busStopsMore' else '[]'::jsonb end) as t(e)
+           where t.e ->> 'id' = v_stop_id
+           limit 1;
+          v_elem := coalesce(v_elem, jsonb_build_object('id', v_stop_id)) || jsonb_build_object('address', v_addr);
+          new.data := jsonb_set(new.data, '{busStopsMore}', v_stops || jsonb_build_array(v_elem), true);
+          v_blocked := v_blocked || jsonb_build_object('field', 'data.busStopsMore', 'stop', v_stop_id,
+                                                       'reason', 'identity_locked', 'kept', v_addr,
+                                                       'attempted', 'removed');
+        elsif (v_elem ->> 'address') is distinct from v_addr then
+          new.data := jsonb_set(new.data, array['busStopsMore', v_idx::text, 'address'], to_jsonb(v_addr), true);
+          v_blocked := v_blocked || jsonb_build_object('field', 'data.busStopsMore', 'stop', v_stop_id,
+                                                       'reason', 'identity_locked', 'kept', v_addr,
+                                                       'attempted', audit.brief(v_elem -> 'address'));
         end if;
       end loop;
     end if;
@@ -943,6 +1066,8 @@ as $$
    order by v.version_no desc limit 1;
 $$;
 
+-- The version this replaces had no p_identity_fp; it must not linger.
+drop function if exists public.pdf_record_version(uuid, text, text, uuid, text, text, text, text, bigint, integer, bigint);
 create or replace function public.pdf_record_version(
   p_id                uuid,
   p_report_id         text,
@@ -954,18 +1079,37 @@ create or replace function public.pdf_record_version(
   p_storage_path      text,
   p_size              bigint,
   p_pages             integer,
-  p_report_updated_at bigint)
+  p_report_updated_at bigint,
+  p_identity_fp       text)
 returns jsonb
 language plpgsql
 security definer
 set search_path = ''
 as $$
 declare
-  v_no   integer;
-  v_name text;
-  v_at   timestamptz := clock_timestamp();
+  v_no      integer;
+  v_name    text;
+  v_at      timestamptz := clock_timestamp();
+  v_deleted timestamptz;
+  v_data    jsonb;
 begin
   perform pg_advisory_xact_lock(7340012, hashtext(p_report_id));
+  -- The report as it is now, held until this transaction ends: no save can
+  -- slip in between this check and the lock below.
+  select r.deleted_at, r.data into v_deleted, v_data
+    from public.reports r where r.id = p_report_id for update;
+  if not found then
+    raise exception 'report not found' using errcode = 'RP404';
+  end if;
+  if v_deleted is not null then
+    raise exception 'report was deleted while the PDF was being made' using errcode = 'RP409';
+  end if;
+  -- The PDF shows the identity the service read when it started. If the
+  -- name, site, client or a stop address changed since, it is not issued.
+  if p_identity_fp is null or md5(archive.identity_of(v_data)::text) is distinct from p_identity_fp then
+    raise exception 'report identity changed while the PDF was being made' using errcode = 'RP409';
+  end if;
+
   select coalesce(max(version_no), 0) + 1 into v_no from archive.pdf_versions where report_id = p_report_id;
   select coalesce(nullif(btrim(full_name), ''), email) into v_name from public.profiles where user_id = p_actor;
   insert into archive.pdf_versions (id, report_id, report_type, version_no, produced_by, produced_by_name, produced_at,
@@ -973,9 +1117,12 @@ begin
                                     report_updated_at)
   values (p_id, p_report_id, p_report_type, v_no, p_actor, v_name, v_at, p_watermark_id, p_file_sha, p_content_sha,
           p_storage_path, p_size, p_pages, p_report_updated_at);
-  -- The first final PDF locks the report's identity fields for Workers.
-  update public.reports set identity_locked_at = v_at
-   where id = p_report_id and identity_locked_at is null;
+  -- The first final PDF locks the report's identity fields for Workers; each
+  -- final PDF records what is locked (the stops it showed, among others).
+  update public.reports
+     set identity_locked_at = coalesce(identity_locked_at, v_at),
+         locked_identity    = archive.identity_of(v_data)
+   where id = p_report_id;
   perform audit.append(case when v_no = 1 then 'pdf_generated' else 'pdf_regenerated' end,
                        p_report_id, p_report_type,
                        jsonb_build_object('version_no', v_no, 'watermark_id', p_watermark_id,
@@ -1030,12 +1177,12 @@ as $$
 $$;
 
 revoke execute on function public.pdf_reusable_version(text, text, uuid) from public, anon, authenticated;
-revoke execute on function public.pdf_record_version(uuid, text, text, uuid, text, text, text, text, bigint, integer, bigint) from public, anon, authenticated;
+revoke execute on function public.pdf_record_version(uuid, text, text, uuid, text, text, text, text, bigint, integer, bigint, text) from public, anon, authenticated;
 revoke execute on function public.pdf_log_event(text, uuid, text, text, jsonb, uuid) from public, anon, authenticated;
 revoke execute on function public.pdf_lookup(uuid, text, text) from public, anon, authenticated;
 revoke execute on function public.pdf_actor_role(uuid) from public, anon, authenticated;
 grant  execute on function public.pdf_reusable_version(text, text, uuid) to service_role;
-grant  execute on function public.pdf_record_version(uuid, text, text, uuid, text, text, text, text, bigint, integer, bigint) to service_role;
+grant  execute on function public.pdf_record_version(uuid, text, text, uuid, text, text, text, text, bigint, integer, bigint, text) to service_role;
 grant  execute on function public.pdf_log_event(text, uuid, text, text, jsonb, uuid) to service_role;
 grant  execute on function public.pdf_lookup(uuid, text, text) to service_role;
 grant  execute on function public.pdf_actor_role(uuid) to service_role;

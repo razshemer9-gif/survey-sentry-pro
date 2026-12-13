@@ -16,6 +16,10 @@
 //     5. the file is marked (see ./mark.ts), stored in the private bucket,
 //        and recorded with an activity-log entry - all of it BEFORE the file
 //        is returned. If any step fails, no PDF is returned.
+//     6. when the version is recorded, the database checks under a row lock
+//        that the report was not deleted and that its identity (name, site,
+//        client, bus stop addresses) is still what step 2 read; otherwise
+//        nothing is issued.
 //     The same pages produced again by the same person reuse the stored file
 //     (one copy kept, the production still logged).
 //
@@ -50,7 +54,8 @@ function cors(req: Request) {
     "Access-Control-Allow-Headers":
       "authorization, x-client-info, apikey, content-type, x-report-id, x-report-updated-at, x-accept-append",
     "Access-Control-Allow-Methods": "POST, OPTIONS",
-    "Access-Control-Expose-Headers": "x-pdf-version, x-pdf-version-no, x-pdf-reused, x-pdf-mode, x-pdf-sha256",
+    "Access-Control-Expose-Headers": "x-pdf-version, x-pdf-version-no, x-pdf-reused, x-pdf-mode, x-pdf-sha256, server-timing",
+    "Timing-Allow-Origin": ORIGINS.includes(o) ? o : ORIGINS[0],
     Vary: "Origin",
   };
 }
@@ -69,19 +74,41 @@ async function log(action: string, actor: string | null, reportId: string | null
   if (error) throw new Error(`activity log: ${error.message}`);
 }
 
-async function caller(req: Request) {
-  const auth = req.headers.get("Authorization") ?? "";
-  const jwt = auth.replace(/^Bearer\s+/i, "");
+function jwtOf(req: Request): string {
+  const jwt = (req.headers.get("Authorization") ?? "").replace(/^Bearer\s+/i, "");
   if (!jwt) throw new Refusal(401, "no_session", "not signed in");
-  const { data, error } = await admin.auth.getUser(jwt);
-  if (error || !data?.user) throw new Refusal(401, "bad_session", "not signed in");
-  const { data: role } = await admin.rpc("pdf_actor_role", { p_actor: data.user.id });
-  // A client that reads the database as this user: row security applies.
-  const asUser = createClient(env("SUPABASE_URL"), env("SUPABASE_ANON_KEY"), {
+  return jwt;
+}
+
+/** A client that reads the database as this user: row security applies. */
+function userClient(jwt: string) {
+  return createClient(env("SUPABASE_URL"), env("SUPABASE_ANON_KEY"), {
     auth: { persistSession: false, autoRefreshToken: false },
     global: { headers: { Authorization: `Bearer ${jwt}` } },
   });
-  return { id: data.user.id, role: (role as string | null) ?? null, asUser };
+}
+
+async function caller(req: Request) {
+  const jwt = jwtOf(req);
+  const { data, error } = await admin.auth.getUser(jwt);
+  if (error || !data?.user) throw new Refusal(401, "bad_session", "not signed in");
+  const { data: role } = await admin.rpc("pdf_actor_role", { p_actor: data.user.id });
+  return { id: data.user.id, role: (role as string | null) ?? null, asUser: userClient(jwt) };
+}
+
+/** Server-Timing, so the time each step takes can be read in the browser. */
+function timer() {
+  const t0 = performance.now();
+  let last = t0;
+  const marks: string[] = [];
+  return {
+    mark(name: string) {
+      const now = performance.now();
+      marks.push(`${name};dur=${(now - last).toFixed(0)}`);
+      last = now;
+    },
+    header() { return [...marks, `total;dur=${(performance.now() - t0).toFixed(0)}`].join(", "); },
+  };
 }
 
 function secret(): string {
@@ -105,11 +132,12 @@ async function readBody(req: Request): Promise<Uint8Array> {
  * x-pdf-sha256); "full": the body is the whole final file.
  */
 function pdfResponse(h: Record<string, string>, body: Uint8Array, mode: "append" | "full", fileSha: string,
-                     version: { id: string; version_no: number }, reused: boolean) {
+                     version: { id: string; version_no: number }, reused: boolean, timing = "") {
   return new Response(body as unknown as BodyInit, {
     status: 200,
     headers: {
       ...h,
+      ...(timing && { "Server-Timing": timing }),
       "Content-Type": mode === "append" ? "application/octet-stream" : "application/pdf",
       "x-pdf-mode": mode,
       "x-pdf-sha256": fileSha,
@@ -122,15 +150,30 @@ function pdfResponse(h: Record<string, string>, body: Uint8Array, mode: "append"
 }
 
 async function finalize(req: Request, h: Record<string, string>): Promise<Response> {
-  const me = await caller(req);
+  const t = timer();
   const reportId = req.headers.get("x-report-id") ?? "";
   const clientUpdatedAt = Number(req.headers.get("x-report-updated-at") ?? "NaN");
   if (!reportId) throw new Refusal(400, "no_report", "report id missing");
+  const jwt = jwtOf(req);
 
-  // The server's copy, as this user is allowed to see it.
-  const { data: row, error } = await me.asUser
-    .from("reports").select("id, device_id, data, updated_at, deleted_at").eq("id", reportId).maybeSingle();
+  // Three things at once, none acted on before the user is verified: the
+  // file keeps arriving, the user's token is checked, and the report is read
+  // with that same token (row security decides what it may see).
+  const body = readBody(req);
+  body.catch(() => {}); // awaited below; a failure before then is not unhandled
+  const [me, read] = await Promise.all([
+    caller(req),
+    // The report as checked: photographs and other images stand in as a
+    // short marker (check_data), so megabytes of pictures are not moved
+    // only to see that they are there.
+    userClient(jwt).from("reports")
+      .select("id, device_id, updated_at, deleted_at, identity_fingerprint, check_data:report_check_data")
+      .eq("id", reportId).maybeSingle(),
+  ]);
+  t.mark("auth_read");
+  const { data: rawRow, error } = read;
   if (error) throw new Error(`read report: ${error.message}`);
+  const row = rawRow ? { ...rawRow, data: rawRow.check_data } : null;
   if (!row) {
     await log("pdf_refused", me.id, reportId, null, { reason: "report_not_visible" });
     throw new Refusal(404, "not_found", "report not found");
@@ -155,7 +198,8 @@ async function finalize(req: Request, h: Record<string, string>): Promise<Respon
     }
   }
 
-  const original = await readBody(req);
+  const original = await body;
+  t.mark("upload");
   let doc: PDFDocument;
   let content: string;
   try {
@@ -168,6 +212,7 @@ async function finalize(req: Request, h: Record<string, string>): Promise<Respon
               { reason: "not_a_pdf", bytes: original.length, problem: String((err as Error)?.message ?? err).slice(0, 200) });
     throw new Refusal(400, "not_a_pdf", "not a PDF");
   }
+  t.mark("load");
 
   // The same pages, produced again by the same person: the stored file.
   const { data: reusable, error: reuseErr } = await admin.rpc("pdf_reusable_version", {
@@ -182,7 +227,8 @@ async function finalize(req: Request, h: Record<string, string>): Promise<Respon
       if ((await sha256Hex(bytes)) === v.file_sha256) {
         await log("pdf_reissued", me.id, reportId, type,
                   { version_no: v.version_no, watermark_id: v.watermark_id, reason: "same_pages" }, v.id);
-        return pdfResponse(h, bytes, "full", v.file_sha256, v, true);
+        t.mark("reuse");
+        return pdfResponse(h, bytes, "full", v.file_sha256, v, true, t.header());
       }
     }
     // The stored file could not be read back intact: make a new version.
@@ -198,20 +244,35 @@ async function finalize(req: Request, h: Record<string, string>): Promise<Respon
   const { bytes, pages } = marked;
   const fileSha = await sha256Hex(bytes);
   const path = `${reportId}/${versionId}.pdf`;
+  t.mark("mark");
 
   const { error: upErr } = await admin.storage.from(BUCKET)
     .upload(path, bytes, { contentType: "application/pdf", upsert: false });
   if (upErr) throw new Error(`store original: ${upErr.message}`);
+  t.mark("store");
 
   const { data: recorded, error: recErr } = await admin.rpc("pdf_record_version", {
     p_id: versionId, p_report_id: reportId, p_report_type: type, p_actor: me.id, p_watermark_id: code,
     p_file_sha: fileSha, p_content_sha: content, p_storage_path: path, p_size: bytes.length, p_pages: pages,
     p_report_updated_at: Number(row.updated_at),
+    // What the report was about when this started: if its name, site, client
+    // or a stop address changed meanwhile, the database refuses the version.
+    p_identity_fp: row.identity_fingerprint,
   });
+  if (recErr?.code === "RP409" || recErr?.code === "RP404") {
+    // The stored file stays (originals are never removed) and is accounted
+    // for here; no PDF is returned.
+    await log("pdf_refused", me.id, reportId, type, {
+      reason: "changed_during_production", problem: recErr.message,
+      storage_path: path, file_sha256: fileSha, watermark_id: code,
+    });
+    throw new Refusal(409, "changed_during_production", "the report changed while the PDF was being made");
+  }
   if (recErr || !recorded) throw new Error(`record version: ${recErr?.message ?? "no answer"}`);
+  t.mark("record");
   const append = marked.appendedOnly && req.headers.get("x-accept-append") === "1";
   return pdfResponse(h, append ? marked.appended : bytes, append ? "append" : "full", fileSha,
-                     recorded as { id: string; version_no: number }, false);
+                     recorded as { id: string; version_no: number }, false, t.header());
 }
 
 async function requireOwner(req: Request, what: string) {

@@ -152,8 +152,21 @@ await o.page.waitForURL(/admin\/archive/);
 await o.page.waitForSelector("text=דוחות", { timeout: 30_000 });
 await sleep(2500);
 await o.page.screenshot({ path: `${OUT}/owner-archive.png`, fullPage: false });
+const allRows = await o.page.locator("[data-archive-row]").count();
+// Deleted reports may be older than the first page: ask for them.
+await o.page.click('button:has-text("מסננים")');
+await o.page.click('[role=combobox]:has-text("כל הסטטוסים")');
+await o.page.getByRole("option", { name: "נמחקו", exact: true }).click();
+await o.page.click('button:has-text("חיפוש")');
+await sleep(2500);
 const deletedRows = await o.page.locator("[data-archive-row][data-deleted]").count();
-check("Owner: the archive lists reports, deleted ones marked", deletedRows > 0, `${deletedRows} deleted rows on screen`);
+const shownRows = await o.page.locator("[data-archive-row]").count();
+check("Owner: the archive lists reports, deleted ones marked", allRows > 0 && deletedRows > 0 && deletedRows === shownRows,
+      `${allRows} rows; filter 'נמחקו': ${deletedRows}/${shownRows} marked deleted`);
+await o.page.click('button:has-text("מסננים")'); // open
+await o.page.click('button:has-text("ניקוי")');
+await o.page.click('button:has-text("מסננים")'); // close again
+await sleep(1500);
 await o.page.click('button:has-text("מסננים")');
 await o.page.fill('input[placeholder="מזהה דוח"]', id);
 await o.page.click('button:has-text("חיפוש")');

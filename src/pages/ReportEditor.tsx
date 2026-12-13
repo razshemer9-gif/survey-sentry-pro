@@ -157,6 +157,9 @@ export default function ReportEditor() {
   // site and client are fixed for a Worker (the server enforces it too).
   const [identityLocked, setIdentityLocked] = useState(false);
   const identityLock = restricted && identityLocked;
+  // Bus stop reports: the added stops whose address is fixed (Workers) -
+  // those in the latest final PDF. Stops added since can still be filled in.
+  const [lockedStops, setLockedStops] = useState<string[]>([]);
   const isFirstLoad = useRef(true);
 
   useEffect(() => {
@@ -214,10 +217,27 @@ export default function ReportEditor() {
     changedRef.current = false;
     touchedRef.current = false;
     setIdentityLocked(false);
+    setLockedStops([]);
     if (!draft) {
-      supabase.from("reports").select("identity_locked_at").eq("id", id).maybeSingle()
-        .then(({ data }) => setIdentityLocked(!!(data as { identity_locked_at?: string | null } | null)?.identity_locked_at),
-              () => { /* offline: the server still enforces it */ });
+      type LockRow = { identity_locked_at?: string | null; locked_identity?: { busStops?: Record<string, string> } | null };
+      const applyLock = (row: LockRow | null) => {
+        setIdentityLocked(!!row?.identity_locked_at);
+        const stops = row?.locked_identity?.busStops;
+        if (stops) setLockedStops(Object.keys(stops));
+        // Locked before the server recorded which stops: all stops with an
+        // address are fixed, as the server treats them.
+        else if (row?.identity_locked_at) {
+          getReport(id).then((r) => setLockedStops((r?.busStopsMore ?? []).filter((s) => s.address?.trim()).map((s) => s.id)),
+                             () => {});
+        }
+      };
+      supabase.from("reports").select("identity_locked_at, locked_identity").eq("id", id).maybeSingle()
+        .then(({ data, error }) => {
+          if (!error) return applyLock(data as LockRow | null);
+          // A database without locked_identity yet: the lock itself still applies.
+          return supabase.from("reports").select("identity_locked_at").eq("id", id).maybeSingle()
+            .then(({ data: d }) => applyLock(d as LockRow | null));
+        }, () => { /* offline: the server still enforces it */ });
     }
     (draft ? Promise.resolve(draft) : getReport(id)).then((r) => {
       if (!r) {
@@ -572,6 +592,7 @@ export default function ReportEditor() {
         draw: () => generateReportPdf(printRef.current, buildPdfFileName(latest), { download: false }),
       });
       setIdentityLocked(true);
+      setLockedStops((latest.busStopsMore ?? []).filter((s) => s.address?.trim()).map((s) => s.id));
       setSaveStatus("saved");
       setMadePdf(file);
       if (CAN_SHARE_FILES) {
@@ -1768,8 +1789,24 @@ export default function ReportEditor() {
           // ── Bus stop: each stop — its details, then its rows ──
           const stops = busStops(report);
           const many = stops.length > 1;
-          const editStop = (stopId: string | undefined, patch: BusStopPatch) =>
-            editReport((r) => (r ? updateBusStop(r, stopId, patch) : r));
+          // After a final PDF (Workers): the first stop's address and those of
+          // the stops in the PDF are fixed, and so is the report's name, which
+          // is otherwise rebuilt from the stops' numbers and addresses.
+          const stopAddressFixed = (stopId: string | undefined) =>
+            identityLock && (stopId === undefined || lockedStops.includes(stopId));
+          const editStop = (stopId: string | undefined, patch: BusStopPatch) => {
+            if (stopAddressFixed(stopId) && "address" in patch) {
+              toast.info("כתובות התחנות נעולות לאחר הפקת PDF סופי");
+              const { address: _fixed, ...rest } = patch;
+              if (Object.keys(rest).length === 0) return;
+              patch = rest;
+            }
+            editReport((r) => {
+              if (!r) return r;
+              const next = updateBusStop(r, stopId, patch);
+              return identityLock ? { ...next, placeName: r.placeName } : next;
+            });
+          };
           return (
             <>
               {stops.map((stop, si) => {
@@ -1783,7 +1820,7 @@ export default function ReportEditor() {
                   <div key={stop.id ?? "first"} data-bus-stop={stop.id ?? "first"} className="ds-stack">
                     <Section
                       title={many ? `${name} — פרטי התחנה` : "פרטי התחנה"}
-                      actions={stop.id ? <SectionAction icon={Trash2} onClick={removeStop}>הסר תחנה</SectionAction> : undefined}
+                      actions={stop.id && !stopAddressFixed(stop.id) ? <SectionAction icon={Trash2} onClick={removeStop}>הסר תחנה</SectionAction> : undefined}
                     >
                       <Field label="מס׳ התחנה">
                         <Input
@@ -1808,6 +1845,7 @@ export default function ReportEditor() {
                       </Field>
                       <Field label="כתובת התחנה">
                         <Input
+                          readOnly={stopAddressFixed(stop.id)} data-locked={stopAddressFixed(stop.id) || undefined}
                           value={stop.address || ""}
                           onChange={(e) => editStop(stop.id, { address: e.target.value })}
                           placeholder="רחוב, מספר, עיר" autoComplete="street-address"

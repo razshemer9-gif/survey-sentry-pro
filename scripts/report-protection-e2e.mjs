@@ -14,7 +14,7 @@
 import { createClient } from "@supabase/supabase-js";
 import { jsPDF } from "jspdf";
 import { PDFDocument } from "pdf-lib";
-import { createHash, randomUUID } from "node:crypto";
+import { createHash, randomFillSync, randomUUID } from "node:crypto";
 
 const LIVE_REF = "dkbujtvotivpqyomyhnf";
 const URL_ = process.env.E2E_SUPABASE_URL || "https://lbyunqijwtwviothfwnh.supabase.co";
@@ -71,6 +71,52 @@ async function finalize(u, reportId, updatedAt, pdf, { append = true, token } = 
   }
   return { status: res.status, mode: h("x-pdf-mode"), sha: h("x-pdf-sha256"), version: h("x-pdf-version"),
            versionNo: Number(h("x-pdf-version-no")), reused: h("x-pdf-reused") === "1", bodyLen: body.length, file, json };
+}
+
+// A heavy PDF (about 12 MB, as a report full of photographs): the server
+// takes a few seconds between reading the report and recording the version,
+// which is the window a change during production has to hit.
+function heavyPdf(label) {
+  const base = Buffer.from(JPEG.split(",")[1], "base64");
+  const parts = [base.subarray(0, 2)];
+  for (let i = 0; i < 64; i++) {
+    const seg = Buffer.alloc(65535 + 2);
+    seg[0] = 0xff; seg[1] = 0xfe; seg.writeUInt16BE(65535, 2);
+    randomFillSync(seg, 4);
+    parts.push(seg);
+  }
+  parts.push(base.subarray(2));
+  const img = new Uint8Array(Buffer.concat(parts));
+  const pdf = new jsPDF({ orientation: "portrait", unit: "mm", format: [210, 297] });
+  for (let i = 0; i < 3; i++) {
+    if (i > 0) pdf.addPage([210, 297], "portrait");
+    img[100] = i; // a different image per page
+    pdf.addImage(img.slice(), "JPEG", 0, 0, 210, 297, `heavy-${label}-${i}`, "NONE");
+    pdf.text(`${label} ${i + 1}`, 105, 293, { align: "center" });
+  }
+  return new Uint8Array(pdf.output("arraybuffer"));
+}
+
+/**
+ * A production with a change made by someone else `delayMs` after it was
+ * sent. Too early, the server reads the changed report (not_synced); too
+ * late, the version is already recorded (200). In between is the race.
+ * Searches the delay on fresh reports until the change lands in the window.
+ */
+async function raceSearch(u, makeReport, change, pdf) {
+  let lo = 0, hi = 20000, attempts = [];
+  for (let i = 0; i < 10; i++) {
+    const delay = Math.round((lo + hi) / 2);
+    const { id, ts } = await makeReport(i);
+    const prod = finalize(u, id, ts, pdf);
+    await new Promise((r) => setTimeout(r, delay));
+    await change(id);
+    const r = await prod;
+    attempts.push(`${delay}ms:${r.status}/${r.json?.error ?? "ok"}`);
+    if (r.status === 409 && r.json?.error === "changed_during_production") return { r, id, delay, attempts };
+    if (r.status === 409 && r.json?.error === "not_synced") lo = delay; else hi = delay;
+  }
+  return { r: null, attempts };
 }
 
 async function ownerCall(u, action, body, isJson = true) {
@@ -185,7 +231,7 @@ check("Not a PDF: refused (400)", r.status === 400, `${r.status} ${JSON.stringif
 // ── 6. Direct database / storage bypass attempts ───────────────────────
 for (const [who, u] of [["Worker", worker], ["Admin", admin]]) {
   const rec = await u.c.rpc("pdf_record_version", { p_id: randomUUID(), p_report_id: R1, p_report_type: "x", p_actor: u.id,
-    p_watermark_id: "SB-AAAAA-BBBBB-CCCCCC", p_file_sha: "0", p_content_sha: "0", p_storage_path: "x", p_size: 1, p_pages: 1, p_report_updated_at: 1 });
+    p_watermark_id: "SB-AAAAA-BBBBB-CCCCCC", p_file_sha: "0", p_content_sha: "0", p_storage_path: "x", p_size: 1, p_pages: 1, p_report_updated_at: 1, p_identity_fp: "x" });
   check(`${who}: cannot record a PDF version directly`, !!rec.error, rec.error?.code);
   const lg = await u.c.rpc("pdf_log_event", { p_action: "pdf_refused", p_actor: owner.id, p_report_id: R1, p_report_type: "x", p_details: {} });
   check(`${who}: cannot write to the activity log or forge an actor`, !!lg.error, lg.error?.code);
@@ -265,6 +311,96 @@ const back = await read(worker, R1);
 check("Owner: restore brings the report back to the worker", restored === true && !!back.data);
 const { data: chain } = await owner.c.rpc("archive_audit_check");
 check("The activity log's hash chain is intact", chain?.intact === true, `${chain?.events} events`);
+
+// ── 9. Bus stop report: additional stops locked for Workers ────────────
+const stop = (id, address, n) => ({ id, address, busStopNumber: n, items: [] });
+const RB = `${run}-bus`;
+let tsB = await newReport(worker, RB, {
+  surveyType: "bus_stop_accessibility", address: "שדרות הבדיקה 10", busStopNumber: "100", placeName: "תחנה 100",
+  generalNotes: "נבדק בשטח", busStopsMore: [stop("s1", "רחוב א 1", "101"), stop("s2", "רחוב ב 2", "102")],
+});
+const busData = async (u = worker) => (await read(u, RB)).data;
+const lockedOf = async (u, id) => (await u.c.from("reports").select("locked_identity").eq("id", id).maybeSingle()).data?.locked_identity?.busStops ?? null;
+let b;
+const vCount = async (id) => ((await owner.c.rpc("archive_get_report", { p_id: id })).data?.versions ?? []).length;
+
+// 9a. Changes while the PDF is being produced (first PDF, report not yet locked).
+const heavy = heavyPdf("race");
+const busReport = (u, tag) => async (i) => {
+  const id = `${run}-race-${tag}-${i}`;
+  const ts = await newReport(u, id, { surveyType: "bus_stop_accessibility", address: "רחוב המרוץ 1", placeName: "מרוץ",
+                                       generalNotes: "נבדק", busStopsMore: [stop("s1", "רחוב א 1", "101")] });
+  return { id, ts };
+};
+const lockedNow = async (id) => (await read(worker, id)).data?.identity_locked_at ?? null;
+let race = await raceSearch(worker, busReport(worker, "name"), (id) => update(worker, id, { placeName: "שם אחר באמצע" }), heavy);
+check("Race: the site name changed during production - no PDF issued (409)", !!race.r, race.attempts.join(" "));
+check("Race: after the refusal nothing is locked and no version is recorded", race.r && !(await lockedNow(race.id)) && (await vCount(race.id)) === 0);
+const { data: raceDet } = await owner.c.rpc("archive_get_report", { p_id: race.id ?? "" });
+check("Owner: the refused production is in the log, with its stored file", (raceDet?.events ?? []).some((e) => e.action === "pdf_refused" && e.details?.reason === "changed_during_production" && e.details?.file_sha256));
+const raceDelay = race.delay;
+race = await raceSearch(worker, busReport(worker, "stop"), async (id) => {
+  const { data: x } = await read(worker, id); await update(worker, id, { busStopsMore: x.data.busStopsMore.map((s) => ({ ...s, address: "רחוב אחר" })) });
+}, heavy);
+check("Race: a stop address changed during production - no PDF issued (409)", !!race.r, race.attempts.join(" "));
+race = await raceSearch(admin, busReport(admin, "admin"), (id) => update(admin, id, { address: "רחוב המנהל 9" }), heavy);
+check("Race applies to Admin too: an identity change during production issues no PDF (409)", !!race.r, race.attempts.join(" "));
+{
+  const { id, ts } = await busReport(worker, "notes")(0);
+  const prod = finalize(worker, id, ts, heavy);
+  await new Promise((r) => setTimeout(r, raceDelay ?? 3000));
+  await update(worker, id, { generalNotes: "הערה שנכתבה בזמן ההפקה" });
+  const rn = await prod;
+  check("Other work saved during production does not stop the PDF", rn.status === 200 && (await read(worker, id)).data.data.generalNotes === "הערה שנכתבה בזמן ההפקה", `${rn.status} ${rn.json?.error ?? ""}`);
+}
+
+r = await finalize(worker, RB, tsB, appPdf(2, "bus-v1"));
+b = await busData();
+check("Bus stop: the first final PDF locks the report and both stops", r.status === 200 && !!b.identity_locked_at, JSON.stringify(await lockedOf(worker, RB)));
+
+// 9b. Worker after the lock.
+let d = b.data;
+({ res: { data: [{ data: d }] } } = await update(worker, RB, { busStopsMore: d.busStopsMore.map((s) => (s.id === "s1" ? { ...s, address: "כתובת מזויפת" } : s)) }));
+check("Worker: cannot change a locked stop's address (restored)", d.busStopsMore.find((s) => s.id === "s1")?.address === "רחוב א 1");
+({ res: { data: [{ data: d }] } } = await update(worker, RB, { busStopsMore: d.busStopsMore.filter((s) => s.id !== "s2") }));
+check("Worker: cannot remove a locked stop (put back with its address)", d.busStopsMore.find((s) => s.id === "s2")?.address === "רחוב ב 2");
+({ res: { data: [{ data: d }] } } = await update(worker, RB, { busStopsMore: [...d.busStopsMore, stop("s3", "רחוב ג 3", "103")] }));
+({ res: { data: [{ data: d }] } } = await update(worker, RB, { busStopsMore: d.busStopsMore.map((s) => (s.id === "s3" ? { ...s, address: "רחוב ג 33" } : s)) }));
+check("Worker: a stop added after the PDF can still be filled in and corrected", d.busStopsMore.find((s) => s.id === "s3")?.address === "רחוב ג 33");
+({ res: { data: [{ data: d }] } } = await update(worker, RB, { busStopsMore: d.busStopsMore.map((s) => (s.id === "s1" ? { ...s, notes: "הערה לתחנה" } : s)) }));
+check("Worker: the rest of a locked stop (its notes) stays editable", d.busStopsMore.find((s) => s.id === "s1")?.notes === "הערה לתחנה");
+const forge = await worker.c.from("reports").update({ locked_identity: {} }).eq("id", RB).select("identity_locked_at");
+check("Worker: cannot clear what is locked", !forge.error && Object.keys((await lockedOf(worker, RB)) ?? {}).length === 2);
+const { data: busDet } = await owner.c.rpc("archive_get_report", { p_id: RB });
+const stopTamper = (busDet?.events ?? []).filter((e) => e.action === "tamper_attempt" && JSON.stringify(e.details).includes("data.busStopsMore"));
+check("Owner: each attempt on a locked stop is in the log", stopTamper.length >= 2, `${stopTamper.length} entries`);
+
+// 9c. The next final PDF locks the stop added since.
+tsB = (await busData()).updated_at;
+r = await finalize(worker, RB, tsB, appPdf(3, "bus-v2"));
+const locked2 = await lockedOf(worker, RB);
+check("Bus stop: the next final PDF also locks the stop added since", r.status === 200 && locked2?.s3 === "רחוב ג 33", JSON.stringify(locked2));
+
+// 9d. Parallel productions while the Worker tries to change the locked identity.
+tsB = (await busData()).updated_at;
+const parAll = await Promise.all([
+  ...[1, 2, 3].map((n) => finalize(worker, RB, tsB, heavyPdf(`par${n}`))),
+  (async () => { await new Promise((x) => setTimeout(x, raceDelay ?? 3000)); return update(worker, RB, { placeName: "ניסיון בזמן הפקות", address: "כתובת אחרת" }); })(),
+]);
+const parPdfs = parAll.slice(0, 3);
+b = await busData();
+const parOk = parPdfs.filter((x) => x.status === 200);
+check("Parallel productions + an identity change by the Worker: the change is undone; every PDF issued has its own version",
+      parOk.length >= 1 && parPdfs.every((x) => x.status === 200 || x.json?.error === "not_synced")
+      && new Set(parOk.map((x) => x.versionNo)).size === parOk.length && b.data.placeName === "תחנה 100" && b.data.address === "שדרות הבדיקה 10",
+      parPdfs.map((x) => `${x.status}/${x.versionNo || x.json?.error}`).join(","));
+
+// 9e. Admin is not restricted.
+const RBA = `${run}-bus-admin`;
+const tsBA = await newReport(admin, RBA, { surveyType: "bus_stop_accessibility", address: "רחוב המנהל 1", busStopsMore: [stop("a1", "רחוב המנהל 2", "201")] });
+r = await finalize(admin, RBA, tsBA, appPdf(1, "bus-admin"));
+const { res: { data: [{ data: dA }] } } = await update(admin, RBA, { busStopsMore: [stop("a1", "כתובת שהמנהל תיקן", "201")] });
+check("Admin: may still change a stop address after the PDF", r.status === 200 && dA.busStopsMore[0].address === "כתובת שהמנהל תיקן");
 
 const failed = results.filter((x) => !x.ok);
 console.log(`\n${results.length - failed.length}/${results.length} passed`);
