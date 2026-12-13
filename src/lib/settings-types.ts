@@ -112,6 +112,9 @@ export function typeFacts(settings: ConsultantSettings | null, type: SurveyType)
   const fmt = settings?.reportFormats?.[type];
   const facts: { label: string; value: string | undefined }[] = [];
 
+  if (type === "accessibility" || type === "accessibility_form_8") {
+    facts.push({ label: 'חותמת מתו"ס', value: fmt?.matosSignatureImage ? "הוגדרה" : undefined });
+  }
   if (type === "accessibility_form_8") {
     facts.push(...form8Registrations(settings));
   } else if (type === "bus_stop_accessibility") {

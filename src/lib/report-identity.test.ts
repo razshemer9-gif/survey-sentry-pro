@@ -86,6 +86,16 @@ describe("refreshing a טופס 8's own details from הגדרות", () => {
     expect(patch).not.toHaveProperty("form8ServiceRegistryName");
   });
 
+  it("copies the מתו\"ס stamp, and takes it off once it is removed from הגדרות", () => {
+    const withMatos = {
+      ...settings,
+      reportFormats: { ...settings.reportFormats, accessibility_form_8: { surveyType: "accessibility_form_8", matosSignatureImage: "data:,M" } },
+    } as unknown as ConsultantSettings;
+    expect(reportIdentitySync(report(), withMatos, ME)?.form8MatosSignature).toBe("data:,M");
+    const patch = reportIdentitySync(report({ form8MatosSignature: "data:,M" }), settings, ME);
+    expect(patch).toHaveProperty("form8MatosSignature", undefined);
+  });
+
   it("does nothing without a signed-in account", () => {
     expect(reportIdentitySync(report(), settings, "")).toBeNull();
   });

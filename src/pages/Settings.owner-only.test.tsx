@@ -91,9 +91,15 @@ describe("הגדרות, by role", () => {
 describe("a type's screen: role / certification and licence number", () => {
   it.each(["accessibility", "general_safety", "risk_survey", "element_stability"])("%s (ours) asks for neither", (type) => {
     open(`/settings/types/${type}`, "owner");
-    expect(screen.getByText("חתימה וחותמת")).toBeTruthy();
+    expect(screen.getByText(/^(חתימה וחותמת|חותמת נגישות שירות)$/)).toBeTruthy();
     expect(screen.queryByText("תפקיד / הסמכה")).toBeNull();
     expect(screen.queryByText("מספר רישיון")).toBeNull();
+  });
+
+  it.each(["accessibility", "accessibility_form_8"])("%s asks for a שירות stamp and a מתו\"ס stamp", (type) => {
+    open(`/settings/types/${type}`, "owner");
+    expect(screen.getByText("חותמת נגישות שירות")).toBeTruthy();
+    expect(screen.getByText('חותמת נגישות מתו"ס')).toBeTruthy();
   });
 
   it("בטיחות מוסדות חינוך still asks for both, מבדק רווחה for its own", () => {

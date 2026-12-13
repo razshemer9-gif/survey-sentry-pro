@@ -1,4 +1,4 @@
-import { anySignature } from "./report-signature";
+import { anySignature, matosSignature } from "./report-signature";
 import { busStopIdentity } from "./bus-stop";
 import { splitName, welfareInspectorPrefill } from "./welfare-prefill";
 import { resolveOwnerId } from "./reports-remote";
@@ -57,6 +57,9 @@ function form8Identity(settings: ConsultantSettings): Partial<SurveyReport> {
   const name = settings.consultantName?.trim();
   const id = settings.idNumber?.trim();
   const stamp = anySignature(settings);
+  // Taking the מתו"ס stamp out of הגדרות takes it off the report too — but
+  // only when הגדרות hold a stamp at all, which says they were really read.
+  const matos = matosSignature(settings, "accessibility_form_8");
   return {
     ...(name && { form8ExpertName: name, form8ServiceExpertName: name }),
     ...(id && { form8ExpertId: id, form8ServiceExpertId: id }),
@@ -76,6 +79,7 @@ function form8Identity(settings: ConsultantSettings): Partial<SurveyReport> {
       form8ServiceRegistryName: settings.accessibilityServiceRegistry.trim(),
     }),
     ...(stamp && { form8ExpertSignature: stamp }),
+    ...(stamp && { form8MatosSignature: matos || undefined }),
   };
 }
 

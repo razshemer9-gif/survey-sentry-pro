@@ -52,6 +52,7 @@ export default function SettingsType() {
 
   const fmt = formatFor(id);
   const upd = (patch: Partial<SurveyReportFormat>) => patchFormat(id, patch);
+  const hasMatosStamp = id === "accessibility" || id === "accessibility_form_8";
   // Values held once on the account rather than per type — the registrations
   // and the years of experience — written from the one type that prints them.
   const setAccount = (patch: Partial<typeof settings>) => setSettings((prev) => prev && { ...prev, ...patch });
@@ -65,7 +66,7 @@ export default function SettingsType() {
         {/* The stamp every report of this type is signed with. טופס 8 has no
             block of its own and falls back to the first one set, so this is
             the only setting it has ever needed. */}
-        <Section title="חתימה וחותמת" bodyClassName="space-y-2">
+        <Section title={hasMatosStamp ? "חותמת נגישות שירות" : "חתימה וחותמת"} bodyClassName="space-y-2">
           <PhotoPicker
             value={fmt.signatureImage}
             onChange={(u) => upd({ signatureImage: u || undefined })}
@@ -82,6 +83,30 @@ export default function SettingsType() {
             </Button>
           )}
         </Section>
+
+        {/* נגישות and טופס 8: the מתו"ס stamp. A report that covers מתו"ס
+            prints it, one that covers שירות prints the stamp above, one that
+            covers both prints both. Set on either screen, both types use it. */}
+        {hasMatosStamp && (
+          <Section title='חותמת נגישות מתו"ס' bodyClassName="space-y-2">
+            <PhotoPicker
+              value={fmt.matosSignatureImage}
+              onChange={(u) => upd({ matosSignatureImage: u || undefined })}
+              aspect="video"
+              label='העלה חותמת מתו"ס'
+            />
+            {fmt.matosSignatureImage && (
+              <Button
+                onClick={() => upd({ matosSignatureImage: undefined })}
+                variant="outline" size="sm"
+                className="w-full text-destructive hover:bg-destructive/10"
+              >
+                הסר
+              </Button>
+            )}
+            <Hint>מתו"ס בלבד — רק חותמת מתו"ס. שירות בלבד — רק חותמת שירות. שניהם — שתי החותמות.</Hint>
+          </Section>
+        )}
 
         {/* בקר בטיחות: the logo at the top of the report. Copied into a
             report when it is created, and changeable there at the bottom. */}
