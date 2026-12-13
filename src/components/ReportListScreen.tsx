@@ -12,6 +12,7 @@ import { cachedReports, getReport, listReportAuthors, loadUserSettings, refreshR
 import { importWithReload } from "@/lib/dynamic-import";
 import { canShareFiles } from "@/lib/pdf";
 import { reportIdentitySync } from "@/lib/report-identity";
+import { loadSettingsForReports } from "@/lib/report-author-settings";
 import { Button } from "@/components/ui/button";
 import {
   Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle,
@@ -21,7 +22,7 @@ import { ReportListControls } from "@/components/ReportListControls";
 import { arrangeReports, SortKey } from "@/lib/report-sort";
 import { subscribeSyncStatus } from "@/lib/sync-engine";
 import { cn } from "@/lib/utils";
-import { DEFAULT_SETTINGS, getSurveyType, SurveyReport, SurveyType } from "@/lib/types";
+import { ConsultantSettings, DEFAULT_SETTINGS, getSurveyType, SurveyReport, SurveyType } from "@/lib/types";
 
 /**
  * The full list, used by both "הדוחות שלי" and "דוחות החברה". One screen with
@@ -41,7 +42,7 @@ export function ReportListScreen({
   showAuthor?: boolean;
   emptyText: string;
 }) {
-  const { user } = useAuth();
+  const { user, role } = useAuth();
   const isDark = useResolvedTheme() === "dark";
   const [params, setParams] = useSearchParams();
   const [reports, setReports] = useState<SurveyReport[]>([]);
@@ -164,22 +165,29 @@ export function ReportListScreen({
     const share = canShareFiles();
     setMaking({ done: 0, total: picked.length });
     try {
-      const [{ makeReportPdfs }, settings] = await Promise.all([
-        importWithReload(() => import("@/lib/bulk-pdf")),
-        user ? loadUserSettings(user.id).catch(() => ({ ...DEFAULT_SETTINGS })) : Promise.resolve({ ...DEFAULT_SETTINGS }),
-      ]);
+      const { makeReportPdfs } = await importWithReload(() => import("@/lib/bulk-pdf"));
+      const loadOr = (userId: string) => loadUserSettings(userId).catch(() => ({ ...DEFAULT_SETTINGS }));
       // The list carries no photographs; the report itself does.
-      const full: SurveyReport[] = [];
+      const fetched: SurveyReport[] = [];
       const missing: SurveyReport[] = [];
       for (const r of picked) {
         const report = await getReport(r.id).catch(() => undefined);
-        if (!report) { missing.push(r); continue; }
-        // The signer's details, refreshed from הגדרות as the editor does
-        // before it prints.
-        const patch = user ? reportIdentitySync(report, settings, user.id) : null;
-        full.push(patch ? { ...report, ...patch } : report);
+        if (report) fetched.push(report); else missing.push(r);
       }
-      const { files, failed } = await makeReportPdfs(full, settings, {
+      // Each report with its author's הגדרות, where they can be read — see
+      // lib/report-author-settings.
+      const settingsOf = user
+        ? await loadSettingsForReports(fetched, user.id, role, loadOr)
+        : new Map<string, { accountId: string; settings: ConsultantSettings }>();
+      const settingsFor = (r: SurveyReport) => settingsOf.get(r.id)?.settings ?? { ...DEFAULT_SETTINGS };
+      // The signer's details, refreshed from הגדרות as the editor does
+      // before it prints.
+      const full = fetched.map((report) => {
+        const own = settingsOf.get(report.id);
+        const patch = user && own ? reportIdentitySync(report, own.settings, user.id, own.accountId) : null;
+        return patch ? { ...report, ...patch } : report;
+      });
+      const { files, failed } = await makeReportPdfs(full, settingsFor, {
         download: !share,
         onProgress: (done, total) => setMaking({ done, total }),
       });
