@@ -86,20 +86,14 @@ describe("refreshing a טופס 8's own details from הגדרות", () => {
     expect(patch).not.toHaveProperty("form8ServiceRegistryName");
   });
 
-  it("copies the second stamp, and takes it off once it is removed from הגדרות", () => {
-    const withExtra = {
+  it("copies the מתו\"ס stamp, and takes it off once it is removed from הגדרות", () => {
+    const withMatos = {
       ...settings,
-      reportFormats: { ...settings.reportFormats, accessibility_form_8: { surveyType: "accessibility_form_8", extraSignatureImage: "data:,EXTRA" } },
+      reportFormats: { ...settings.reportFormats, accessibility_form_8: { surveyType: "accessibility_form_8", matosSignatureImage: "data:,M" } },
     } as unknown as ConsultantSettings;
-    expect(reportIdentitySync(report(), withExtra, ME)?.form8ExpertExtraSignature).toBe("data:,EXTRA");
-    const patch = reportIdentitySync(report({ form8ExpertExtraSignature: "data:,EXTRA" }), settings, ME);
-    expect(patch).toHaveProperty("form8ExpertExtraSignature", undefined);
-  });
-
-  it("keeps the second stamp when הגדרות hold no stamp at all", () => {
-    const blank = { ...settings, reportFormats: {} } as unknown as ConsultantSettings;
-    const patch = reportIdentitySync(report({ form8ExpertExtraSignature: "data:,EXTRA" }), blank, ME);
-    expect(patch).not.toHaveProperty("form8ExpertExtraSignature");
+    expect(reportIdentitySync(report(), withMatos, ME)?.form8MatosSignature).toBe("data:,M");
+    const patch = reportIdentitySync(report({ form8MatosSignature: "data:,M" }), settings, ME);
+    expect(patch).toHaveProperty("form8MatosSignature", undefined);
   });
 
   it("does nothing without a signed-in account", () => {

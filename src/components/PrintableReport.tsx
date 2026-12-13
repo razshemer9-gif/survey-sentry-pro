@@ -1,11 +1,11 @@
 import { ConsultantSettings, getSurveyType, SurveyReport, SurveyReportFormat } from "@/lib/types";
 import { usesCredentials } from "@/lib/settings-types";
 import { formatCurrency, formatHebrewDate } from "@/lib/pdf";
-import { accessibilityBanner, accessibilityScopeLabel, accessibilityScopeOf, accessibilityTitle } from "@/lib/accessibility-scope";
+import { accessibilityBanner, accessibilityScopeLabel, accessibilityScopeOf, accessibilityTitle, scopeChecks } from "@/lib/accessibility-scope";
 import { EDU_INSPECTION_TABLE } from "@/lib/edu-inspection-table";
 import { FORM8_REQUIREMENTS } from "@/lib/form8-data";
 import { itemPhotoLarge, itemPhotoNotes, itemPhotos } from "@/lib/item-photos";
-import { anySignature } from "@/lib/report-signature";
+import { anySignature, matosSignature, stampsForScope } from "@/lib/report-signature";
 import { printedReport } from "@/lib/finding-selection";
 import { ISRAEL_STATE_EMBLEM, MOLSA_HEADER_LOGO } from "@/lib/welfare-logos";
 import {
@@ -165,11 +165,21 @@ export const PrintableReport = forwardRef<HTMLDivElement, Props>(({ report: full
    * comes first.
    */
   const form8Stamp = report.form8ExpertSignature || settingsSignature;
-  /** The second stamp a טופס 8 may carry beside the first — set on טופס 8's
-   *  settings screen, and printed by both forms. As with the first, the copy
-   *  on the report comes first. */
-  const form8ExtraStamp = report.form8ExpertExtraSignature
-    || settings.reportFormats?.accessibility_form_8?.extraSignatureImage;
+  /** The stamps a טופס 8 prints: the מתו"ס stamp when the building is
+   *  ticked, the שירות stamp when the service is, both for both — see
+   *  lib/report-signature. Ticked neither, the one stamp prints as before. */
+  const form8Stamps = stampsForScope(
+    { matos: !!report.form8BuildingApproved, service: !!report.form8ServiceApproved || !report.form8BuildingApproved },
+    form8Stamp,
+    report.form8MatosSignature || matosSignature(settings, "accessibility_form_8"),
+  );
+  /** The stamps the closing block of the general layout prints. A סקר
+   *  נגישות prints them by the certifications it covers (מתו"ס, שירות or
+   *  both); every other report prints its one stamp. */
+  const closingStamp = settingsSignature || report.signatureDataUrl;
+  const closingStamps = (report.surveyType ?? "accessibility") === "accessibility"
+    ? stampsForScope(scopeChecks(accessibilityScopeOf(report)), closingStamp, matosSignature(settings, "accessibility"))
+    : closingStamp ? [closingStamp] : [];
 
   // The closing clauses, as this report prints them — see lib/general-safety.
   const safetyClauseList = safetyClauses(report);
@@ -550,11 +560,11 @@ export const PrintableReport = forwardRef<HTMLDivElement, Props>(({ report: full
           }}>
             <span />
             <span style={{ justifySelf: "center", lineHeight: 0 }}>
-              {(form8Stamp || form8ExtraStamp) && (
+              {form8Stamps.length > 0 && (
                 <span style={{ display: "flex", alignItems: "flex-end", gap: 14 }}>
-                  {[form8Stamp, form8ExtraStamp].filter(Boolean).map((src, i) => (
-                    <img key={i} src={src} alt="חותמת המורשה" crossOrigin="anonymous"
-                      style={{ maxHeight: 92, maxWidth: form8ExtraStamp && form8Stamp ? 200 : 240, height: "auto", display: "block" }} />
+                  {form8Stamps.map((src) => (
+                    <img key={src} src={src} alt="חותמת המורשה" crossOrigin="anonymous"
+                      style={{ maxHeight: 92, maxWidth: form8Stamps.length > 1 ? 200 : 240, height: "auto", display: "block" }} />
                   ))}
                 </span>
               )}
@@ -656,9 +666,9 @@ export const PrintableReport = forwardRef<HTMLDivElement, Props>(({ report: full
         </div>
         {/* Beside the text rather than under it: stacked, the stamp only had the
             leftover strip at the foot of the page and came out unreadably small. */}
-        {[form8Stamp, form8ExtraStamp].filter(Boolean).map((src, i) => (
-          <img key={i} src={src} alt="חותמת המורשה" crossOrigin="anonymous"
-            style={{ maxHeight: 86, maxWidth: form8ExtraStamp && form8Stamp ? 210 : 260, height: "auto", display: "block", flexShrink: 0 }} />
+        {form8Stamps.map((src) => (
+          <img key={src} src={src} alt="חותמת המורשה" crossOrigin="anonymous"
+            style={{ maxHeight: 86, maxWidth: form8Stamps.length > 1 ? 210 : 260, height: "auto", display: "block", flexShrink: 0 }} />
         ))}
       </div>
     );
@@ -2620,7 +2630,7 @@ export const PrintableReport = forwardRef<HTMLDivElement, Props>(({ report: full
         )}
 
         {/* CLOSING: general notes + professional sign-off */}
-        {(report.generalNotes || fmt.professionalName || settings.consultantName || settingsSignature || report.signatureDataUrl) && (
+        {(report.generalNotes || fmt.professionalName || settings.consultantName || closingStamps.length > 0) && (
           <div style={{ marginTop: 40, pageBreakInside: "avoid" }}>
             {report.generalNotes && (
               <>
@@ -2695,13 +2705,18 @@ export const PrintableReport = forwardRef<HTMLDivElement, Props>(({ report: full
 
             <div style={{ marginTop: 28, display: "flex", justifyContent: "flex-start", gap: 48, alignItems: "flex-end" }}>
               <div>
-                {(settingsSignature || report.signatureDataUrl) ? (
-                  <img
-                    src={settingsSignature || report.signatureDataUrl}
-                    alt="חתימה"
-                    style={{ maxHeight: 64, height: "auto", maxWidth: 200, display: "block" }}
-                    crossOrigin="anonymous"
-                  />
+                {closingStamps.length > 0 ? (
+                  <div style={{ display: "flex", gap: 16, alignItems: "flex-end" }}>
+                    {closingStamps.map((src) => (
+                      <img
+                        key={src}
+                        src={src}
+                        alt="חתימה"
+                        style={{ maxHeight: 64, height: "auto", maxWidth: 200, display: "block" }}
+                        crossOrigin="anonymous"
+                      />
+                    ))}
+                  </div>
                 ) : (
                   <div style={{ height: 64, width: 200, borderBottom: "1px solid #94a3b8" }} />
                 )}

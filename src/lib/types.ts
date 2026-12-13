@@ -350,7 +350,7 @@ export interface SurveyReport {
   form8ServiceRegistrationNumber?: string;  // מס' רישום בפנקס — שירות
   form8ServiceRegistryName?: string;        // שם הפנקס — שירות
   form8ExpertSignature?: string;            // dataURL, snapshot
-  form8ExpertExtraSignature?: string;       // dataURL, snapshot — the second stamp, when one is set
+  form8MatosSignature?: string;             // dataURL, snapshot — the מתו"ס stamp, when one is set
   // ── סקר נגישות תחנות אוטובוס — one or more stops. The rows checked are
   // report.items (see lib/bus-stop); address is the first stop's כתובת
   // התחנה, surveyDate the date signed beside the stamp, generalNotes the
@@ -412,8 +412,9 @@ export interface SurveyReportFormat {
   licenseNumber?: string;
   certificationText?: string;
   signatureImage?: string; // dataURL — signature and/or stamp, combined into one image
-  /** טופס 8 only: a second stamp, printed beside the first one. */
-  extraSignatureImage?: string; // dataURL
+  /** נגישות and טופס 8: the מתו"ס stamp, printed when the report covers מתו"ס.
+   *  signatureImage is then the שירות stamp. */
+  matosSignatureImage?: string; // dataURL
   companyLogo?: string; // dataURL — overrides global logo for this survey type
   closingText?: string;
   legalNotes?: string;

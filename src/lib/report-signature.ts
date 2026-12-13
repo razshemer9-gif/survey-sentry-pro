@@ -24,3 +24,33 @@ export function anySignature(settings: Pick<ConsultantSettings, "reportFormats">
   }
   return undefined;
 }
+
+/**
+ * The מתו"ס stamp, for the two accessibility reports that may print it
+ * (סקר נגישות מתו"ס ושירות and טופס 8). It is set on either type's settings
+ * screen; the type's own comes first, so uploading it once is enough.
+ */
+export function matosSignature(
+  settings: Pick<ConsultantSettings, "reportFormats">,
+  type: "accessibility" | "accessibility_form_8",
+): string | undefined {
+  const other = type === "accessibility" ? "accessibility_form_8" : "accessibility";
+  return settings.reportFormats?.[type]?.matosSignatureImage
+    || settings.reportFormats?.[other]?.matosSignatureImage;
+}
+
+/**
+ * Which stamps an accessibility report prints, by the certifications it
+ * covers: מתו"ס only — the מתו"ס stamp; שירות only — the שירות stamp; both —
+ * both. With no מתו"ס stamp set, the one stamp there is prints, as before.
+ */
+export function stampsForScope(
+  scope: { matos: boolean; service: boolean },
+  serviceStamp: string | undefined,
+  matosStamp: string | undefined,
+): string[] {
+  if (!matosStamp) return serviceStamp ? [serviceStamp] : [];
+  if (scope.matos && !scope.service) return [matosStamp];
+  if (scope.matos && scope.service) return [serviceStamp, matosStamp].filter((s): s is string => !!s);
+  return serviceStamp ? [serviceStamp] : [];
+}

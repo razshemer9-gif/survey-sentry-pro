@@ -1,4 +1,3 @@
-import { useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import { RotateCcw, Save } from "lucide-react";
 import { AppShell } from "@/components/AppShell";
@@ -32,8 +31,6 @@ export default function SettingsType() {
   const { type, userId } = useParams<{ type: string; userId?: string }>();
   const { settings, setSettings, formatFor, patchFormat, save, saving, loadFailed } = useSettings(userId);
   const back = userId ? `/admin/users/${userId}/settings` : "/settings";
-  // טופס 8: the second stamp's picker, opened by its button before one is set.
-  const [addingExtraStamp, setAddingExtraStamp] = useState(false);
 
   const known = hasSettingsScreen(type);
   if (!known) {
@@ -55,6 +52,7 @@ export default function SettingsType() {
 
   const fmt = formatFor(id);
   const upd = (patch: Partial<SurveyReportFormat>) => patchFormat(id, patch);
+  const hasMatosStamp = id === "accessibility" || id === "accessibility_form_8";
   // Values held once on the account rather than per type — the registrations
   // and the years of experience — written from the one type that prints them.
   const setAccount = (patch: Partial<typeof settings>) => setSettings((prev) => prev && { ...prev, ...patch });
@@ -68,7 +66,7 @@ export default function SettingsType() {
         {/* The stamp every report of this type is signed with. טופס 8 has no
             block of its own and falls back to the first one set, so this is
             the only setting it has ever needed. */}
-        <Section title="חתימה וחותמת" bodyClassName="space-y-2">
+        <Section title={hasMatosStamp ? "חותמת נגישות שירות" : "חתימה וחותמת"} bodyClassName="space-y-2">
           <PhotoPicker
             value={fmt.signatureImage}
             onChange={(u) => upd({ signatureImage: u || undefined })}
@@ -86,31 +84,29 @@ export default function SettingsType() {
           )}
         </Section>
 
-        {/* טופס 8 may be signed with a second stamp, printed beside the first
-            on both forms (טופס 8 and its event variant). */}
-        {id === "accessibility_form_8" && (fmt.extraSignatureImage || addingExtraStamp ? (
-          <Section title="חותמת נוספת" bodyClassName="space-y-2">
+        {/* נגישות and טופס 8: the מתו"ס stamp. A report that covers מתו"ס
+            prints it, one that covers שירות prints the stamp above, one that
+            covers both prints both. Set on either screen, both types use it. */}
+        {hasMatosStamp && (
+          <Section title='חותמת נגישות מתו"ס' bodyClassName="space-y-2">
             <PhotoPicker
-              value={fmt.extraSignatureImage}
-              onChange={(u) => upd({ extraSignatureImage: u || undefined })}
+              value={fmt.matosSignatureImage}
+              onChange={(u) => upd({ matosSignatureImage: u || undefined })}
               aspect="video"
-              label="העלה חותמת נוספת"
+              label='העלה חותמת מתו"ס'
             />
-            <Button
-              onClick={() => { upd({ extraSignatureImage: undefined }); setAddingExtraStamp(false); }}
-              variant="outline" size="sm"
-              className="w-full text-destructive hover:bg-destructive/10"
-            >
-              הסר
-            </Button>
-            <Hint>מודפסת בטופס לצד החותמת הראשונה.</Hint>
+            {fmt.matosSignatureImage && (
+              <Button
+                onClick={() => upd({ matosSignatureImage: undefined })}
+                variant="outline" size="sm"
+                className="w-full text-destructive hover:bg-destructive/10"
+              >
+                הסר
+              </Button>
+            )}
+            <Hint>מתו"ס בלבד — רק חותמת מתו"ס. שירות בלבד — רק חותמת שירות. שניהם — שתי החותמות.</Hint>
           </Section>
-        ) : (
-          <button type="button" onClick={() => setAddingExtraStamp(true)}
-            className="w-full rounded-md border border-dashed border-border py-2.5 text-sm font-semibold text-muted-foreground hover:border-primary/50 hover:text-primary">
-            + הוסף חותמת נוספת
-          </button>
-        ))}
+        )}
 
         {/* בקר בטיחות: the logo at the top of the report. Copied into a
             report when it is created, and changeable there at the bottom. */}
