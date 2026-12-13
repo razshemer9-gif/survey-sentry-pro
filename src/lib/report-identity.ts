@@ -18,7 +18,7 @@ import { ConsultantSettings, SurveyReport, SurveyType } from "./types";
  * report keeps its own copy of who signed it, and only the person who wrote
  * it can refresh that copy.
  */
-export const FORM8_TYPES: SurveyType[] = ["accessibility_form_8", "accessibility_form_8_event"];
+export const FORM8_TYPES: SurveyType[] = ["accessibility_form_8", "accessibility_form_8_event", "accessibility_form_8b"];
 
 /**
  * The consultant's own details each survey type carries, by type.
@@ -44,6 +44,7 @@ function identityForType(type: SurveyType, settings: ConsultantSettings): Partia
       return welfareInspectorPrefill(settings);
     case "accessibility_form_8":
     case "accessibility_form_8_event":
+    case "accessibility_form_8b":
       return form8Identity(settings);
     case "bus_stop_accessibility":
       return busStopIdentity(settings);

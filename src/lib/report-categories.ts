@@ -21,7 +21,7 @@ export const REPORT_CATEGORIES: ReportCategory[] = [
   {
     id: "accessibility",
     label: "נגישות",
-    types: ["accessibility", "bus_stop_accessibility", "accessibility_form_8", "accessibility_form_8_event"],
+    types: ["accessibility", "bus_stop_accessibility", "accessibility_form_8b", "accessibility_form_8", "accessibility_form_8_event"],
   },
   {
     id: "construction",
