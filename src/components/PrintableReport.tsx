@@ -780,8 +780,19 @@ export const PrintableReport = forwardRef<HTMLDivElement, Props>(({ report: full
             </p>
             <div style={{ marginTop: 22, display: "flex", justifyContent: "space-between", alignItems: "flex-end" }}>
               <div style={{ textAlign: "center" }}>
+                {/* The owner's own signature when one was added; otherwise the
+                    מורשה's stamp, as the owner asked (13.12.2026). */}
                 {report.form8OwnerSignature
                   ? <img src={report.form8OwnerSignature} alt="חתימה" crossOrigin="anonymous" style={{ maxHeight: 90, maxWidth: 260, display: "block" }} />
+                  : form8Stamps.length
+                  ? (
+                    <div style={{ display: "flex", gap: 8, justifyContent: "center" }}>
+                      {form8Stamps.map((src) => (
+                        <img key={src} src={src} alt="חותמת המורשה" crossOrigin="anonymous"
+                          style={{ maxHeight: 86, maxWidth: form8Stamps.length > 1 ? 190 : 240, height: "auto", display: "block" }} />
+                      ))}
+                    </div>
+                  )
                   : <div style={{ minWidth: 140, height: 30 }} />}
                 <div style={{ borderTop: line, minWidth: 140 }}>חתימה</div>
               </div>
