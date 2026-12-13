@@ -216,6 +216,9 @@ export function applyProposals(report: SurveyReport, p: Proposals, draftId: stri
     const at = f.op === "update" && f.targetId ? items.findIndex((it) => it.id === f.targetId) : -1;
     if (at >= 0) {
       items[at] = patchFinding(items[at], f.values, fields, f.replaceText);
+      // A finding of an accessibility survey that was still switched off:
+      // something approved into it is something that belongs in the report.
+      if (items[at].included === false) items[at] = { ...items[at], included: true };
       updated++;
       return;
     }

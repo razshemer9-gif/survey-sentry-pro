@@ -8,6 +8,7 @@ import {
   SurveyReport,
   SurveyType,
 } from "./types";
+import { startUnselected, usesFindingSelection } from "./finding-selection";
 import { pickSavedList, SavedListRow, savedListToItems, TYPES_WITH_SAVED_START } from "./starting-items";
 import { AccessibilityRequirement } from "./standards-types";
 import { supabase } from "./supabase";
@@ -313,7 +314,7 @@ export function newReport(
   /** general_safety: the company's clauses, when they could be read. */
   companyClauses?: string[],
 ): SurveyReport {
-  const items =
+  const startingItems =
     savedItems?.length
     ? savedItems
     // Safety surveys are written from what the inspector finds on site, so
@@ -346,6 +347,9 @@ export function newReport(
         notes: "",
         estimatedCost: 0,
       }));
+  // An accessibility survey opens with every finding of the list switched
+  // off; the consultant switches on the ones that apply to the place.
+  const items = usesFindingSelection(surveyType) ? startUnselected(startingItems) : startingItems;
 
   return {
     id: uuid(),

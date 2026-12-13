@@ -5,13 +5,15 @@ import { EDU_INSPECTION_TABLE } from "@/lib/edu-inspection-table";
 import { FORM8_REQUIREMENTS } from "@/lib/form8-data";
 import { itemPhotoLarge, itemPhotoNotes, itemPhotos } from "@/lib/item-photos";
 import { anySignature } from "@/lib/report-signature";
+import { printedReport } from "@/lib/finding-selection";
 import { ISRAEL_STATE_EMBLEM, MOLSA_HEADER_LOGO } from "@/lib/welfare-logos";
 import {
   ELEMENT_STABILITY_FOOTER,
   ELEMENT_STABILITY_RESULT_STABLE,
   ELEMENT_STABILITY_RESULT_UNSTABLE,
-  ELEMENT_STABILITY_STABLE_ONLY_INDICES,
-  resolveStabilityTerms,
+  resolveElementIntro,
+  resolveElementValidity,
+  resolveStabilityTermList,
 } from "@/lib/element-stability";
 import { ELEMENT_STABILITY_HEADER_BANNER_APPROVAL, ELEMENT_STABILITY_HEADER_BANNER_SURVEY } from "@/lib/element-stability-banner";
 import { GENERAL_SAFETY_HEADER_BANNER_APPROVAL, GENERAL_SAFETY_HEADER_BANNER_SURVEY } from "@/lib/general-safety-banner";
@@ -142,7 +144,9 @@ const HeaderBanner = ({ src, alt = "" }: { src: string; alt?: string }) => (
   </div>
 );
 
-export const PrintableReport = forwardRef<HTMLDivElement, Props>(({ report, settings }, ref) => {
+export const PrintableReport = forwardRef<HTMLDivElement, Props>(({ report: fullReport, settings }, ref) => {
+  // An accessibility survey prints only the findings switched on for it.
+  const report = printedReport(fullReport);
   const surveyConfig = getSurveyType(report.surveyType);
   const fmt = getFormat(settings, report);
   // The stamp this report signs with. A stamp set for this report type, or
@@ -861,18 +865,15 @@ export const PrintableReport = forwardRef<HTMLDivElement, Props>(({ report, sett
       </div>
     );
 
-    // Valid-until may carry a time part (datetime-local: "YYYY-MM-DDTHH:mm").
-    const formatValidUntil = (v?: string) => {
-      if (!v) return undefined;
-      const datePart = formatHebrewDate(v);
-      const timeMatch = v.match(/T(\d{2}:\d{2})/);
-      return timeMatch ? `${datePart} בשעה ${timeMatch[1]}` : datePart;
-    };
-    const validUntilText = formatValidUntil(report.elementValidUntil);
-    const terms = resolveStabilityTerms(
+    // How long the approval holds — 24 hours, a year, or until a date — and
+    // the terms that follow from it. See lib/element-stability.
+    const validity = resolveElementValidity(report);
+    const terms = resolveStabilityTermList(
       report.stabilityTerms ?? fmt.stabilityTermsDefault,
-      validUntilText,
-    );
+      validity,
+      report.elementStabilityStatus,
+    ).filter((t) => !t.hidden);
+    const introText = resolveElementIntro(report);
     const resultText = report.elementStabilityStatus === "unstable"
       ? (fmt.resultUnstableText || ELEMENT_STABILITY_RESULT_UNSTABLE)
       : (fmt.resultStableText || ELEMENT_STABILITY_RESULT_STABLE);
@@ -916,11 +917,11 @@ export const PrintableReport = forwardRef<HTMLDivElement, Props>(({ report, sett
           <CoverLine label="שם הבודק" value={inspectorName} />
           <CoverLine label="מיקום" value={report.address} />
           <CoverLine label="תאריך הבדיקה" value={report.surveyDate ? formatHebrewDate(report.surveyDate) : ""} />
-          <CoverLine label={isElementApproval ? "תוקף האישור" : "תוקף הבדיקה"} value={validUntilText} />
+          <CoverLine label={isElementApproval ? "תוקף האישור" : "תוקף הבדיקה"} value={validity.coverText} />
 
-          {report.elementIntroText && (
+          {introText && (
             <div style={{ marginTop: 14, fontSize: 14, lineHeight: 1.8, whiteSpace: "pre-wrap", direction: "rtl" }}>
-              <span style={{ fontWeight: 700 }}>הקדמה: </span>{report.elementIntroText}
+              <span style={{ fontWeight: 700 }}>הקדמה: </span>{introText}
             </div>
           )}
 
@@ -987,10 +988,12 @@ export const PrintableReport = forwardRef<HTMLDivElement, Props>(({ report, sett
             <h3 style={{ fontSize: 18, fontWeight: 800, color: accent, margin: "0 0 10px" }}>
               {resultText}
             </h3>
-            {/* When 'unstable', omit the stable-only clauses (1,3,4,8); keep the rest. */}
+            {/* When 'unstable', the stable-only clauses (1,3,4,8) are left out,
+                and so is a validity clause the chosen period makes moot; the
+                rest are numbered as printed. */}
             <div style={{ direction: "rtl" }}>
               {terms
-                .filter((_, i) => report.elementStabilityStatus !== "unstable" || !ELEMENT_STABILITY_STABLE_ONLY_INDICES.includes(i))
+                .map((t) => t.text)
                 .map((t, i) => (
                   <div key={i} style={{ display: "flex", alignItems: "flex-start", gap: 8, marginBottom: 6, fontSize: 13, lineHeight: 1.7 }}>
                     <span style={{ flexShrink: 0, fontWeight: 700, minWidth: 20, textAlign: "right", color: accent }}>{i + 1}.</span>
