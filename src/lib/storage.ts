@@ -458,6 +458,27 @@ export async function loadUserSettings(userId: string): Promise<ConsultantSettin
 }
 
 /**
+ * Another account's settings, for the owner to edit — or a thrown error.
+ *
+ * Unlike loadUserSettings there is no falling back to a local copy or to
+ * blank defaults: what is loaded here is edited and saved back over the
+ * employee's row, so a read that did not answer must stop the screen rather
+ * than hand it an empty form to save. No row at all is a real answer (the
+ * employee has nothing set yet) and gives the defaults.
+ */
+export async function loadUserSettingsForEdit(userId: string): Promise<ConsultantSettings> {
+  const { data, error } = await withDeadline(
+    Promise.resolve(
+      supabase.from("user_settings").select("settings").eq("user_id", userId).maybeSingle(),
+    ),
+    SETTINGS_SAVE_DEADLINE_MS,
+    "השרת לא השיב",
+  );
+  if (error) throw error;
+  return resolveSettings((data as { settings?: ConsultantSettings } | null)?.settings ?? null, null);
+}
+
+/**
  * Thirty seconds to store the settings, then it has failed.
  *
  * Generous, because the settings carry a stamp and a signature and the phone
@@ -480,5 +501,28 @@ export async function saveUserSettings(userId: string, s: ConsultantSettings): P
   );
   if (error) throw error;
   // Only once the server has it, so the local copy never gets ahead of it.
+  cacheSettings(userId, s);
+}
+
+/**
+ * Saves the signed-in user's own library of reference photos.
+ *
+ * The rest of the settings row — details, stamps — is the owner's to write
+ * (the database refuses anyone else), so the library goes through a server
+ * function that touches that one key. A database that does not have the
+ * function yet (the app can be released before the SQL) is written the way
+ * it always was.
+ */
+export async function saveReferencePhotos(userId: string, s: ConsultantSettings): Promise<void> {
+  const { error } = await withDeadline(
+    Promise.resolve(supabase.rpc("set_my_reference_photos", { p_photos: s.referencePhotos ?? [] })),
+    SETTINGS_SAVE_DEADLINE_MS,
+    "השרת לא השיב",
+  );
+  if (error) {
+    if (error.code !== "PGRST202") throw error;
+    await saveUserSettings(userId, s);
+    return;
+  }
   cacheSettings(userId, s);
 }

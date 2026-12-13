@@ -129,7 +129,11 @@ const App = () => (
                 <Route path="/hours/summary" element={<ProtectedRoute><HoursSummary /></ProtectedRoute>} />
                 <Route path="/company-reports" element={<OwnerRoute><CompanyReports /></OwnerRoute>} />
                 <Route path="/settings/types" element={<Navigate to="/settings" replace />} />
-                <Route path="/settings/types/:type" element={<ProtectedRoute><SettingsType /></ProtectedRoute>} />
+                {/* Details and stamps are the owner's to enter, his own and each
+                    employee's (owner decision 13.12.2026). */}
+                <Route path="/settings/types/:type" element={<OwnerRoute><SettingsType /></OwnerRoute>} />
+                <Route path="/admin/users/:userId/settings" element={<OwnerRoute><Settings /></OwnerRoute>} />
+                <Route path="/admin/users/:userId/settings/types/:type" element={<OwnerRoute><SettingsType /></OwnerRoute>} />
                 <Route path="/standards" element={<AdminRoute><Standards /></AdminRoute>} />
                 <Route path="/admin/users" element={<AdminRoute><UserManagement /></AdminRoute>} />
                 {/* ADD ALL CUSTOM ROUTES ABOVE THE CATCH-ALL "*" ROUTE */}

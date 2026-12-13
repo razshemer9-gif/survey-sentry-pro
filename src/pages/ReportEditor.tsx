@@ -42,7 +42,7 @@ import { derivedRowText, viewingPositionsFromText } from "@/lib/form8-derived";
 import { accessibilityScopeOf, accessibilityScopeLabel, scopeChecks, scopeFromChecks } from "@/lib/accessibility-scope";
 import { STANDARDS_DATA } from "@/lib/standards-data";
 import { reportIdentitySync } from "@/lib/report-identity";
-import { getReport, loadUserSettings, saveReport, saveUserSettings } from "@/lib/storage";
+import { getReport, loadUserSettings, saveReferencePhotos, saveReport } from "@/lib/storage";
 import { isDirty } from "@/lib/offline-db";
 import { subscribeSyncStatus } from "@/lib/sync-engine";
 import { importWithReload } from "@/lib/dynamic-import";
@@ -2678,12 +2678,12 @@ export default function ReportEditor() {
         onAddPersonal={async (entry) => {
           const newSettings = { ...settings, referencePhotos: [...(settings.referencePhotos ?? []), entry] };
           setSettings(newSettings);
-          if (user) await saveUserSettings(user.id, newSettings);
+          if (user) await saveReferencePhotos(user.id, newSettings);
         }}
         onDeletePersonal={async (id) => {
           const newSettings = { ...settings, referencePhotos: (settings.referencePhotos ?? []).filter((p) => p.id !== id) };
           setSettings(newSettings);
-          if (user) await saveUserSettings(user.id, newSettings);
+          if (user) await saveReferencePhotos(user.id, newSettings);
         }}
       />
 

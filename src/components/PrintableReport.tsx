@@ -1,4 +1,5 @@
 import { ConsultantSettings, getSurveyType, SurveyReport, SurveyReportFormat } from "@/lib/types";
+import { usesCredentials } from "@/lib/settings-types";
 import { formatCurrency, formatHebrewDate } from "@/lib/pdf";
 import { accessibilityBanner, accessibilityScopeLabel, accessibilityScopeOf, accessibilityTitle } from "@/lib/accessibility-scope";
 import { EDU_INSPECTION_TABLE } from "@/lib/edu-inspection-table";
@@ -172,7 +173,11 @@ export const PrintableReport = forwardRef<HTMLDivElement, Props>(({ report, sett
     .reduce((sum, i) => sum + itemTotal(i), 0);
 
   const coverLogo = fmt.companyLogo || settings.logo;
-  const licNum = fmt.licenseNumber || settings.license;
+  // The company's own templates print neither: the stamp carries the name,
+  // the licence number and the certification. See usesCredentials.
+  const showCredentials = usesCredentials(report.surveyType);
+  const licNum = showCredentials ? fmt.licenseNumber || settings.license : "";
+  const roleLine = showCredentials ? fmt.professionalRole : undefined;
   const sigName = fmt.professionalName || report.signatureConsultantName || settings.consultantName;
   const isApproval = report.reportMode === "approval" ||
     (report.surveyType === "general_safety" && report.accessibilityComplianceStatus === "safe");
@@ -1635,8 +1640,8 @@ export const PrintableReport = forwardRef<HTMLDivElement, Props>(({ report, sett
               <div style={{ height: 56, width: 200, borderBottom: "1px solid #94a3b8" }} />
             )}
             <div style={{ fontSize: 12, color: "#64748b", marginTop: 4 }}>
-              {/* No licence number here: the stamp beside the signature carries it. */}
-              {[sigName || "חתימת הבודק", fmt.professionalRole].filter(Boolean).join(" — ")}
+              {/* No role or licence number here: the stamp beside the signature carries them. */}
+              {sigName || "חתימת הבודק"}
               {report.signatureDate ? ` • ${report.signatureDate}` : ""}
             </div>
           </div>
@@ -2455,7 +2460,7 @@ export const PrintableReport = forwardRef<HTMLDivElement, Props>(({ report, sett
         >
           <Field label="חברה" value={settings.companyName} dark />
           <Field label="שם בעל המקצוע" value={fmt.professionalName || settings.consultantName} dark />
-          {(fmt.professionalRole) && <Field label="תפקיד / הסמכה" value={fmt.professionalRole} dark />}
+          {roleLine && <Field label="תפקיד / הסמכה" value={roleLine} dark />}
 
           {licNum && <Field label="מספר רישיון" value={licNum} dark />}
           <Field label="טלפון" value={settings.phone} dark />
@@ -2653,8 +2658,8 @@ export const PrintableReport = forwardRef<HTMLDivElement, Props>(({ report, sett
               {(fmt.professionalName || settings.consultantName) && (
                 <div><strong>שם:</strong> {fmt.professionalName || settings.consultantName}</div>
               )}
-              {fmt.professionalRole && (
-                <div><strong>תפקיד / הסמכה:</strong> {fmt.professionalRole}</div>
+              {roleLine && (
+                <div><strong>תפקיד / הסמכה:</strong> {roleLine}</div>
               )}
               {licNum && (
                 <div><strong>מספר רישיון:</strong> {licNum}</div>

@@ -18,14 +18,33 @@ export function labelForType(type: SurveyType): string {
 }
 
 /**
+ * The report types that are the company's own templates, as against a form
+ * that belongs to the state or to an organisation (מבדק רווחה, טופס 8,
+ * בטיחות מוסדות חינוך, תחנות אוטובוס), whose owner decides what is filled in.
+ *
+ * On the company's own reports the stamp is enough — it carries the name,
+ * the licence number and the certification — so these types neither ask for
+ * a role / certification or a licence number in the settings nor print them
+ * (owner decision 13.12.2026). A value typed before that decision stays in
+ * the account's settings, unused.
+ */
+export const COMPANY_TEMPLATE_TYPES: readonly SurveyType[] = [
+  "accessibility", "element_stability", "risk_survey", "general_safety", "safety_controller",
+];
+
+/** Whether this type's settings ask for, and its report prints, the role /
+ *  certification and licence number. A report with no type is נגישות. */
+export function usesCredentials(type: SurveyType | undefined | null): boolean {
+  return !COMPANY_TEMPLATE_TYPES.includes(type ?? "accessibility");
+}
+
+/**
  * The types whose printed report carries a licence number.
  *
- * The number used to sit among the person's own details, where it said
- * nothing about where it would appear. Only these three layouts print it —
- * the others have registrations of their own, or none — so it is asked for
- * on their screens and nowhere else.
+ * Only a form that is not the company's own prints one, and of those only
+ * בטיחות מוסדות חינוך — the others have registrations of their own.
  */
-export const LICENSE_TYPES: readonly SurveyType[] = ["accessibility", "education_safety", "general_safety"];
+export const LICENSE_TYPES: readonly SurveyType[] = ["education_safety"];
 
 const filled = (v: string | undefined): v is string => !!v && v.trim() !== "";
 
@@ -88,7 +107,7 @@ export function typeFacts(settings: ConsultantSettings | null, type: SurveyType)
     );
   } else if (type === "safety_controller") {
     facts.push({ label: "לוגו", value: fmt?.companyLogo ? "הוגדר" : undefined });
-  } else {
+  } else if (usesCredentials(type)) {
     facts.push({ label: "תפקיד", value: fmt?.professionalRole });
   }
   if (LICENSE_TYPES.includes(type)) {

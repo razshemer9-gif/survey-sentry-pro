@@ -9,7 +9,7 @@ import { PhotoPicker } from "@/components/PhotoPicker";
 import { Row, RowInput } from "@/components/settings/Rows";
 import { ChoiceGroup, Hint, PageHeader, Section, SectionAction } from "@/components/ds";
 import { useSettings } from "@/hooks/use-settings";
-import { LICENSE_TYPES, SETTINGS_TYPES, labelForType } from "@/lib/settings-types";
+import { LICENSE_TYPES, SETTINGS_TYPES, labelForType, usesCredentials } from "@/lib/settings-types";
 import { ELEMENT_STABILITY_DEFAULT_TERMS } from "@/lib/element-stability";
 import { BUS_STOP_DEFAULT_REGULATION, BUS_STOP_DEFAULT_REQUIREMENTS, BusStopRequirement } from "@/lib/bus-stop";
 import { SurveyReportFormat, SurveyType } from "@/lib/types";
@@ -17,23 +17,37 @@ import { SurveyReportFormat, SurveyType } from "@/lib/types";
 /**
  * One survey type's settings.
  *
- * What a type carries is small — a stamp, the capacity it is signed in, the
- * licence number where its report prints one, and for a few of them a handful
- * of particulars (טופס 8's two registrations among them). The report title
+ * What a type carries is small — a stamp, and for the forms that are not the
+ * company's own the capacity it is signed in and the licence number where
+ * the form prints one, and for a few of them a handful of particulars
+ * (טופס 8's two registrations among them). Only the owner reaches this
+ * screen, for his own account or for an employee's. The report title
  * and fixed introduction that used to sit here were never filled in by
  * anybody and are gone; the printed report falls back to its defaults.
  */
 export default function SettingsType() {
   const navigate = useNavigate();
-  const { type } = useParams<{ type: string }>();
-  const { settings, setSettings, formatFor, patchFormat, save, saving } = useSettings();
+  // userId: the employee whose settings the owner is editing; none = his own.
+  const { type, userId } = useParams<{ type: string; userId?: string }>();
+  const { settings, setSettings, formatFor, patchFormat, save, saving, loadFailed } = useSettings(userId);
+  const back = userId ? `/admin/users/${userId}/settings` : "/settings";
 
   const known = SETTINGS_TYPES.some((t) => t.id === type);
   if (!known) {
-    navigate("/settings", { replace: true });
+    navigate(back, { replace: true });
     return null;
   }
   const id = type as SurveyType;
+  if (loadFailed) {
+    return (
+      <AppShell>
+        <PageHeader title={labelForType(id)} onBack={() => navigate(back)} backLabel="חזרה להגדרות" />
+        <p className="px-4 pt-10 text-center text-sm text-muted-foreground" dir="rtl">
+          ההגדרות של העובד לא נטענו. בדוק את החיבור ונסה שוב.
+        </p>
+      </AppShell>
+    );
+  }
   if (!settings) return null;
 
   const fmt = formatFor(id);
@@ -44,7 +58,8 @@ export default function SettingsType() {
 
   return (
     <AppShell>
-      <PageHeader title={labelForType(id)} onBack={() => navigate("/settings")} backLabel="חזרה להגדרות" />
+      <PageHeader title={labelForType(id)} subtitle={userId ? settings.consultantName || undefined : undefined}
+        onBack={() => navigate(back)} backLabel="חזרה להגדרות" />
 
       <div className="ds-stack px-4 pb-10 pt-4" dir="rtl">
         {/* The stamp every report of this type is signed with. טופס 8 has no
@@ -206,7 +221,9 @@ export default function SettingsType() {
           );
         })()}
 
-        {id !== "accessibility_form_8" && id !== "bus_stop_accessibility" && id !== "safety_controller" && (
+        {/* Only the forms that are not the company's own: on ours the stamp
+            carries the role, the certification and the licence number. */}
+        {id !== "accessibility_form_8" && id !== "bus_stop_accessibility" && usesCredentials(id) && (
           <>
             <Section title="בדוח" flush>
               <Row label="תפקיד / הסמכה">
