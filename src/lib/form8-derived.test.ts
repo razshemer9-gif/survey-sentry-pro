@@ -76,9 +76,9 @@ describe("the form's tables", () => {
   it("row 3 — receivers by the printed scale", () => {
     expect(hearingReceivers(500)).toBe(25);
     expect(hearingReceivers(1000)).toBe(50);
-    expect(hearingReceivers(2000)).toBe(80);
-    expect(hearingReceivers(10000)).toBe(320);
-    expect(hearingReceivers(15000)).toBe(370);
+    expect(hearingReceivers(2000)).toBe(110);
+    expect(hearingReceivers(10000)).toBe(350);
+    expect(hearingReceivers(15000)).toBe(470);
     expect(hearingReceivers(30)).toBe(2); // 1.5 rounds up
   });
 

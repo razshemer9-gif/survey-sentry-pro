@@ -52,9 +52,10 @@ export function derivedRowText(id: number, positions: number): string | null {
 // מורשה can overrule any figure by hand.
 //
 // The tables are read exactly as they are printed on the form:
-//   row 3 — receivers: up to 1,000 — 5%; up to 10,000 — 50 + 3% of those above
-//           1,000; above 10,000 — 320 + 1% of those above 10,000 (the steps of
-//           the scale meet: 50 at 1,000 and 320 at 10,000).
+//   row 3 — receivers: up to 1,000 — 5%; up to 10,000 — 3% of the whole
+//           audience + 50; above 10,000 — 1% of the whole audience + 320. The
+//           percentage is of everyone, not of those above the step: the owner
+//           confirmed that reading (13.12.2026; 2,000 people → 110).
 //   row 4 — special viewing positions: the table image in form8-data.
 //   row 5 — accessible toilets, by the count of row 4 (table 8.147).
 // A fraction always rounds up — a part of a position is a position.
@@ -79,8 +80,8 @@ export function attendanceFromText(text: string | undefined): number | null {
 /** Row 3 — personal receivers for the hearing-assistance system. */
 export function hearingReceivers(attendance: number): number {
   if (attendance <= 1000) return ceilDiv(attendance * 5, 100);
-  if (attendance <= 10000) return 50 + ceilDiv((attendance - 1000) * 3, 100);
-  return 320 + ceilDiv(attendance - 10000, 100);
+  if (attendance <= 10000) return 50 + ceilDiv(attendance * 3, 100);
+  return 320 + ceilDiv(attendance, 100);
 }
 
 /** Row 4 — special viewing positions, by the table printed in the form. */
