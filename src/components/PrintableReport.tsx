@@ -5,6 +5,7 @@ import { EDU_INSPECTION_TABLE } from "@/lib/edu-inspection-table";
 import { FORM8_REQUIREMENTS } from "@/lib/form8-data";
 import { itemPhotoLarge, itemPhotoNotes, itemPhotos } from "@/lib/item-photos";
 import { anySignature } from "@/lib/report-signature";
+import { printedReport } from "@/lib/finding-selection";
 import { ISRAEL_STATE_EMBLEM, MOLSA_HEADER_LOGO } from "@/lib/welfare-logos";
 import {
   ELEMENT_STABILITY_FOOTER,
@@ -142,7 +143,9 @@ const HeaderBanner = ({ src, alt = "" }: { src: string; alt?: string }) => (
   </div>
 );
 
-export const PrintableReport = forwardRef<HTMLDivElement, Props>(({ report, settings }, ref) => {
+export const PrintableReport = forwardRef<HTMLDivElement, Props>(({ report: fullReport, settings }, ref) => {
+  // An accessibility survey prints only the findings switched on for it.
+  const report = printedReport(fullReport);
   const surveyConfig = getSurveyType(report.surveyType);
   const fmt = getFormat(settings, report);
   // The stamp this report signs with. A stamp set for this report type, or

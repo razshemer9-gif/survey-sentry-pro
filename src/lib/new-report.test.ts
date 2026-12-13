@@ -42,7 +42,9 @@ describe("newReport", () => {
         estimatedCost: 0, suggestedCorrection: "יוצב שילוט", standardPart: "1" },
     ];
     const r = newReport("accessibility", saved);
-    expect(r.items).toEqual(saved);
+    // Everything the list carries, with each finding switched off until the
+    // consultant switches on the ones that apply — see finding-selection.
+    expect(r.items).toEqual(saved.map((it) => ({ ...it, included: false })));
   });
 
   it("falls back to the built-in list when the saved one is empty or absent", () => {
