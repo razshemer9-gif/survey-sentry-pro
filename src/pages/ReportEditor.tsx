@@ -38,7 +38,7 @@ import { EDU_INSPECTION_TABLE } from "@/lib/edu-inspection-table";
 import { safetyClauseDrafts } from "@/lib/general-safety";
 import { ELEMENT_STABILITY_DEFAULT_TERMS, ELEMENT_STABILITY_STABLE_ONLY_INDICES } from "@/lib/element-stability";
 import { FORM8_REQUIREMENTS } from "@/lib/form8-data";
-import { derivedRowText, viewingPositionsFromText } from "@/lib/form8-derived";
+import { form8HasSeats, withForm8Attendance, withForm8HasSeats, withForm8Requirement } from "@/lib/form8-derived";
 import { accessibilityScopeOf, accessibilityScopeLabel, scopeChecks, scopeFromChecks } from "@/lib/accessibility-scope";
 import { STANDARDS_DATA } from "@/lib/standards-data";
 import { reportIdentitySync } from "@/lib/report-identity";
@@ -775,9 +775,30 @@ export default function ReportEditor() {
                         <DateInput value={report.form8EventDate || ""} onChange={(v) => update({ form8EventDate: v })} />
                       </Field>
                       <Field label="מספר משתתפים / תפוסה">
-                        <Input value={report.form8Attendance || ""} onChange={(e) => update({ form8Attendance: e.target.value })} inputMode="numeric" />
+                        <Input
+                          value={report.form8Attendance || ""}
+                          onChange={(e) => {
+                            const next = withForm8Attendance(report, e.target.value);
+                            update({ form8Attendance: next.form8Attendance, form8Requirements: next.form8Requirements });
+                          }}
+                          inputMode="numeric"
+                        />
                       </Field>
                     </FieldPair>
+                    {/* The audience figure fills rows 3–7 of חלק ד' from the
+                        form's own tables; a row typed over by hand is kept. */}
+                    <CheckOption
+                      checked={form8HasSeats(report)}
+                      onChange={(v) => {
+                        const next = withForm8HasSeats(report, v);
+                        update({ form8HasSeats: next.form8HasSeats, form8Requirements: next.form8Requirements });
+                      }}
+                    >
+                      האירוע כולל מושבים
+                    </CheckOption>
+                    <p className="ds-hint">
+                      מספר המשתתפים ממלא אוטומטית בחלק ד' את סעיפים 3–7 (אמצעי הגברת קול, עמדות צפייה, תאים נגישים, מושבים מותאמים וחניות נגישות) לפי הטבלאות. אפשר לתקן כל סעיף ידנית, ותיקון ידני נשמר. באירוע ללא מושבים לא מחושבים מושבים מותאמים.
+                    </p>
                     <Field label="מס' פריט רישוי">
                       <Input value={report.form8LicenseItemNumber || ""} onChange={(e) => update({ form8LicenseItemNumber: e.target.value })} />
                     </Field>
@@ -1785,28 +1806,11 @@ export default function ReportEditor() {
             const requirements = report.form8Requirements?.length
               ? report.form8Requirements
               : Array.from({ length: 14 }, (_, i) => ({ id: i + 1, response: "" }));
-            // Rows 6 and 7 are one per viewing position, so they follow the
-            // count the consultant writes in row 4 — the row they fill in
-            // anyway, rather than a second field beside it. Changing that
-            // count rewrites both rows, by request: they are the same number
-            // in nearly every report, and the consultant edits the exception
-            // by hand afterwards. An edit therefore holds until the count in
-            // row 4 changes again.
-            const setRequirement = (id: number, response: string) => {
-              const rows = requirements.map((r) => (r.id === id ? { ...r, response } : r));
-              if (id !== 4) return update({ form8Requirements: rows });
-
-              const prev = viewingPositionsFromText(requirements.find((r) => r.id === 4)?.response ?? "");
-              const next = viewingPositionsFromText(response);
-              if (next === null || next === prev) return update({ form8Requirements: rows });
-
-              update({
-                form8Requirements: rows.map((r) => {
-                  const nextText = derivedRowText(r.id, next);
-                  return nextText === null ? r : { ...r, response: nextText };
-                }),
-              });
-            };
+            // Rows 5, 6 and 7 are counted from the viewing positions, so a new
+            // count typed in row 4 rewrites them (lib/form8-derived). The
+            // audience figure in חלק א' fills rows 3–7 the same way.
+            const setRequirement = (id: number, response: string) =>
+              update({ form8Requirements: withForm8Requirement(report, id, response).form8Requirements });
             return (
               <>
                 <Section title="חלק ג' — חוות הדעת" bodyClassName="space-y-3">
@@ -1843,10 +1847,8 @@ export default function ReportEditor() {
                   </p>
                   {requirements.map((req, i) => {
                     // Rows 4 and 5 carry the reference table from the source
-                    // DOCX. The consultant reads the row that applies and
-                    // writes the requirement themselves — the app does not
-                    // pick a row or compute a number, because the regulations
-                    // round in ways that need professional judgment.
+                    // DOCX, shown beside the figure calculated from it so the
+                    // מורשה can check the row and overrule it.
                     const def = FORM8_REQUIREMENTS[i];
                     return (
                     <div key={req.id} className="rounded-xl border border-border bg-background p-3 space-y-2">
@@ -1893,7 +1895,7 @@ export default function ReportEditor() {
                       />
                       {req.id === 4 && (
                         <p className="ds-hint">
-                          מספר העמדות שתכתוב כאן ממלא את סעיף 6 (מושבים מותאמים) וסעיף 7 (חניות נגישות). שינוי המספר כאן מעדכן אותם מחדש — עריכה ידנית שלהם נשמרת עד לשינוי הבא.
+                          המספר מחושב ממספר המשתתפים שבחלק א', ואפשר לתקן אותו כאן. מספר העמדות שכתוב כאן ממלא את סעיף 5 (תאים נגישים), סעיף 6 (מושבים מותאמים) וסעיף 7 (חניות נגישות). שינוי המספר כאן מעדכן אותם מחדש — עריכה ידנית שלהם נשמרת עד לשינוי הבא.
                         </p>
                       )}
                     </div>
