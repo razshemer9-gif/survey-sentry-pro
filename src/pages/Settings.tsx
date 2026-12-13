@@ -183,7 +183,7 @@ export default function Settings() {
               dir="ltr" inputMode="numeric" placeholder="000000000" />
           </Row>
         </Section>
-        <Hint>מודפסת רק בטופס 8, במבדק רווחה ובסקר תחנות אוטובוס. בדוחות של החברה היא לא מופיעה.</Hint>
+        <Hint>מודפסת רק בטופס 8 ובמבדק רווחה. בדוחות של החברה היא לא מופיעה.</Hint>
 
         <Button onClick={() => save()} disabled={saving} className="h-12 w-full gap-2 rounded-md text-base font-bold">
           <Save className="h-4 w-4" />

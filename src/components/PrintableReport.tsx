@@ -1229,8 +1229,9 @@ export const PrintableReport = forwardRef<HTMLDivElement, Props>(({ report, sett
           <Heading>פרטי מורשה נגישות</Heading>
           <div style={{ fontSize: 14, fontWeight: 700, marginBottom: 6 }}>1. פרטי מורשה הנגישות-מתו״ס</div>
           <DetailsTable>
-            <Pair a={["שם המורשה", expertName]} b={["מספר ת.ז.", report.busStopExpertId]} />
-            <Pair a={["מס׳ רישום בפנקס הרשם", report.busStopExpertRegistration]} b={["שם הפנקס", report.busStopExpertRegistry]} />
+            {/* The company's own template: no identity number, registration
+                number or register name — the stamp carries them. */}
+            <Cell span label="שם המורשה" value={expertName} />
             <Cell span label="כתובת" value={report.busStopExpertAddress} />
             <Pair a={["מספר טלפון", report.busStopExpertPhone]} b={["כתובת דואר אלקטרוני", report.busStopExpertEmail]} />
           </DetailsTable>

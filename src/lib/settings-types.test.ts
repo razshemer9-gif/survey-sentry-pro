@@ -124,7 +124,7 @@ describe("the list itself", () => {
 
 describe("which types ask for a role, certification and licence number", () => {
   it("not the company's own templates — the stamp carries them", () => {
-    for (const t of ["accessibility", "element_stability", "risk_survey", "general_safety", "safety_controller"] as const) {
+    for (const t of ["accessibility", "element_stability", "risk_survey", "general_safety", "safety_controller", "bus_stop_accessibility"] as const) {
       expect(usesCredentials(t)).toBe(false);
     }
     // A report saved before types existed is נגישות.
@@ -132,7 +132,7 @@ describe("which types ask for a role, certification and licence number", () => {
   });
 
   it("the forms that belong to the state or an organisation are left as they were", () => {
-    for (const t of ["welfare_inspection", "education_safety", "accessibility_form_8", "accessibility_form_8_event", "bus_stop_accessibility"] as const) {
+    for (const t of ["welfare_inspection", "education_safety", "accessibility_form_8", "accessibility_form_8_event"] as const) {
       expect(usesCredentials(t)).toBe(true);
       expect(COMPANY_TEMPLATE_TYPES).not.toContain(t);
     }

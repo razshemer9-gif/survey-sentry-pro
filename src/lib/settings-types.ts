@@ -20,7 +20,7 @@ export function labelForType(type: SurveyType): string {
 /**
  * The report types that are the company's own templates, as against a form
  * that belongs to the state or to an organisation (מבדק רווחה, טופס 8,
- * בטיחות מוסדות חינוך, תחנות אוטובוס), whose owner decides what is filled in.
+ * בטיחות מוסדות חינוך), whose owner decides what is filled in.
  *
  * On the company's own reports the stamp is enough — it carries the name,
  * the licence number and the certification — so these types neither ask for
@@ -30,6 +30,7 @@ export function labelForType(type: SurveyType): string {
  */
 export const COMPANY_TEMPLATE_TYPES: readonly SurveyType[] = [
   "accessibility", "element_stability", "risk_survey", "general_safety", "safety_controller",
+  "bus_stop_accessibility",
 ];
 
 /** Whether this type's settings ask for, and its report prints, the role /
@@ -74,7 +75,6 @@ function form8Registrations(settings: ConsultantSettings | null) {
  */
 export function isTypeConfigured(settings: ConsultantSettings | null, type: SurveyType): boolean {
   if (type === "accessibility_form_8" && form8Registrations(settings).some((r) => filled(r.value))) return true;
-  if (type === "bus_stop_accessibility" && filled(settings?.accessibilityMatosRegistration)) return true;
   const fmt = settings?.reportFormats?.[type] as unknown as Record<string, unknown> | undefined;
   if (!fmt) return false;
   return Object.entries(fmt).some(([key, value]) => {
@@ -100,9 +100,7 @@ export function typeFacts(settings: ConsultantSettings | null, type: SurveyType)
   if (type === "accessibility_form_8") {
     facts.push(...form8Registrations(settings));
   } else if (type === "bus_stop_accessibility") {
-    // Signed as מורשה נגישות מתו"ס, the register the form names.
     facts.push(
-      { label: 'מתו"ס', value: settings?.accessibilityMatosRegistration },
       { label: "סעיפים", value: fmt?.busStopRequirementsDefault ? `${fmt.busStopRequirementsDefault.length} סעיפים` : undefined },
     );
   } else if (type === "safety_controller") {

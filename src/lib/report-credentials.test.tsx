@@ -46,4 +46,17 @@ describe("role and licence number on the printed report", () => {
     expect(html).toContain(ROLE);
     expect(html).toContain(LICENCE);
   });
+
+  it("תחנות אוטובוס (a company template) prints no identity number or registration, even from an old report", () => {
+    const report = {
+      ...newReport("bus_stop_accessibility"), siteName: "אתר",
+      busStopExpertName: "NAME-MARKER-1", busStopExpertId: "ID-MARKER-2",
+      busStopExpertRegistration: "REG-MARKER-3", busStopExpertRegistry: "REGISTRY-MARKER-4",
+    };
+    const html = renderToStaticMarkup(<PrintableReport report={report} settings={settingsFor("bus_stop_accessibility")} />);
+    expect(html).toContain("NAME-MARKER-1");
+    for (const gone of ["ID-MARKER-2", "REG-MARKER-3", "REGISTRY-MARKER-4", "מספר ת.ז.", "שם הפנקס"]) {
+      expect(html).not.toContain(gone);
+    }
+  });
 });

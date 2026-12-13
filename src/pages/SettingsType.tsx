@@ -133,9 +133,9 @@ export default function SettingsType() {
         )}
 
         {/* סקר נגישות תחנות אוטובוס: everything the stops' reports share.
-            The inspector's name, identity number, telephone and e-mail are
-            the person's own and come from הגדרות; only what this survey adds
-            to them is here. */}
+            The inspector's name, telephone and e-mail are the person's own
+            and come from הגדרות; only what this survey adds to them is here.
+            It is the company's own template, so no registration is asked. */}
         {id === "bus_stop_accessibility" && (() => {
           const reqs: BusStopRequirement[] = fmt.busStopRequirementsDefault ?? BUS_STOP_DEFAULT_REQUIREMENTS.map((r) => ({ ...r }));
           const setReqs = (n: BusStopRequirement[]) => upd({ busStopRequirementsDefault: n });
@@ -148,20 +148,8 @@ export default function SettingsType() {
           };
           return (
             <>
-              <Section title='מורשה נגישות מתו"ס' flush>
-                {/* One value on the account — טופס 8 prints the same. */}
-                <Row label="מס׳ רישום בפנקס הרשם">
-                  <RowInput value={settings.accessibilityMatosRegistration ?? ""}
-                    onChange={(v) => setAccount({ accessibilityMatosRegistration: v || undefined })} dir="ltr" />
-                </Row>
-                <Row label="שם הפנקס">
-                  <RowInput value={settings.accessibilityMatosRegistry ?? ""}
-                    onChange={(v) => setAccount({ accessibilityMatosRegistry: v || undefined })}
-                    placeholder='מורשה נגישות מתו"ס ושירות' />
-                </Row>
-              </Section>
               <Hint>
-                השם, תעודת הזהות, הטלפון והדוא״ל נלקחים מ״הפרטים שלי״ בהגדרות, והכתובת מפרטי החברה.
+                השם, הטלפון והדוא״ל נלקחים מפרטי העובד בהגדרות, והכתובת מפרטי החברה.
               </Hint>
 
               <Section
@@ -223,7 +211,7 @@ export default function SettingsType() {
 
         {/* Only the forms that are not the company's own: on ours the stamp
             carries the role, the certification and the licence number. */}
-        {id !== "accessibility_form_8" && id !== "bus_stop_accessibility" && usesCredentials(id) && (
+        {id !== "accessibility_form_8" && usesCredentials(id) && (
           <>
             <Section title="בדוח" flush>
               <Row label="תפקיד / הסמכה">
