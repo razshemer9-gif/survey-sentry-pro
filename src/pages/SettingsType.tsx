@@ -9,7 +9,7 @@ import { PhotoPicker } from "@/components/PhotoPicker";
 import { Row, RowInput } from "@/components/settings/Rows";
 import { ChoiceGroup, Hint, PageHeader, Section, SectionAction } from "@/components/ds";
 import { useSettings } from "@/hooks/use-settings";
-import { hasSettingsScreen, LICENSE_TYPES, SETTINGS_TYPES, labelForType, usesCredentials } from "@/lib/settings-types";
+import { hasSettingsScreen, LICENSE_TYPES, SETTINGS_TYPES, labelForType, settingsSourceType, usesCredentials } from "@/lib/settings-types";
 import { ELEMENT_STABILITY_DEFAULT_TERMS } from "@/lib/element-stability";
 import { BUS_STOP_DEFAULT_REGULATION, BUS_STOP_DEFAULT_REQUIREMENTS, BusStopRequirement } from "@/lib/bus-stop";
 import { SurveyReportFormat, SurveyType } from "@/lib/types";
@@ -37,11 +37,13 @@ export default function SettingsType() {
     navigate(back, { replace: true });
     return null;
   }
-  const id = type as SurveyType;
+  const shown = type as SurveyType;
+  // טופס 8ב opens טופס 8's settings — see settingsSourceType.
+  const id = settingsSourceType(shown);
   if (loadFailed) {
     return (
       <AppShell>
-        <PageHeader title={labelForType(id)} onBack={() => navigate(back)} backLabel="חזרה להגדרות" />
+        <PageHeader title={labelForType(shown)} onBack={() => navigate(back)} backLabel="חזרה להגדרות" />
         <p className="px-4 pt-10 text-center text-sm text-muted-foreground" dir="rtl">
           ההגדרות של העובד לא נטענו. בדוק את החיבור ונסה שוב.
         </p>
@@ -59,10 +61,13 @@ export default function SettingsType() {
 
   return (
     <AppShell>
-      <PageHeader title={labelForType(id)} subtitle={userId ? settings.consultantName || undefined : undefined}
+      <PageHeader title={labelForType(shown)} subtitle={userId ? settings.consultantName || undefined : undefined}
         onBack={() => navigate(back)} backLabel="חזרה להגדרות" />
 
       <div className="ds-stack px-4 pb-10 pt-4" dir="rtl">
+        {shown !== id && (
+          <Hint>אלה אותן הגדרות של טופס 8 — שינוי כאן משנה גם שם.</Hint>
+        )}
         {/* The stamp every report of this type is signed with. טופס 8 has no
             block of its own and falls back to the first one set, so this is
             the only setting it has ever needed. */}

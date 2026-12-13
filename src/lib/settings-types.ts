@@ -10,6 +10,7 @@ import { ConsultantSettings, SurveyType } from "./types";
 export const SETTINGS_TYPES: { id: SurveyType; label: string }[] = [
   { id: "accessibility",        label: "נגישות" },
   { id: "accessibility_form_8", label: "טופס 8" },
+  { id: "accessibility_form_8b", label: "טופס 8 ב - אישור נגישות לרישוי עסקים" },
   { id: "element_stability",    label: "יציבות אלמנטים" },
   { id: "welfare_inspection",   label: "מבדק רווחה" },
   { id: "education_safety",     label: 'בטיחות מוסדות חינוך' },
@@ -25,6 +26,17 @@ export const SETTINGS_TYPES: { id: SurveyType; label: string }[] = [
  */
 export function hasSettingsScreen(type: string | undefined): boolean {
   return type === "risk_survey" || SETTINGS_TYPES.some((t) => t.id === type);
+}
+
+/**
+ * The type whose settings a type's screen shows and writes.
+ *
+ * טופס 8ב is signed by the same מורשה, with the same registrations and the
+ * same stamps, as טופס 8; its row opens those settings rather than a second
+ * copy of them that could drift apart (owner, 13.12.2026).
+ */
+export function settingsSourceType(type: SurveyType): SurveyType {
+  return type === "accessibility_form_8b" ? "accessibility_form_8" : type;
 }
 
 export function labelForType(type: SurveyType): string {
@@ -88,7 +100,8 @@ function form8Registrations(settings: ConsultantSettings | null) {
  * surveyType is the block's own name and is written whenever a block is
  * created, so it never counts as something the person set.
  */
-export function isTypeConfigured(settings: ConsultantSettings | null, type: SurveyType): boolean {
+export function isTypeConfigured(settings: ConsultantSettings | null, shown: SurveyType): boolean {
+  const type = settingsSourceType(shown);
   if (type === "accessibility_form_8" && form8Registrations(settings).some((r) => filled(r.value))) return true;
   const fmt = settings?.reportFormats?.[type] as unknown as Record<string, unknown> | undefined;
   if (!fmt) return false;
@@ -108,7 +121,8 @@ export interface TypeFact { label: string; value: string }
  * has been filled in is listed; the stamp is shown as a picture beside them,
  * not as a line.
  */
-export function typeFacts(settings: ConsultantSettings | null, type: SurveyType): TypeFact[] {
+export function typeFacts(settings: ConsultantSettings | null, shown: SurveyType): TypeFact[] {
+  const type = settingsSourceType(shown);
   const fmt = settings?.reportFormats?.[type];
   const facts: { label: string; value: string | undefined }[] = [];
 
