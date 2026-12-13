@@ -14,6 +14,7 @@ import { PhotoEditor } from "@/components/PhotoEditor";
 import { GoAssistant } from "@/components/GoAssistant";
 import { PdfPageStack } from "@/components/PdfPageStack";
 import { PrintableReport } from "@/components/PrintableReport";
+import { isIncluded, usesFindingSelection } from "@/lib/finding-selection";
 import { ReferencePhotoPicker } from "@/components/ReferencePhotoPicker";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -328,7 +329,12 @@ export default function ReportEditor() {
             ...r,
             items: [
               ...r.items,
-              r.surveyType === "bus_stop_accessibility" ? busStopExtraItem() : { id: uuid(), title: r.surveyType === "element_stability" || r.surveyType === "risk_survey" ? "" : "ממצא חדש", status: "non_compliant" as const, notes: "", estimatedCost: 0 },
+              r.surveyType === "bus_stop_accessibility" ? busStopExtraItem() : {
+                    id: uuid(), title: r.surveyType === "element_stability" || r.surveyType === "risk_survey" ? "" : "ממצא חדש", status: "non_compliant" as const, notes: "", estimatedCost: 0,
+                    // A finding added by hand to an accessibility survey is one
+                    // the consultant wants in the report, so it starts switched on.
+                    ...(usesFindingSelection(r.surveyType) && { included: true }),
+                  },
             ],
           }
         : r,
@@ -953,9 +959,14 @@ export default function ReportEditor() {
                     <Field label="תאריך המבדק">
                       <DateInput value={report.surveyDate} onChange={(v) => update({ surveyDate: v })} />
                     </Field>
+                    {/* A cover photo is no longer added to this report. One
+                        that an older report already carries stays, shown here
+                        only so that it can be taken off. */}
+                    {report.coverPhoto && (
                     <Field label="תמונת המוסד">
                       <PhotoPicker editable value={report.coverPhoto} onChange={(u) => update({ coverPhoto: u })} label="צרף תמונה" />
                     </Field>
+                    )}
                     <Field label="הערות כלליות (אופציונלי)">
                       <Textarea value={report.generalNotes || ""} onChange={(e) => update({ generalNotes: e.target.value })} rows={3} placeholder="הערות שיופיעו לפני פירוט הממצאים" />
                     </Field>
@@ -1048,7 +1059,7 @@ export default function ReportEditor() {
           {report.surveyType !== "accessibility_form_8" && report.surveyType !== "accessibility_form_8_event" && (
           <>
           {report.surveyType !== "bus_stop_accessibility" && report.surveyType !== "safety_controller" && (
-          <SectionHeading count={report.items.length} className="pt-2">
+          <SectionHeading count={isAccessibilityReport ? report.items.filter(isIncluded).length : report.items.length} className="pt-2">
             {report.surveyType === "element_stability" ? "אלמנטים"
               : report.surveyType === "risk_survey" ? "מפגעים"
               : "ממצאים"}
@@ -1399,17 +1410,43 @@ export default function ReportEditor() {
             }
             const fieldPhotos = itemPhotos(item);
             const fieldLarge = itemPhotoLarge(item);
+            // Accessibility survey: each finding is switched on or off for
+            // this report, and only the ones switched on are printed. The
+            // number is the one the finding carries in the PDF.
+            const selectable = isAccessibilityReport;
+            const included = isIncluded(item);
+            const printedNumber = selectable
+              ? report.items.slice(0, idx + 1).filter(isIncluded).length
+              : idx + 1;
             return (
-              <div key={item.id} data-item-id={item.id} className="rounded-2xl border border-border border-r-4 border-r-destructive bg-card shadow-soft animate-fade-in overflow-hidden">
+              <div key={item.id} data-item-id={item.id} className={cn(
+                "rounded-2xl border border-border border-r-4 bg-card shadow-soft animate-fade-in overflow-hidden",
+                selectable && !included ? "border-r-border" : "border-r-destructive",
+              )}>
 
                 {/* ── Template data: the finding as the template words it ── */}
                 <div className="px-4 pt-3 pb-3 bg-muted/30 border-b border-border/60">
+                  {selectable ? (
+                    <label className="mb-1 flex min-h-[44px] cursor-pointer select-none items-center gap-2.5">
+                      <input
+                        type="checkbox"
+                        checked={included}
+                        onChange={(e) => updateItem(item.id, { included: e.target.checked })}
+                        className="h-5 w-5 shrink-0 accent-primary"
+                        aria-label={`כלול בדוח: ${item.title || "ממצא ללא כותרת"}`}
+                      />
+                      <span className="text-xs font-semibold text-muted-foreground">
+                        {included ? `ממצא ${printedNumber}` : "לא נכלל בדוח"}
+                      </span>
+                    </label>
+                  ) : (
                   <div className="flex items-start justify-between gap-2 mb-1">
                     <span className="text-xs font-semibold text-muted-foreground">ממצא {idx + 1}</span>
                     <button onClick={() => removeItem(item.id)} className="text-muted-foreground hover:text-destructive -mt-0.5" aria-label="מחק">
                       <Trash2 className="h-4 w-4" />
                     </button>
                   </div>
+                  )}
                   {!item.notes ? (
                     <input
                       value={item.title}
@@ -1453,6 +1490,10 @@ export default function ReportEditor() {
                 </div>
 
                 {/* ── Client-specific (editable) ── */}
+                {/* A finding not switched on has nothing to fill in yet. What
+                    was already filled in is kept, and shown again once it is
+                    switched back on. */}
+                {(!selectable || included) && (
                 <div className="px-4 py-3 space-y-3">
                   {/* A finding can carry as many photos as the consultant
                       took of it. Append mode: each one joins the others. */}
@@ -1589,6 +1630,7 @@ export default function ReportEditor() {
                   </div>
                   )}
                 </div>
+                )}
 
               </div>
             );
@@ -2230,8 +2272,10 @@ export default function ReportEditor() {
                   value={report.eduApprovalStatus}
                   onChange={(v) => update({ eduApprovalStatus: v })}
                   options={[
-                    { value: "approve", tone: "positive", label: "ע״פ המבדק והערכת הסיכונים אין במוסד מפגעים בקדימות 0 ו-1 המהווים סכנה ברורה ומיידית לפגיעה באדם במגע מקרי או לא מכוון.\nפערים שנתגלו בקדימות 2, יוסרו באחריות הרשות/בעלות במסגרת תכנית שנתית/רב שנתית." },
-                    { value: "reject", tone: "negative", label: "ע״פ המבדק והערכת הסיכונים יש במוסד מפגעים בקדימות 0 ו-1 המהווים סכנה ברורה ומיידית לפגיעה באדם במגע מקרי או לא מכוון.\nפערים שנתגלו בקדימות 2, יוסרו באחריות הרשות/בעלות במסגרת תכנית שנתית/רב שנתית." },
+                    // Short labels for whoever fills the report in; the printed
+                    // report carries the full sentence — see PrintableReport.
+                    { value: "approve", tone: "positive", label: "אין מפגעים" },
+                    { value: "reject", tone: "negative", label: "יש מפגעים" },
                   ] as const}
                 />
               </Field>

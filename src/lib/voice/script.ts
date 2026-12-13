@@ -437,7 +437,7 @@ function educationSafety(): ScriptStep[] {
     text("authorityParticipants", "משתתפים מטעם הרשות", "מי השתתף מטעם הרשות?"),
     surveyDate("תאריך המבדק"),
     text("generalNotes", "הערות כלליות", "אפשר לדלג. יש הערות כלליות לפני הממצאים?", { sentence: true }),
-    safetyFindings({ documentation: false, cost: true, cover: true }),
+    safetyFindings({ documentation: false, cost: true, cover: false }),
     text("eduNotes", "הערות", "אפשר לדלג. יש הערות לסיכום הדוח?", { sentence: true }),
     choice(
       "eduApprovalStatus",

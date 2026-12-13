@@ -150,6 +150,10 @@ export interface ChecklistItem {
   /** בקר בטיחות: the form's נושא the row stands under (title is its תת
    *  נושא). See lib/safety-controller. */
   topic?: string;
+  /** סקר נגישות מתו"ס ושירות: whether the finding was switched on for this
+   *  report. Only `false` leaves it out of the printed report; unset — every
+   *  finding written before the checkbox — is in. See lib/finding-selection. */
+  included?: boolean;
 }
 
 export interface ChecklistTemplate {
