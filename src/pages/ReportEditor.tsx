@@ -1,6 +1,6 @@
 import { reportDisplayNameOr } from "@/lib/report-name";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { createPortal } from "react-dom";
+import { createPortal, flushSync } from "react-dom";
 import { useNavigate, useParams } from "react-router-dom";
 import { AlertTriangle, ArrowRight, Check, Download, RotateCcw, Eye, FileDown, Images, Loader2, Plus, RotateCw, Save, Search, Share2, Trash2, X } from "lucide-react";
 import { v4 as uuid } from "uuid";
@@ -47,7 +47,7 @@ import { accessibilityScopeOf, accessibilityScopeLabel, scopeChecks, scopeFromCh
 import { STANDARDS_DATA } from "@/lib/standards-data";
 import { reportIdentitySync } from "@/lib/report-identity";
 import { settingsAccountFor } from "@/lib/report-author-settings";
-import { getReport, loadCompanySafetyClauses, loadUserSettings, saveCompanySafetyClauses, saveReferencePhotos, saveReport } from "@/lib/storage";
+import { getReport, loadCompanySafetyClauses, loadUserSettings, loadUserSettingsResult, saveCompanySafetyClauses, saveReferencePhotos, saveReport } from "@/lib/storage";
 import { isDirty } from "@/lib/offline-db";
 import { subscribeSyncStatus } from "@/lib/sync-engine";
 import { importWithReload } from "@/lib/dynamic-import";
@@ -150,9 +150,16 @@ export default function ReportEditor() {
   const autoSaveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const isFirstLoad = useRef(true);
 
+  // Accounts whose settings did not arrive at all: the server did not answer
+  // and this device keeps no copy. A report is not produced from those — see
+  // handleGenerate.
+  const settingsMissing = useRef<Record<string, boolean>>({});
   useEffect(() => {
     if (!user) return;
-    loadUserSettings(user.id).then((s) => { setSettings(s); setSettingsLoaded(true); });
+    loadUserSettingsResult(user.id).then(({ settings: s, source }) => {
+      settingsMissing.current[user.id] = source === "none";
+      setSettings(s); setSettingsLoaded(true);
+    });
   }, [user]);
 
   // The report is printed with its author's הגדרות, not with those of
@@ -167,7 +174,11 @@ export default function ReportEditor() {
   useEffect(() => {
     if (!foreignAccount) return;
     let stale = false;
-    loadUserSettings(foreignAccount).then((s) => { if (!stale) setForeignSettings({ id: foreignAccount, settings: s }); });
+    loadUserSettingsResult(foreignAccount).then(({ settings: s, source }) => {
+      if (stale) return;
+      settingsMissing.current[foreignAccount] = source === "none";
+      setForeignSettings({ id: foreignAccount, settings: s });
+    });
     return () => { stale = true; };
   }, [foreignAccount]);
   const foreignReady = !!foreignAccount && foreignSettings?.id === foreignAccount;
@@ -514,6 +525,23 @@ export default function ReportEditor() {
     }
     setGenerating(true);
     try {
+      // The name and the stamp come from הגדרות. If those have not arrived —
+      // still on their way, or the server did not answer and nothing is kept
+      // on this device — ask once more, patiently, and do not produce a
+      // report without them: it would go out unsigned and with no inspector's
+      // name, and nothing on screen would say so (owner, 14.12.2026).
+      if (user && settingsAccount && (!reportSettingsReady || settingsMissing.current[settingsAccount])) {
+        const { settings: fresh, source } = await loadUserSettingsResult(settingsAccount, 20_000);
+        if (source === "none") {
+          toast.error("ההגדרות (שם הבודק והחותמת) לא נטענו — בדוק חיבור לאינטרנט ונסה שוב. הדוח לא הופק.");
+          return;
+        }
+        settingsMissing.current[settingsAccount] = false;
+        flushSync(() => {
+          if (settingsAccount === user.id) { setSettings(fresh); setSettingsLoaded(true); }
+          else setForeignSettings({ id: settingsAccount, settings: fresh });
+        });
+      }
       // Load the heavy PDF engine on demand (kept out of the initial bundle).
       const [{ generateReportPdf }] = await Promise.all([
         importWithReload(() => import("@/lib/pdf-generate")),

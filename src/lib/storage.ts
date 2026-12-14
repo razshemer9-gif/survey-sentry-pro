@@ -519,28 +519,51 @@ export async function saveCompanySafetyClauses(clauses: string[]): Promise<void>
  * no longer silently hands the report blank defaults, printing it without the
  * consultant's stamp or company name. See ./settings-cache.
  */
-export async function loadUserSettings(userId: string): Promise<ConsultantSettings> {
+/**
+ * The settings, and where they came from: the server, the copy kept on this
+ * device, or neither. "none" means the server did not answer and nothing is
+ * kept here — the bare defaults, with no name and no stamp. A report must not
+ * be issued from those as though they were the consultant's (owner,
+ * 14.12.2026: a stability report went out with neither). An account that has
+ * no settings row at all is a real answer and counts as "server".
+ */
+export type SettingsSource = "server" | "cache" | "none";
+
+export async function loadUserSettingsResult(
+  userId: string,
+  timeoutMs = 6000,
+): Promise<{ settings: ConsultantSettings; source: SettingsSource }> {
   try {
     // A timeout, because a phone with one bar should fall back to the local
     // copy rather than keep the report waiting for its stamp.
-    const row = await withTimeout<{ settings?: ConsultantSettings } | null>(
+    const answer = await withTimeout<{ settings?: ConsultantSettings } | null | "no-answer">(
       (async () => {
-        const { data } = await supabase
-          .from("user_settings").select("settings").eq("user_id", userId).single();
+        const { data, error } = await supabase
+          .from("user_settings").select("settings").eq("user_id", userId).maybeSingle();
+        if (error) return "no-answer" as const;
         return data as { settings?: ConsultantSettings } | null;
       })(),
-      6000,
-      null,
+      timeoutMs,
+      "no-answer",
     );
-    const remote = row?.settings;
-    if (remote) {
-      cacheSettings(userId, remote);
-      return resolveSettings(remote, null);
+    if (answer !== "no-answer") {
+      const remote = answer?.settings;
+      if (remote) {
+        cacheSettings(userId, remote);
+        return { settings: resolveSettings(remote, null), source: "server" };
+      }
+      const kept = cachedSettings(userId);
+      return { settings: resolveSettings(null, kept), source: kept ? "cache" : "server" };
     }
   } catch {
-    // Offline, slow, or no row yet — fall back to the copy we kept.
+    // Offline or slow — fall back to the copy we kept.
   }
-  return resolveSettings(null, cachedSettings(userId));
+  const kept = cachedSettings(userId);
+  return { settings: resolveSettings(null, kept), source: kept ? "cache" : "none" };
+}
+
+export async function loadUserSettings(userId: string): Promise<ConsultantSettings> {
+  return (await loadUserSettingsResult(userId)).settings;
 }
 
 /**
