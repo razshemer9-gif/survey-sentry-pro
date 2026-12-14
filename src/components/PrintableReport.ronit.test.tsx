@@ -44,7 +44,7 @@ describe("the printed קונסטרוקציה- חוות רונית", () => {
     const c = dom(report({ ronitTopicsOff: [6], ronitElectricianStatus: "number", ronitElectricianApproval: "E-77" }));
     expect(c.querySelectorAll('[data-ronit-topic="on"]')).toHaveLength(10);
     const off = Array.from(c.querySelectorAll('[data-ronit-topic="off"]'));
-    expect(off.map((e) => e.textContent)).toEqual(["7.תאורת התמצאות.", "11.אישור מפעיל גז – לא רלוונטי."]);
+    expect(off.map((e) => e.textContent)).toEqual(["7.תאורת התמצאות.", "11.אישור טכנאי גז – לא רלוונטי."]);
     expect(off[0].querySelector("svg")).toBeNull();
     expect(c.textContent).toContain("שמספרו E-77");
   });

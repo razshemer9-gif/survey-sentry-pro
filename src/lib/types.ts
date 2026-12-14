@@ -294,7 +294,7 @@ export interface SurveyReport {
   ronitElectricianStatus?: "not_relevant" | "pending" | "number";
   ronitElectricianApproval?: string; // מס' אישור חשמלאי מוסמך / מהנדס חשמל
   ronitGasStatus?: "not_relevant" | "pending" | "number";
-  ronitGasApproval?: string;        // מס' אישור מפעיל גז
+  ronitGasApproval?: string;        // מס' אישור טכנאי גז
   ronitElements?: { id: string; text: string }[]; // the structures and additions inspected
   ronitStageCapacity?: string;      // תפוסת קהל על הבמה
   ronitValidDates?: string;         // תוקף הבדיקה: the dates, as typed

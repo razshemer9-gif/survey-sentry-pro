@@ -2164,7 +2164,7 @@ export default function ReportEditor() {
                       tick beside each in the report follows the answer. */}
                   {([
                     { which: "electrician", label: "אישור חשמלאי מוסמך / מהנדס חשמל", statusKey: "ronitElectricianStatus", numberKey: "ronitElectricianApproval" },
-                    { which: "gas", label: "אישור מפעיל גז", statusKey: "ronitGasStatus", numberKey: "ronitGasApproval" },
+                    { which: "gas", label: "אישור טכנאי גז", statusKey: "ronitGasStatus", numberKey: "ronitGasApproval" },
                   ] as const).map(({ which, label, statusKey, numberKey }) => {
                     const a = ronitApproval(report, which);
                     return (
