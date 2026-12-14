@@ -16,6 +16,37 @@ export const RONIT_STABILITY_TITLE = "דוח בדיקת יציבות אלמנט�
 export const RONIT_BLANK = "__________";
 const fill = (v: string | undefined) => v?.trim() || RONIT_BLANK;
 
+// ── What was typed in, marked so that it can be printed in bold ─────────────
+// Everything a person fills in on the report has to stand out from the form's
+// fixed wording, and the dates more than the rest (owner, 14.12.2026). The
+// text stays plain strings; with `mark` on, each typed value is wrapped in a
+// pair of private-use characters that `ronitSegments` turns back into pieces.
+const MARK_VALUE = "\uE000";
+const MARK_DATE = "\uE002";
+const MARK_END = "\uE001";
+
+export interface RonitSegment {
+  text: string;
+  /** Typed in by whoever wrote the report, not part of the form's wording. */
+  entered: boolean;
+  /** A typed-in date or period of validity. */
+  date: boolean;
+}
+
+/** A clause as pieces: the form's wording, and the values typed into it. */
+export function ronitSegments(text: string): RonitSegment[] {
+  const out: RonitSegment[] = [];
+  const re = new RegExp(`([${MARK_VALUE}${MARK_DATE}])([^${MARK_END}]*)${MARK_END}`, "g");
+  let at = 0;
+  for (let m = re.exec(text); m; m = re.exec(text)) {
+    if (m.index > at) out.push({ text: text.slice(at, m.index), entered: false, date: false });
+    if (m[2]) out.push({ text: m[2], entered: true, date: m[1] === MARK_DATE });
+    at = m.index + m[0].length;
+  }
+  if (at < text.length) out.push({ text: text.slice(at), entered: false, date: false });
+  return out;
+}
+
 export interface RonitText {
   /** The clauses of "אישור תוכניות". */
   plans: string[];
@@ -56,9 +87,11 @@ export function ronitApproval(report: ApprovalFields, which: "electrician" | "ga
   return { status, number };
 }
 
-function approvalText(subject: string, a: { status: RonitApprovalStatus; number: string }): string {
-  if (a.status === "number") return `${subject} שמספרו ${fill(a.number)}`;
-  return `${subject} – ${a.status === "pending" ? "טרם התקבל אישור" : "לא רלוונטי"}.`;
+type Marker = (v: string | undefined, kind?: "date") => string;
+
+function approvalText(subject: string, a: { status: RonitApprovalStatus; number: string }, val: Marker): string {
+  if (a.status === "number") return `${subject} שמספרו ${val(a.number)}`;
+  return `${subject} – ${val(a.status === "pending" ? "טרם התקבל אישור" : "לא רלוונטי")}.`;
 }
 
 /**
@@ -85,12 +118,12 @@ export function ronitTopicPatch(report: Pick<SurveyReport, "ronitTopicsOff">, i:
  * first page. The period is typed once and both pages print it, so the two
  * can never disagree.
  */
-export function ronitValidity(report: Pick<SurveyReport, "ronitValidDates" | "ronitValidUntilHour">) {
+export function ronitValidity(report: Pick<SurveyReport, "ronitValidDates" | "ronitValidUntilHour">, val: Marker = fill) {
   const dates = report.ronitValidDates?.trim();
   const hour = report.ronitValidUntilHour?.trim();
   const derived = dates ? (hour ? `${dates} עד השעה ${hour}` : dates) : "";
   return {
-    inspection: `תוקף הבדיקה הינו לתאריכים ${fill(dates)} ועד לשעה ${fill(hour)}.`,
+    inspection: `תוקף הבדיקה הינו לתאריכים ${val(dates, "date")} ועד לשעה ${val(hour, "date")}.`,
     approval: derived,
   };
 }
@@ -107,8 +140,15 @@ export function ronitText(
     "ronitCapacity" | "ronitStageCapacity" | "ronitTopicsOff" | "ronitBusinessNumber"
     | "ronitValidDates" | "ronitValidUntilHour"> & Partial<ApprovalFields>,
   dates: { visitDate?: string; policeDate?: string } = {},
+  /** `mark` wraps each typed-in value for `ronitSegments`; see there. */
+  { mark = false }: { mark?: boolean } = {},
 ): RonitText {
-  const capacity = fill(report.ronitCapacity);
+  const val: Marker = (v, kind) => {
+    const t = v?.trim();
+    if (!t) return RONIT_BLANK;
+    return mark ? `${kind === "date" ? MARK_DATE : MARK_VALUE}${t}${MARK_END}` : t;
+  };
+  const capacity = val(report.ronitCapacity);
   const topics = [
     `תפוסת קהל – סך הכול כמות מבקרים מותרת ${capacity} איש.`,
     "יציאות חירום (מספר, רוחב וכיווני פתיחה).",
@@ -119,8 +159,8 @@ export function ronitText(
     "תאורת התמצאות.",
     "מערכת כריזה וספק כוח עצמאי.",
     "שילוט יציאה.",
-    approvalText("אישור חשמלאי מוסמך/מהנדס חשמל", ronitApproval(report, "electrician")),
-    approvalText("אישור טכנאי גז", ronitApproval(report, "gas")),
+    approvalText("אישור חשמלאי מוסמך/מהנדס חשמל", ronitApproval(report, "electrician"), val),
+    approvalText("אישור טכנאי גז", ronitApproval(report, "gas"), val),
     "כל מערכות החשמל באתר בכפוף לאישור חשמל בלבד.",
   ];
   return {
@@ -128,12 +168,12 @@ export function ronitText(
       "המקום נבדק באזורים המיועדים לאירוח קהל.",
       // The business number is rarely filled in; without one the clause
       // reads as the form does, with its dash.
-      `הריני לאשר כי התוכניות לעסק אשר פרטיו רשומים לעיל, ואשר מספרו הינו ${report.ronitBusinessNumber?.trim() || "–"} (להלן תוכניות העסק), עונות על כל הדרישות הקבועות בדיני התכנון והבניה בכל הקשור לנושאים המפורטים: תפוסת קהל, יציאות חירום (מספר ורוחב, מנעולי בהלה, כיווני פתיחה), כניסות, תאורת התמצאות, מערכת כריזה ושילוט.`,
-      `תוכניות העסק עונות לתנאים שנקבעו ביום ${fill(dates.policeDate)}, ע"י נותן האישור המשטרתי לעסק האמור בנושאים שפורטו בס"ק (1) (להלן – תנאי המשטרה).`,
+      `הריני לאשר כי התוכניות לעסק אשר פרטיו רשומים לעיל, ואשר מספרו הינו ${report.ronitBusinessNumber?.trim() ? val(report.ronitBusinessNumber) : "–"} (להלן תוכניות העסק), עונות על כל הדרישות הקבועות בדיני התכנון והבניה בכל הקשור לנושאים המפורטים: תפוסת קהל, יציאות חירום (מספר ורוחב, מנעולי בהלה, כיווני פתיחה), כניסות, תאורת התמצאות, מערכת כריזה ושילוט.`,
+      `תוכניות העסק עונות לתנאים שנקבעו ביום ${val(dates.policeDate, "date")}, ע"י נותן האישור המשטרתי לעסק האמור בנושאים שפורטו בס"ק (1) (להלן – תנאי המשטרה).`,
       "תוכניות העסק עונות לתנאים (כפי שמופיעים בתנאי המשטרה לפריט 7.7 ה' צו רישוי עסקים).",
     ],
     execution: [
-      `הריני לאשר כי ביום ${fill(dates.visitDate)} ביקרתי בעסק האמור ומצאתי כי הוא תואם את תוכניות העסק שאושרו על ידי ואת תנאי המשטרה, ואני מאשר כי התוספות שהותקנו ומפורטות ברשימה, הותקנו כיאות ואינן גורעות מבטיחות הקהל.`,
+      `הריני לאשר כי ביום ${val(dates.visitDate, "date")} ביקרתי בעסק האמור ומצאתי כי הוא תואם את תוכניות העסק שאושרו על ידי ואת תנאי המשטרה, ואני מאשר כי התוספות שהותקנו ומפורטות ברשימה, הותקנו כיאות ואינן גורעות מבטיחות הקהל.`,
       'יש לבצע בדייקנות את כל הנדרש בנושא בטיחות האתר על פי התוכנית שהוגשה ותוכננה ע"י גורמי בטיחות, כל סטייה מהתוכנית תחשב כהפרה ואישור זה יאבד מתוקפו.',
       "להלן הנושאים לגביהם מתייחס אישור זה (סמן V במקומות המתאימים):",
     ],
@@ -148,9 +188,9 @@ export function ronitText(
       "אין לעשות כל שינוי במבנים אלא בידיעת הבודק ובאישורו, כל שינוי שייעשה ללא אישור יהיה באחריות המזמין בלבד ותוקף האישור יבוטל.",
       "האישור מתייחס לבטיחות המשתמשים וליציבות האלמנטים ההנדסיים בכלל.",
       "מובהר בזאת כי האישור שנמסר הינו עבור השירות שהתבקש בלבד ונכון לרגע הבדיקה בלבד.",
-      `תפוסת קהל על הבמה הינה ${fill(report.ronitStageCapacity)} איש.`,
+      `תפוסת קהל על הבמה הינה ${val(report.ronitStageCapacity)} איש.`,
       "המתקנים נמצאו מורכבים באופן יציב.",
-      ronitValidity(report).inspection,
+      ronitValidity(report, val).inspection,
     ],
     closing: [
       "המקום נבדק באזורים המיועדים לקהל.",

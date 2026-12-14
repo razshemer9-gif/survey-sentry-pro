@@ -19,7 +19,7 @@ import {
 import { ELEMENT_STABILITY_HEADER_BANNER_APPROVAL, ELEMENT_STABILITY_HEADER_BANNER_SURVEY } from "@/lib/element-stability-banner";
 import { PLAYGROUND_HEADER_BANNER } from "@/lib/playground-banner";
 import { PLAY_BLANK, PLAY_EDITION, PLAY_INSPECTOR_ROLE, PLAY_PARTS, PLAY_SEVERITY_LABELS, PLAY_STANDARD, playCertificateNumber, playDate, playDefectRows, playFacilityRows, playKind, playParts, playSpecification, playText } from "@/lib/playground";
-import { RONIT_BLANK, RONIT_PROFESSIONS, RONIT_REGISTRIES, RONIT_STABILITY_TITLE, RONIT_TITLE, RONIT_VENUE, ronitConsultant, ronitElementRows, ronitText, ronitValidity } from "@/lib/ronit-farm";
+import { RONIT_BLANK, RONIT_PROFESSIONS, RONIT_REGISTRIES, RONIT_STABILITY_TITLE, RONIT_TITLE, RONIT_VENUE, ronitConsultant, ronitElementRows, ronitSegments, ronitText, ronitValidity } from "@/lib/ronit-farm";
 import { GENERAL_SAFETY_HEADER_BANNER_APPROVAL, GENERAL_SAFETY_HEADER_BANNER_SURVEY } from "@/lib/general-safety-banner";
 import { formatValidUntil, safetyClauses, safetyFencingNote, splitItems } from "@/lib/general-safety";
 import { printableHazards, RISK_SURVEY_DEFAULT_FENCING_NOTE, RISK_SURVEY_SUBTITLE, riskApprovals, riskDisclaimers } from "@/lib/risk-survey";
@@ -1496,7 +1496,7 @@ export const PrintableReport = forwardRef<HTMLDivElement, Props>(({ report: full
     const text = ronitText(report, {
       visitDate: report.surveyDate ? formatHebrewDate(report.surveyDate) : undefined,
       policeDate: report.ronitPoliceTermsDate ? formatHebrewDate(report.ronitPoliceTermsDate) : undefined,
-    });
+    }, { mark: true });
     const validity = ronitValidity(report);
     const consultant = ronitConsultant(fmt);
     const elements = ronitElementRows(report);
@@ -1515,10 +1515,24 @@ export const PrintableReport = forwardRef<HTMLDivElement, Props>(({ report: full
         {children}
       </h3>
     );
-    const Line = ({ label, value, bold }: { label: string; value?: string; bold?: boolean }) => (
+    // Whatever was typed into the report prints in bold, so that it stands
+    // out from the form's fixed wording; a date is underlined as well
+    // (owner, 14.12.2026).
+    const enteredStyle: React.CSSProperties = { fontWeight: 800 };
+    const dateStyle: React.CSSProperties = { fontWeight: 800, textDecoration: "underline", textUnderlineOffset: 2 };
+    const Rich = ({ text: t }: { text: string }) => (
+      <>
+        {ronitSegments(t).map((s, i) => s.entered
+          ? <span key={i} data-ronit-entered={s.date ? "date" : "value"} style={s.date ? dateStyle : enteredStyle}>{s.text}</span>
+          : <React.Fragment key={i}>{s.text}</React.Fragment>)}
+      </>
+    );
+    const Line = ({ label, value, date }: { label: string; value?: string; date?: boolean }) => (
       <div style={{ display: "flex", alignItems: "baseline", gap: 6, marginBottom: 5, fontSize: 13.5 }}>
         <span style={{ fontWeight: 700, flexShrink: 0 }}>{label}:</span>
-        <span style={{ fontWeight: bold ? 700 : 400, unicodeBidi: "plaintext" }}>{value?.trim() || RONIT_BLANK}</span>
+        {value?.trim()
+          ? <span data-ronit-entered={date ? "date" : "value"} style={{ ...(date ? dateStyle : enteredStyle), unicodeBidi: "plaintext" }}>{value.trim()}</span>
+          : <span>{RONIT_BLANK}</span>}
       </div>
     );
     const Clauses = ({ items }: { items: string[] }) => (
@@ -1526,7 +1540,7 @@ export const PrintableReport = forwardRef<HTMLDivElement, Props>(({ report: full
         {items.map((t, i) => (
           <div key={i} data-pdf-no-break="" style={{ display: "flex", alignItems: "flex-start", gap: 8, marginBottom: 4, fontSize: 13, lineHeight: 1.6 }}>
             <span style={{ flexShrink: 0, fontWeight: 700, minWidth: 20, color: accent }}>{i + 1}.</span>
-            <span style={{ flex: 1, whiteSpace: "pre-wrap", unicodeBidi: "plaintext" }}>{t}</span>
+            <span style={{ flex: 1, whiteSpace: "pre-wrap", unicodeBidi: "plaintext" }}><Rich text={t} /></span>
           </div>
         ))}
       </div>
@@ -1560,37 +1574,39 @@ export const PrintableReport = forwardRef<HTMLDivElement, Props>(({ report: full
         <section style={{ padding: "10px 56px 28px", background: "#fff" }}>
           {/* ── Page 1: the consultant's approval ── */}
           <Heading first>{RONIT_TITLE}</Heading>
-          <Line label="שם בעל העסק" value={RONIT_VENUE} bold />
-          <Line label="כתובת האירוע" value={RONIT_VENUE} bold />
+          <Line label="שם בעל העסק" value={RONIT_VENUE} />
+          <Line label="כתובת האירוע" value={RONIT_VENUE} />
 
           <SubHeading>אישור תוכניות</SubHeading>
           <Clauses items={text.plans} />
 
           <SubHeading>אישור ביצוע</SubHeading>
           <Clauses items={text.execution} />
-          {/* Two columns of six, read down the right-hand one first: in one
-              column the consultant's details fell onto a page of their own. */}
-          <div style={{ paddingRight: 28, marginTop: 2, display: "grid", gridTemplateColumns: "1.12fr 1fr", gridTemplateRows: "repeat(6, auto)", gridAutoFlow: "column", columnGap: 16 }}>
+          {/* One under the other, 1 to 12 in order — not six beside six
+              (owner, 14.12.2026). */}
+          <div style={{ paddingRight: 28, marginTop: 2 }}>
             {text.topics.map((t, i) => (
-              <div key={i} data-ronit-topic={t.checked ? "on" : "off"} style={{ display: "flex", alignItems: "flex-start", gap: 7, marginBottom: 2, fontSize: 13, lineHeight: 1.55 }}>
+              <div key={i} data-pdf-no-break="" data-ronit-topic={t.checked ? "on" : "off"} style={{ display: "flex", alignItems: "flex-start", gap: 7, marginBottom: 1, fontSize: 13, lineHeight: 1.5 }}>
                 <Tick checked={t.checked} />
                 <span style={{ flexShrink: 0, minWidth: 22, fontWeight: 700 }}>{i + 1}.</span>
-                <span style={{ flex: 1, unicodeBidi: "plaintext" }}>{t.text}</span>
+                <span style={{ flex: 1, unicodeBidi: "plaintext" }}><Rich text={t.text} /></span>
               </div>
             ))}
           </div>
 
           <div data-pdf-no-break="">
             <SubHeading>פרטי יועץ בטיחות</SubHeading>
-            <Line label="שם ומשפחה" value={inspectorName} bold />
-            <Line label="מספר תעודת זהות" value={report.ronitConsultantId} bold />
-            <Line label="סלולארי" value={report.ronitConsultantPhone} bold />
+            <Line label="שם ומשפחה" value={inspectorName} />
+            <Line label="מספר תעודת זהות" value={report.ronitConsultantId} />
+            <Line label="סלולארי" value={report.ronitConsultantPhone} />
             <div style={{ fontSize: 13.5, marginBottom: 5 }}>
               <span style={{ fontWeight: 700 }}>מקצוע: </span>
               <Options options={RONIT_PROFESSIONS} chosen={consultant.profession} />
               {" / "}
               <span style={consultant.otherProfession !== undefined ? { fontWeight: 800, textDecoration: "underline" } : undefined}>אחר</span>
-              {consultant.otherProfession !== undefined && ` ${consultant.otherProfession || RONIT_BLANK}`}
+              {consultant.otherProfession !== undefined && (consultant.otherProfession
+                ? <> <span style={enteredStyle}>{consultant.otherProfession}</span></>
+                : ` ${RONIT_BLANK}`)}
             </div>
             <div style={{ fontSize: 13.5, marginBottom: 5 }}>
               <span style={{ fontWeight: 700 }}>הכשרה רלוונטית: </span>יועץ בטיחות.{" "}
@@ -1599,7 +1615,7 @@ export const PrintableReport = forwardRef<HTMLDivElement, Props>(({ report: full
               {" : "}
               <Options options={["כן", "לא"]} chosen={consultant.registered ? "כן" : "לא"} />
             </div>
-            <Line label="תוקף האישור" value={validity.approval} bold />
+            <Line label="תוקף האישור" value={validity.approval} date />
           </div>
 
           {/* ── Page 2 onward: the element stability report ── */}
@@ -1608,7 +1624,7 @@ export const PrintableReport = forwardRef<HTMLDivElement, Props>(({ report: full
           <Line label="שם המזמין" value={report.clientName} />
           <Line label="שם הבודק" value={inspectorName} />
           <Line label="מיקום" value={report.address} />
-          <Line label="תאריך הבדיקה" value={dateText} />
+          <Line label="תאריך הבדיקה" value={dateText} date />
 
           <div data-pdf-keep-with-next="" style={{ fontSize: 13.5, margin: "12px 0 6px" }}>
             נבדקה יציבותם של המבנים ההנדסיים והתוספות ע"פ הפירוט הבא:
@@ -1622,9 +1638,9 @@ export const PrintableReport = forwardRef<HTMLDivElement, Props>(({ report: full
               <div data-pdf-no-break="" data-pdf-keep-with-next={el.photos.length ? "" : undefined} style={{ display: "flex", alignItems: "flex-start", gap: 8, fontSize: 13, lineHeight: 1.6 }}>
                 <span style={{ flexShrink: 0, fontWeight: 700, minWidth: 20, color: accent }}>{i + 1}.</span>
                 <div style={{ flex: 1 }}>
-                  <div style={{ fontWeight: el.details || el.photos.length ? 700 : 400, unicodeBidi: "plaintext" }}>{el.text}</div>
+                  <div data-ronit-entered="value" style={{ ...enteredStyle, unicodeBidi: "plaintext" }}>{el.text}</div>
                   {el.details && (
-                    <div style={{ whiteSpace: "pre-wrap", unicodeBidi: "plaintext", color: "#334155" }}>{el.details}</div>
+                    <div data-ronit-entered="value" style={{ whiteSpace: "pre-wrap", unicodeBidi: "plaintext", fontWeight: 600 }}>{el.details}</div>
                   )}
                 </div>
               </div>
@@ -1638,7 +1654,7 @@ export const PrintableReport = forwardRef<HTMLDivElement, Props>(({ report: full
                     <div key={j} data-pdf-no-break="" data-ronit-photo={p.large ? "large" : "regular"} style={p.large ? { gridColumn: "1 / -1" } : undefined}>
                       <LargePhoto src={p.src} alt={`${el.text || "אלמנט"} ${j + 1}`} radius={6} maxHeight={p.large ? undefined : regular === 1 ? 300 : 230} />
                       {p.note && (
-                        <div style={{ marginTop: 4, fontSize: 12.5, lineHeight: 1.5, color: "#334155", whiteSpace: "pre-wrap", unicodeBidi: "plaintext", textAlign: "center" }}>
+                        <div data-ronit-entered="value" style={{ marginTop: 4, fontSize: 12.5, lineHeight: 1.5, fontWeight: 600, whiteSpace: "pre-wrap", unicodeBidi: "plaintext", textAlign: "center" }}>
                           {p.note}
                         </div>
                       )}
@@ -1666,7 +1682,7 @@ export const PrintableReport = forwardRef<HTMLDivElement, Props>(({ report: full
           {/* The stamp of whoever wrote the report, and the date, closing it. */}
           <div style={{ marginTop: 28, display: "flex", justifyContent: "space-between", alignItems: "flex-end", fontSize: 13 }}>
             <div style={{ paddingBottom: 4 }}>
-              <span style={{ fontWeight: 700 }}>תאריך: </span>{dateText}
+              <span style={{ fontWeight: 700 }}>תאריך: </span><span style={dateStyle}>{dateText}</span>
             </div>
             <div style={{ textAlign: "center", minWidth: 200 }}>
               {stamp
