@@ -1141,9 +1141,12 @@ export const PrintableReport = forwardRef<HTMLDivElement, Props>(({ report: full
             </div>
           )}
 
-          {/* 3. Elements table — container may span pages; individual rows never split */}
-          <div style={{ marginTop: 22, border: `1px solid ${accent}`, direction: "rtl", fontSize: 13 }}>
-            <div data-pdf-keep-with-next="" data-pdf-no-break="" style={{ display: "grid", gridTemplateColumns: "60px 1.6fr 1fr", background: "#eff6ff", fontWeight: 800 }}>
+          {/* 3. Elements table — container may span pages; individual rows never split.
+              Every row draws its own top and bottom line, so where the table
+              runs onto another sheet it closes at the foot of one and opens at
+              the head of the next, instead of being left open (owner, 14.12.2026). */}
+          <div style={{ marginTop: 22, borderLeft: `1px solid ${accent}`, borderRight: `1px solid ${accent}`, direction: "rtl", fontSize: 13 }}>
+            <div data-pdf-keep-with-next="" data-pdf-no-break="" style={{ display: "grid", gridTemplateColumns: "60px 1.6fr 1fr", background: "#eff6ff", fontWeight: 800, borderTop: `1px solid ${accent}`, borderBottom: `1px solid ${accent}` }}>
               <div style={{ padding: "8px 6px", borderLeft: `1px solid ${accent}`, textAlign: "center" }}>מס׳ סד׳</div>
               <div style={{ padding: "8px 6px", borderLeft: `1px solid ${accent}`, textAlign: "center" }}>תיאור האלמנט / תמונה</div>
               <div style={{ padding: "8px 6px", textAlign: "center" }}>תקין / לא תקין</div>
@@ -1156,7 +1159,7 @@ export const PrintableReport = forwardRef<HTMLDivElement, Props>(({ report: full
               const { regular, enlarged } = splitLarge(item);
               const photos = regular.map((p) => p.src);
               return (
-                <div key={item.id} data-pdf-no-break={enlarged.length > 1 ? undefined : ""} style={{ display: "grid", gridTemplateColumns: "60px 1.6fr 1fr", borderTop: `1px solid ${accent}` }}>
+                <div key={item.id} data-pdf-no-break={enlarged.length > 1 ? undefined : ""} style={{ display: "grid", gridTemplateColumns: "60px 1.6fr 1fr", borderTop: i === 0 ? undefined : `1px solid ${accent}`, borderBottom: `1px solid ${accent}` }}>
                   <div style={{ padding: "10px 6px", borderLeft: `1px solid ${accent}`, textAlign: "center", fontWeight: 700, color: accent, gridRow: enlarged.length ? "span 2" : undefined }}>{i + 1}</div>
                   <div style={{ padding: "10px 10px", borderLeft: `1px solid ${accent}` }}>
                     {item.title && (
@@ -1168,9 +1171,14 @@ export const PrintableReport = forwardRef<HTMLDivElement, Props>(({ report: full
                         gridTemplateColumns: photos.length === 1 ? "1fr" : "1fr 1fr",
                         gap: 6,
                       }}>
+                        {/* A lone photo is held to a moderate height: at the
+                            full width of the column one row took most of a
+                            sheet and pushed the next onto another. */}
                         {photos.map((p, j) => (
                           <img key={j} src={p} alt={item.title || `אלמנט ${i + 1}`} crossOrigin="anonymous"
-                            style={{ width: "100%", height: "auto", display: "block", borderRadius: 6, border: "1px solid #e2e8f0" }} />
+                            style={photos.length === 1
+                              ? { maxWidth: "100%", maxHeight: 250, width: "auto", height: "auto", display: "block", justifySelf: "center", borderRadius: 6, border: "1px solid #e2e8f0" }
+                              : { width: "100%", height: "auto", display: "block", borderRadius: 6, border: "1px solid #e2e8f0" }} />
                         ))}
                       </div>
                     )}
