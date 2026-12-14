@@ -67,6 +67,20 @@ describe("the printed קונסטרוקציה- חוות רונית", () => {
     expect(t).toContain("2.גגון הצללה");
   });
 
+  it("prints an element's description and its photographs, each with its note", () => {
+    const c = dom(report({ ronitElements: [
+      { id: "a", text: "במה מרכזית", details: "8x6 מ', רגליים מעוגנות", photos: ["data:image/png;base64,AAA", "data:image/png;base64,BBB"], photoNotes: ["", "חיבור הקורות"] },
+      { id: "b", text: "גגון הצללה" },
+    ] }));
+    const els = c.querySelectorAll("[data-ronit-element]");
+    expect(els).toHaveLength(2);
+    expect(els[0].textContent).toContain("8x6 מ', רגליים מעוגנות");
+    expect(els[0].textContent).toContain("חיבור הקורות");
+    expect(Array.from(els[0].querySelectorAll("img")).map((i) => i.getAttribute("src")))
+      .toEqual(["data:image/png;base64,AAA", "data:image/png;base64,BBB"]);
+    expect(els[1].querySelectorAll("img")).toHaveLength(0);
+  });
+
   it("closes with the stamp set for this type in the writer's settings", () => {
     const settings = {
       ...DEFAULT_SETTINGS,

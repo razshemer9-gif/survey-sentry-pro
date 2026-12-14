@@ -40,7 +40,7 @@ import { safetyClauseDrafts, safetyFencingNote } from "@/lib/general-safety";
 import { SafetyClausesEditor } from "@/components/SafetyClausesEditor";
 import { ELEMENT_STABILITY_DEFAULT_TERMS, composeElementIntro, resolveElementValidity, resolveStabilityTermList } from "@/lib/element-stability";
 import { FORM8_REQUIREMENTS } from "@/lib/form8-data";
-import { RONIT_APPROVAL_STATUS_LABELS, RONIT_ELECTRICIAN_TOPIC, RONIT_GAS_TOPIC, RONIT_VENUE, RonitApprovalStatus, ronitApproval, ronitText, ronitTopicPatch, ronitValidity } from "@/lib/ronit-farm";
+import { RONIT_APPROVAL_STATUS_LABELS, RONIT_ELECTRICIAN_TOPIC, RONIT_GAS_TOPIC, RONIT_VENUE, RonitApprovalStatus, RonitElement, addRonitElementPhotos, removeRonitElementPhoto, ronitApproval, setRonitElementPhotoNote, ronitText, ronitTopicPatch, ronitValidity } from "@/lib/ronit-farm";
 import { form8HasSeats, withForm8Attendance, withForm8HasSeats, withForm8Requirement } from "@/lib/form8-derived";
 import { accessibilityScopeOf, accessibilityScopeLabel, scopeChecks, scopeFromChecks } from "@/lib/accessibility-scope";
 import { STANDARDS_DATA } from "@/lib/standards-data";
@@ -2199,28 +2199,67 @@ export default function ReportEditor() {
                 </Section>
 
                 <Section title="המבנים ההנדסיים והתוספות שנבדקו" bodyClassName="space-y-2">
-                  {rows.map((row, i) => (
-                    <div key={row.id} className="flex items-center gap-2">
-                      <span className="w-5 shrink-0 text-xs font-bold text-muted-foreground">{i + 1}.</span>
-                      <Input
-                        value={row.text}
-                        onChange={(e) => update({ ronitElements: rows.map((r) => (r.id === row.id ? { ...r, text: e.target.value } : r)) })}
-                        placeholder="לדוגמה: במה, גגון, טריבונה"
-                        className="flex-1"
+                  {rows.map((row, i) => {
+                    const setRow = (next: RonitElement) => update({ ronitElements: rows.map((r) => (r.id === row.id ? next : r)) });
+                    const photos = row.photos ?? [];
+                    return (
+                    <div key={row.id} className="space-y-2 rounded-xl border border-border bg-background p-3">
+                      <div className="flex items-center gap-2">
+                        <span className="w-5 shrink-0 text-xs font-bold text-muted-foreground">{i + 1}.</span>
+                        <Input
+                          value={row.text}
+                          onChange={(e) => setRow({ ...row, text: e.target.value })}
+                          placeholder="לדוגמה: במה, גגון, טריבונה"
+                          className="flex-1"
+                        />
+                        <button
+                          onClick={() => update({ ronitElements: rows.filter((r) => r.id !== row.id) })}
+                          className="text-muted-foreground hover:text-destructive" aria-label="מחק אלמנט"
+                        ><Trash2 className="h-4 w-4" /></button>
+                      </div>
+                      <AutoTextarea
+                        value={row.details ?? ""}
+                        onChange={(e) => setRow({ ...row, details: e.target.value || undefined })}
+                        placeholder="פירוט על האלמנט (לא חובה)"
+                        rows={2} className="text-sm" dir="rtl" style={{ unicodeBidi: "plaintext" }}
                       />
-                      <button
-                        onClick={() => update({ ronitElements: rows.filter((r) => r.id !== row.id) })}
-                        className="text-muted-foreground hover:text-destructive" aria-label="מחק שורה"
-                      ><Trash2 className="h-4 w-4" /></button>
+                      {/* Each photograph with the note that prints under it. */}
+                      {photos.map((src, j) => (
+                        <div key={j} className="flex items-start gap-2">
+                          <img src={src} alt={`${row.text || "אלמנט"} ${j + 1}`} className="h-16 w-16 shrink-0 rounded-lg border border-border bg-muted object-cover" />
+                          <AutoTextarea
+                            value={row.photoNotes?.[j] ?? ""}
+                            onChange={(e) => setRow(setRonitElementPhotoNote(row, j, e.target.value))}
+                            placeholder="פירוט על התמונה (לא חובה)"
+                            rows={2} className="flex-1 text-sm" dir="rtl" style={{ unicodeBidi: "plaintext" }}
+                          />
+                          <button
+                            type="button"
+                            onClick={() => setRow(removeRonitElementPhoto(row, j))}
+                            className="pt-1 text-muted-foreground hover:text-destructive" aria-label="הסר תמונה"
+                          ><X className="h-4 w-4" /></button>
+                        </div>
+                      ))}
+                      <div className="flex items-center gap-2">
+                        <PhotoStrip
+                          photos={[]}
+                          alt={row.text || "אלמנט"}
+                          onAdd={(urls) => setRow(addRonitElementPhotos(row, urls))}
+                          onEdit={() => {}}
+                          onRemove={() => {}}
+                        />
+                        <span className="ds-hint">{photos.length ? "הוסף תמונה נוספת" : "צלם או צרף תמונות"}</span>
+                      </div>
                     </div>
-                  ))}
+                    );
+                  })}
                   <Button
                     variant="outline" className="w-full"
                     onClick={() => update({ ronitElements: [...rows, { id: uuid(), text: "" }] })}
                   >
                     <Plus className="h-4 w-4" /> הוסף אלמנט
                   </Button>
-                  <Hint>שורה ריקה אינה מודפסת.</Hint>
+                  <Hint>אלמנט ריק לגמרי אינו מודפס. התמונות והפירוט מודפסים מתחת לשם האלמנט.</Hint>
                 </Section>
 
                 <Section title="תוקף" bodyClassName="space-y-3">

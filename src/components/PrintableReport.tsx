@@ -17,7 +17,7 @@ import {
   resolveStabilityTermList,
 } from "@/lib/element-stability";
 import { ELEMENT_STABILITY_HEADER_BANNER_APPROVAL, ELEMENT_STABILITY_HEADER_BANNER_SURVEY } from "@/lib/element-stability-banner";
-import { RONIT_BLANK, RONIT_PROFESSIONS, RONIT_REGISTRIES, RONIT_STABILITY_TITLE, RONIT_TITLE, RONIT_VENUE, ronitConsultant, ronitElements, ronitText, ronitValidity } from "@/lib/ronit-farm";
+import { RONIT_BLANK, RONIT_PROFESSIONS, RONIT_REGISTRIES, RONIT_STABILITY_TITLE, RONIT_TITLE, RONIT_VENUE, ronitConsultant, ronitElementRows, ronitText, ronitValidity } from "@/lib/ronit-farm";
 import { GENERAL_SAFETY_HEADER_BANNER_APPROVAL, GENERAL_SAFETY_HEADER_BANNER_SURVEY } from "@/lib/general-safety-banner";
 import { formatValidUntil, safetyClauses, safetyFencingNote, splitItems } from "@/lib/general-safety";
 import { printableHazards, RISK_SURVEY_DEFAULT_FENCING_NOTE, RISK_SURVEY_SUBTITLE, riskApprovals, riskDisclaimers } from "@/lib/risk-survey";
@@ -1255,7 +1255,7 @@ export const PrintableReport = forwardRef<HTMLDivElement, Props>(({ report: full
     });
     const validity = ronitValidity(report);
     const consultant = ronitConsultant(fmt);
-    const elements = ronitElements(report);
+    const elements = ronitElementRows(report);
     // Whoever wrote the report: the name their הגדרות gave it.
     const inspectorName = report.elementInspectorName || sigName;
     const stamp = report.signatureDataUrl || settingsSignature;
@@ -1369,7 +1369,37 @@ export const PrintableReport = forwardRef<HTMLDivElement, Props>(({ report: full
           <div data-pdf-keep-with-next="" style={{ fontSize: 13.5, margin: "12px 0 6px" }}>
             נבדקה יציבותם של המבנים ההנדסיים והתוספות ע"פ הפירוט הבא:
           </div>
-          <Clauses items={elements.length ? elements : [RONIT_BLANK + RONIT_BLANK]} />
+          {elements.length === 0 && <Clauses items={[RONIT_BLANK + RONIT_BLANK]} />}
+          {/* An element, what was written about it, and its photographs two
+              to a row, each with its note. A photograph is kept whole on a
+              page with its note; the name stays with what follows it. */}
+          {elements.map((el, i) => (
+            <div key={i} data-ronit-element="" style={{ marginBottom: el.details || el.photos.length ? 10 : 4 }}>
+              <div data-pdf-no-break="" data-pdf-keep-with-next={el.photos.length ? "" : undefined} style={{ display: "flex", alignItems: "flex-start", gap: 8, fontSize: 13, lineHeight: 1.6 }}>
+                <span style={{ flexShrink: 0, fontWeight: 700, minWidth: 20, color: accent }}>{i + 1}.</span>
+                <div style={{ flex: 1 }}>
+                  <div style={{ fontWeight: el.details || el.photos.length ? 700 : 400, unicodeBidi: "plaintext" }}>{el.text}</div>
+                  {el.details && (
+                    <div style={{ whiteSpace: "pre-wrap", unicodeBidi: "plaintext", color: "#334155" }}>{el.details}</div>
+                  )}
+                </div>
+              </div>
+              {el.photos.length > 0 && (
+                <div style={{ display: "grid", gridTemplateColumns: el.photos.length === 1 ? "1fr" : "1fr 1fr", gap: 10, marginTop: 6, paddingRight: 28 }}>
+                  {el.photos.map((p, j) => (
+                    <div key={j} data-pdf-no-break="">
+                      <LargePhoto src={p.src} alt={`${el.text || "אלמנט"} ${j + 1}`} radius={6} maxHeight={el.photos.length === 1 ? 300 : 230} />
+                      {p.note && (
+                        <div style={{ marginTop: 4, fontSize: 12.5, lineHeight: 1.5, color: "#334155", whiteSpace: "pre-wrap", unicodeBidi: "plaintext", textAlign: "center" }}>
+                          {p.note}
+                        </div>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          ))}
 
           <SubHeading>נבדקו:</SubHeading>
           <Clauses items={text.checked} />
