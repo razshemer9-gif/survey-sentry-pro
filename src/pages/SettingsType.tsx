@@ -116,7 +116,7 @@ export default function SettingsType() {
 
         {/* בקר בטיחות: the logo at the top of the report. Copied into a
             report when it is created, and changeable there at the bottom. */}
-        {id === "safety_controller" && (
+        {(id === "safety_controller" || id === "playground_1498") && (
           <Section title="לוגו" bodyClassName="space-y-2">
             <PhotoPicker
               value={fmt.companyLogo}
@@ -133,7 +133,9 @@ export default function SettingsType() {
                 הסר
               </Button>
             )}
-            <Hint>מודפס בראש כל דוח חדש. אפשר להחליף אותו גם בתוך הדוח עצמו.</Hint>
+            <Hint>{id === "playground_1498"
+              ? "מודפס בראש כל עמוד של התעודה. בלי לוגו כאן — מודפס הלוגו הכללי מההגדרות."
+              : "מודפס בראש כל דוח חדש. אפשר להחליף אותו גם בתוך הדוח עצמו."}</Hint>
           </Section>
         )}
 
@@ -288,6 +290,23 @@ export default function SettingsType() {
                 />
               </Row>
             </Section>
+          </>
+        )}
+
+        {/* מתקן משחקים- ת"י 1498: the certified inspector's registration,
+            printed under their name at the end of the certificate. */}
+        {id === "playground_1498" && (
+          <>
+            <Section title="בודק מוסמך" flush>
+              <Row label="מ.ר (מספר רישום)">
+                <RowInput
+                  value={fmt.licenseNumber ?? ""}
+                  onChange={(v) => upd({ licenseNumber: v || undefined })}
+                  dir="ltr" placeholder="630.10.10"
+                />
+              </Row>
+            </Section>
+            <Hint>שם הבודק נלקח מפרטי העובד בהגדרות. החותמת שלמעלה מודפסת בסוף התעודה, ליד השם וה-מ.ר.</Hint>
           </>
         )}
 

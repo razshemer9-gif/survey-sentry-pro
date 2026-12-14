@@ -18,6 +18,7 @@ export const SETTINGS_TYPES: { id: SurveyType; label: string }[] = [
   { id: "general_safety",       label: "בטיחות כללי" },
   { id: "bus_stop_accessibility", label: "תחנות אוטובוס" },
   { id: "safety_controller",    label: "בקר בטיחות" },
+  { id: "playground_1498",      label: "מתקן משחקים- ת״י 1498" },
 ];
 
 /**
@@ -62,6 +63,9 @@ export const COMPANY_TEMPLATE_TYPES: readonly SurveyType[] = [
   // חוות רונית's form asks for a profession and a register of its own, on
   // its own settings section — not for the generic role and licence.
   "construction_ronit_farm",
+  // The certificate prints "בודק מוסמך" and the inspector's מ.ר, set on its
+  // own settings section.
+  "playground_1498",
 ];
 
 /** Whether this type's settings ask for, and its report prints, the role /
@@ -141,6 +145,11 @@ export function typeFacts(settings: ConsultantSettings | null, shown: SurveyType
     );
   } else if (type === "safety_controller") {
     facts.push({ label: "לוגו", value: fmt?.companyLogo ? "הוגדר" : undefined });
+  } else if (type === "playground_1498") {
+    facts.push(
+      { label: "מ.ר", value: fmt?.licenseNumber },
+      { label: "לוגו", value: fmt?.companyLogo ? "הוגדר" : undefined },
+    );
   } else if (usesCredentials(type)) {
     facts.push({ label: "תפקיד", value: fmt?.professionalRole });
   }

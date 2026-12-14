@@ -1,4 +1,5 @@
 import { ronitIdentity } from "@/lib/ronit-farm";
+import { playIdentity } from "@/lib/playground";
 import { useEffect, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { Plus, Calculator, CalendarDays, ChevronDown, ChevronLeft, Clock, ExternalLink, FolderKanban, UserRound } from "lucide-react";
@@ -187,6 +188,15 @@ const Index = () => {
       if (selectedType === "construction_ronit_farm") {
         const settings = user ? await loadUserSettings(user.id) : null;
         const r = await saveReport({ ...newReport(selectedType), ...(settings ? ronitIdentity(settings) : {}) });
+        setTypeDialogOpen(false);
+        navigate(`/report/${r.id}`);
+        return;
+      }
+
+      // מתקן משחקים opens with the inspector's name already on it.
+      if (selectedType === "playground_1498") {
+        const settings = user ? await loadUserSettings(user.id) : null;
+        const r = await saveReport({ ...newReport(selectedType), ...(settings ? playIdentity(settings) : {}) });
         setTypeDialogOpen(false);
         navigate(`/report/${r.id}`);
         return;

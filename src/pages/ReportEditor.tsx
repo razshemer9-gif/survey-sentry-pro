@@ -40,6 +40,7 @@ import { safetyClauseDrafts, safetyFencingNote } from "@/lib/general-safety";
 import { SafetyClausesEditor } from "@/components/SafetyClausesEditor";
 import { ELEMENT_STABILITY_DEFAULT_TERMS, composeElementIntro, resolveElementValidity, resolveStabilityTermList } from "@/lib/element-stability";
 import { FORM8_REQUIREMENTS } from "@/lib/form8-data";
+import { PLAY_AGE_GROUPS, PLAY_DEFAULT_KIND, PLAY_PARTS, PLAY_SEVERITIES, PLAY_SEVERITY_LABELS, PLAY_SURFACES, playCertificateNumber, playCompliant, playDefectRows, playPartPatch, playParts, toggled } from "@/lib/playground";
 import { RONIT_APPROVAL_STATUS_LABELS, RONIT_ELECTRICIAN_TOPIC, RONIT_GAS_TOPIC, RONIT_VENUE, RonitApprovalStatus, RonitElement, addRonitElementPhotos, editRonitElementPhoto, removeRonitElementPhoto, ronitApproval, setRonitElementPhotoNote, ronitText, ronitTopicPatch, ronitValidity } from "@/lib/ronit-farm";
 import { form8HasSeats, withForm8Attendance, withForm8HasSeats, withForm8Requirement } from "@/lib/form8-derived";
 import { accessibilityScopeOf, accessibilityScopeLabel, scopeChecks, scopeFromChecks } from "@/lib/accessibility-scope";
@@ -122,7 +123,7 @@ export default function ReportEditor() {
   // The finding photo open in the editor, if any.
   const [photoEdit, setPhotoEdit] = useState<{ itemId: string; index: number } | null>(null);
   // חוות רונית: the photograph of an inspected element open in the editor.
-  const [ronitPhotoEdit, setRonitPhotoEdit] = useState<{ elementId: string; index: number } | null>(null);
+  const [ronitPhotoEdit, setRonitPhotoEdit] = useState<{ elementId: string; index: number; list?: "playFacilities" | "playDefects" } | null>(null);
   // Search over the findings of an accessibility survey, which runs to dozens
   // of them. It only hides cards on screen; the report itself is untouched.
   const [findingQuery, setFindingQuery] = useState("");
@@ -690,6 +691,7 @@ export default function ReportEditor() {
             const isWelfare = report.surveyType === "welfare_inspection";
             const isElement = report.surveyType === "element_stability";
             const isRonit = report.surveyType === "construction_ronit_farm";
+            const isPlay = report.surveyType === "playground_1498";
             const isRisk = report.surveyType === "risk_survey";
             const isForm8 = report.surveyType === "accessibility_form_8";
             const isForm8Event = report.surveyType === "accessibility_form_8_event";
@@ -928,6 +930,39 @@ export default function ReportEditor() {
                     {/* Who inspected is asked for once, in הגדרות;
                         lib/report-identity fills it in. Typed here, one
                         name reached 142 reports in four spellings. */}
+                  </>
+                ) : isPlay ? (
+                  <>
+                    <Section title="פרטי ההזמנה">
+                    <Field label="שם המזמין">
+                      <Input value={report.clientName} onChange={(e) => update({ clientName: e.target.value })} autoComplete="organization" />
+                    </Field>
+                    <Field label="מענו">
+                      <Input value={report.address} onChange={(e) => update({ address: e.target.value })} autoComplete="street-address" />
+                    </Field>
+                    <FieldPair>
+                      <Field label="תאריך הבדיקה">
+                        <DateInput value={report.surveyDate} onChange={(v) => update({ surveyDate: v })} />
+                      </Field>
+                      <Field label="מספר סידורי של התעודה">
+                        <Input value={report.playCertificateSerial || ""} onChange={(e) => update({ playCertificateSerial: e.target.value })} placeholder="002" dir="ltr" inputMode="numeric" />
+                      </Field>
+                    </FieldPair>
+                    <Hint>יודפס: תעודת בדיקה מס' {playCertificateNumber(report)}</Hint>
+                    <Field label="סוג הבדיקה">
+                      <Input value={report.playInspectionKind ?? PLAY_DEFAULT_KIND} onChange={(e) => update({ playInspectionKind: e.target.value })} />
+                      <Hint>מודפס בראש כל עמוד, ובפרטי ההזמנה אחרי "במסגרת".</Hint>
+                    </Field>
+                    </Section>
+                    <Section title="מפרט הבדיקה">
+                    <Field label="מתקני משחקים לילדים מתוצרת">
+                      <Input value={report.playManufacturer || ""} onChange={(e) => update({ playManufacturer: e.target.value })} autoComplete="off" />
+                    </Field>
+                    <Field label="המותקנים ב…">
+                      <Input value={report.placeName} onChange={(e) => update({ placeName: e.target.value })} placeholder="לדוגמה: פעלטון יפו" autoComplete="off" />
+                      <Hint>זה גם שם הדוח ברשימת הדוחות.</Hint>
+                    </Field>
+                    </Section>
                   </>
                 ) : isRonit ? (
                   <>
@@ -1176,7 +1211,7 @@ export default function ReportEditor() {
           {/* Form 8 doesn't use the generic findings/items list at all — its
               content lives in form8Requirements (Part D), rendered further
               below as its own dedicated section. */}
-          {report.surveyType !== "accessibility_form_8" && report.surveyType !== "accessibility_form_8_event" && report.surveyType !== "accessibility_form_8b" && report.surveyType !== "construction_ronit_farm" && (
+          {report.surveyType !== "accessibility_form_8" && report.surveyType !== "accessibility_form_8_event" && report.surveyType !== "accessibility_form_8b" && report.surveyType !== "construction_ronit_farm" && report.surveyType !== "playground_1498" && (
           <>
           {report.surveyType !== "bus_stop_accessibility" && report.surveyType !== "safety_controller" && (
           <SectionHeading count={isAccessibilityReport ? report.items.filter(isIncluded).length : report.items.length} className="pt-2">
@@ -2291,6 +2326,185 @@ export default function ReportEditor() {
             );
           })()}
 
+          {/* מתקן משחקים- ת"י 1498 — the blanks of the certificate, in the
+              order it prints them. The wording itself is fixed; see
+              lib/playground. */}
+          {report.surveyType === "playground_1498" && (() => {
+            const parts = playParts(report);
+            const facilities = report.playFacilities ?? [];
+            const defects = report.playDefects ?? [];
+            const hasDefects = playDefectRows(report).length > 0;
+            type PhotoRow = { id: string; text: string; photos?: string[]; photoNotes?: string[]; photoLarge?: boolean[] };
+            // The photographs of a facility or of a defect, each with the
+            // note that prints under it.
+            const photoRows = <T extends PhotoRow>(row: T, list: "playFacilities" | "playDefects", setRow: (next: T) => void, alt: string) => (
+              <>
+                {(row.photos ?? []).map((src, j) => (
+                  <div key={j} className="flex items-start gap-2">
+                    <button type="button" onClick={() => setRonitPhotoEdit({ elementId: row.id, index: j, list })} aria-label="עריכת התמונה" className="relative block shrink-0">
+                      <img src={src} alt={`${alt} ${j + 1}`} className="h-20 w-20 rounded-lg border border-border bg-muted object-cover" />
+                      {row.photoLarge?.[j] && <LargePhotoBadge />}
+                    </button>
+                    <AutoTextarea
+                      value={row.photoNotes?.[j] ?? ""}
+                      onChange={(e) => setRow(setRonitElementPhotoNote(row, j, e.target.value))}
+                      placeholder="פירוט על התמונה (לא חובה)"
+                      rows={2} className="flex-1 text-sm" dir="rtl" style={{ unicodeBidi: "plaintext" }}
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setRow(removeRonitElementPhoto(row, j))}
+                      className="pt-1 text-muted-foreground hover:text-destructive" aria-label="הסר תמונה"
+                    ><X className="h-4 w-4" /></button>
+                  </div>
+                ))}
+                <div className="flex items-center gap-2">
+                  <PhotoStrip
+                    photos={[]}
+                    alt={alt}
+                    onAdd={(urls) => setRow(addRonitElementPhotos(row, urls))}
+                    onEdit={() => {}}
+                    onRemove={() => {}}
+                  />
+                  <span className="ds-hint">{row.photos?.length ? "הוסף תמונה נוספת" : "צלם או צרף תמונות"}</span>
+                </div>
+              </>
+            );
+            return (
+              <>
+                <Section title="מהות הבדיקה" bodyClassName="space-y-2">
+                  <FieldLabel>חלקי התקן ת"י 1498 שלפיהם נבדקו המתקנים</FieldLabel>
+                  {PLAY_PARTS.map((p) => (
+                    <CheckOption key={p.part} checked={parts.includes(p.part)} onChange={(v) => update(playPartPatch(report, p.part, v))}>
+                      חלק {p.part} – {p.title.replace("מתקני משחקים: ", "")}
+                    </CheckOption>
+                  ))}
+                  <Hint>כל שמונת החלקים מודפסים; החלקים שסומנו מודגשים.</Hint>
+                </Section>
+
+                <Section title="תיאור המתקנים" bodyClassName="space-y-2">
+                  {facilities.map((row, i) => {
+                    const setRow = (next: typeof row) => update({ playFacilities: facilities.map((r) => (r.id === row.id ? next : r)) });
+                    return (
+                      <div key={row.id} className="space-y-2 rounded-xl border border-border bg-background p-3">
+                        <div className="flex items-center justify-between">
+                          <span className="text-sm font-bold">מתקן מס' {i + 1}</span>
+                          <button
+                            onClick={() => update({ playFacilities: facilities.filter((r) => r.id !== row.id) })}
+                            className="text-muted-foreground hover:text-destructive" aria-label="מחק מתקן"
+                          ><Trash2 className="h-4 w-4" /></button>
+                        </div>
+                        <AutoTextarea
+                          value={row.text}
+                          onChange={(e) => setRow({ ...row, text: e.target.value })}
+                          placeholder={"תיאור המתקן. לדוגמה:\nמתקן רב מרחב עשוי ממתכת"}
+                          rows={2} className="text-sm" dir="rtl" style={{ unicodeBidi: "plaintext" }}
+                        />
+                        <AutoTextarea
+                          value={row.details ?? ""}
+                          onChange={(e) => setRow({ ...row, details: e.target.value || undefined })}
+                          placeholder={"מרכיבי המתקן, כל אחד בשורה. לדוגמה:\nקומה ראשונה:\nמגלשות\nקיר טיפוס"}
+                          rows={4} className="text-sm" dir="rtl" style={{ unicodeBidi: "plaintext" }}
+                        />
+                        {photoRows(row, "playFacilities", setRow, `מתקן ${i + 1}`)}
+                      </div>
+                    );
+                  })}
+                  <Button
+                    variant="outline" className="w-full"
+                    onClick={() => update({ playFacilities: [...facilities, { id: uuid(), text: "" }] })}
+                  >
+                    <Plus className="h-4 w-4" /> הוסף מתקן
+                  </Button>
+                  <Hint>שורה שמסתיימת בנקודתיים (למשל "קומה ראשונה:") מודפסת ככותרת מודגשת. לחיצה על תמונה פותחת עריכה והגדלה בדוח.</Hint>
+                </Section>
+
+                <Section title="טבלת סיווג הפגמים" bodyClassName="space-y-2">
+                  {defects.map((row, i) => {
+                    const setRow = (next: typeof row) => update({ playDefects: defects.map((r) => (r.id === row.id ? next : r)) });
+                    return (
+                      <div key={row.id} className="space-y-2 rounded-xl border border-border bg-background p-3">
+                        <div className="flex items-center justify-between">
+                          <span className="text-sm font-bold">פגם {i + 1}</span>
+                          <button
+                            onClick={() => update({ playDefects: defects.filter((r) => r.id !== row.id) })}
+                            className="text-muted-foreground hover:text-destructive" aria-label="מחק פגם"
+                          ><Trash2 className="h-4 w-4" /></button>
+                        </div>
+                        <AutoTextarea
+                          value={row.text}
+                          onChange={(e) => setRow({ ...row, text: e.target.value })}
+                          placeholder="תיאור הפגם"
+                          rows={2} className="text-sm" dir="rtl" style={{ unicodeBidi: "plaintext" }}
+                        />
+                        <FieldPair>
+                          <Field label="במתקן מס'">
+                            <Input value={row.facility ?? ""} onChange={(e) => setRow({ ...row, facility: e.target.value || undefined })} dir="ltr" inputMode="numeric" />
+                          </Field>
+                          <Field label="סעיף בתקן">
+                            <Input value={row.clause ?? ""} onChange={(e) => setRow({ ...row, clause: e.target.value || undefined })} dir="ltr" />
+                          </Field>
+                        </FieldPair>
+                        <ChoiceGroup
+                          layout="wrap"
+                          label="סיווג הפגם"
+                          value={row.severity ?? "light"}
+                          onChange={(v) => v && setRow({ ...row, severity: v })}
+                          options={PLAY_SEVERITIES.map((sv) => ({ value: sv, label: PLAY_SEVERITY_LABELS[sv] }))}
+                        />
+                        {photoRows(row, "playDefects", setRow, `פגם ${i + 1}`)}
+                      </div>
+                    );
+                  })}
+                  <Button
+                    variant="outline" className="w-full"
+                    onClick={() => update({ playDefects: [...defects, { id: uuid(), text: "", severity: "light", ...(facilities.length === 1 && { facility: "1" }) }] })}
+                  >
+                    <Plus className="h-4 w-4" /> הוסף פגם
+                  </Button>
+                  <Hint>בלי פגמים — בתעודה יודפס "לא נמצאו פגמים".</Hint>
+                </Section>
+
+                <Section title="סיכום והערות" bodyClassName="space-y-3">
+                  <Field label='המתקנים הנ"ל…'>
+                    <ChoiceGroup
+                      layout="wrap"
+                      label="התאמה לדרישות התקן"
+                      value={playCompliant(report) ? "compliant" : "non_compliant"}
+                      onChange={(v) => v && update({ playCompliance: v })}
+                      options={[{ value: "compliant", label: "מתאימים לדרישות התקן" }, { value: "non_compliant", label: "לא מתאימים לדרישות התקן" }]}
+                    />
+                  </Field>
+                  {hasDefects && (
+                    <CheckOption checked={!report.playStopNoteOff} onChange={(v) => update({ playStopNoteOff: !v })}>
+                      להדפיס: "לפי דרישות סעיף 7.2 חלק 7 בתקן, על בעלי המתקן למנוע הפעלתו עד לתיקונו"
+                    </CheckOption>
+                  )}
+                  <div className="space-y-2">
+                    <FieldLabel>המתקנים נבדקו בהתאם לדרישות התקן לילדים</FieldLabel>
+                    {PLAY_AGE_GROUPS.map((a) => (
+                      <CheckOption key={a} checked={(report.playAgeGroups ?? []).includes(a)} onChange={(v) => update({ playAgeGroups: toggled(PLAY_AGE_GROUPS, report.playAgeGroups, a, v) })}>
+                        {a}
+                      </CheckOption>
+                    ))}
+                  </div>
+                  <div className="space-y-2">
+                    <FieldLabel>כיסוי השטח באתר בוצע באמצעות</FieldLabel>
+                    {PLAY_SURFACES.map((sf) => (
+                      <CheckOption key={sf} checked={(report.playSurfaces ?? []).includes(sf)} onChange={(v) => update({ playSurfaces: toggled(PLAY_SURFACES, report.playSurfaces, sf, v) })}>
+                        {sf}
+                      </CheckOption>
+                    ))}
+                  </div>
+                  <Field label="ספק כיסוי השטח">
+                    <Input value={report.playSurfaceSupplier || ""} onChange={(e) => update({ playSurfaceSupplier: e.target.value })} autoComplete="off" />
+                  </Field>
+                </Section>
+                <Hint>שם הבודק המוסמך, מספר ה-מ.ר, החותמת והלוגו נלקחים מההגדרות של כותב הדוח.</Hint>
+              </>
+            );
+          })()}
+
           {/* Fencing guidance note (once, at the end). In a risk survey it
               is on unless switched off; in general safety, which took it
               over, it is off until somebody ticks the box. */}
@@ -3139,12 +3353,14 @@ export default function ReportEditor() {
       />
 
       {ronitPhotoEdit && (() => {
-        const el = report.ronitElements?.find((x) => x.id === ronitPhotoEdit.elementId);
+        const listKey = ronitPhotoEdit.list ?? "ronitElements";
+        const rows: { id: string; photos?: string[]; photoLarge?: boolean[] }[] | undefined = report[listKey];
+        const el = rows?.find((x) => x.id === ronitPhotoEdit.elementId);
         const src = el?.photos?.[ronitPhotoEdit.index];
         if (!el || !src) return null;
         return (
           <PhotoEditor
-            key={`ronit:${ronitPhotoEdit.elementId}:${ronitPhotoEdit.index}`}
+            key={`${listKey}:${ronitPhotoEdit.elementId}:${ronitPhotoEdit.index}`}
             src={src}
             large={!!el.photoLarge?.[ronitPhotoEdit.index]}
             allowLarge
@@ -3153,7 +3369,11 @@ export default function ReportEditor() {
               const { elementId, index } = ronitPhotoEdit;
               editReport((r) => (r ? {
                 ...r,
-                ronitElements: r.ronitElements?.map((x) => (x.id === elementId ? editRonitElementPhoto(x, index, url, large) : x)),
+                ...(listKey === "playFacilities"
+                  ? { playFacilities: r.playFacilities?.map((x) => (x.id === elementId ? editRonitElementPhoto(x, index, url, large) : x)) }
+                  : listKey === "playDefects"
+                  ? { playDefects: r.playDefects?.map((x) => (x.id === elementId ? editRonitElementPhoto(x, index, url, large) : x)) }
+                  : { ronitElements: r.ronitElements?.map((x) => (x.id === elementId ? editRonitElementPhoto(x, index, url, large) : x)) }),
               } : r));
               setRonitPhotoEdit(null);
             }}

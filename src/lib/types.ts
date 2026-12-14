@@ -1,7 +1,7 @@
 export type ComplianceStatus = "compliant" | "non_compliant" | "not_applicable" | "pending";
 
 // ── Survey types registry ──────────────────────────────────────────────────
-export type SurveyType = "accessibility" | "education_safety" | "general_safety" | "welfare_inspection" | "element_stability" | "construction_ronit_farm" | "risk_survey" | "accessibility_form_8" | "accessibility_form_8_event" | "accessibility_form_8b" | "bus_stop_accessibility" | "safety_controller";
+export type SurveyType = "accessibility" | "education_safety" | "general_safety" | "welfare_inspection" | "element_stability" | "construction_ronit_farm" | "risk_survey" | "accessibility_form_8" | "accessibility_form_8_event" | "accessibility_form_8b" | "bus_stop_accessibility" | "safety_controller" | "playground_1498";
 
 export interface SurveyTypeConfig {
   id: SurveyType;
@@ -114,6 +114,16 @@ export const SURVEY_TYPES: SurveyTypeConfig[] = [
     pdfTitle: "טופס מנחה לבקר",
     filePrefix: "בקר-בטיחות",
     color: "#b91c1c",
+  },
+  {
+    id: "playground_1498",
+    // The certified inspector's certificate for playground equipment (owner,
+    // 14.12.2026). See lib/playground.
+    label: "מתקן משחקים- ת״י 1498",
+    shortLabel: "מתקן משחקים",
+    pdfTitle: "תעודת בדיקה – מתקני משחקים ת״י 1498",
+    filePrefix: "מתקן-משחקים-תי-1498",
+    color: "#be185d",
   },
 ];
 
@@ -427,6 +437,28 @@ export interface SurveyReport {
   /** The logo printed at the top: copied from this type's settings when
    *  the report is created, changeable at the bottom of the editor. */
   safetyControllerLogo?: string;            // dataURL
+  // ── מתקן משחקים- ת"י 1498 — see lib/playground. clientName is שם המזמין,
+  // address is מענו, placeName is where the facilities are installed (and
+  // the report's name), surveyDate the date of the inspection. ──
+  playCertificateSerial?: string;           // the serial after the date in "תעודת בדיקה מס'"
+  playInspectionKind?: string;              // unset: "בדיקת תחזוקה שנתית"
+  playManufacturer?: string;                // מתוצרת
+  playParts?: number[];                     // the parts of the standard tested (1..8); unset: 1, 7, 8
+  /** Unset follows the defects table — see playCompliant. */
+  playCompliance?: "compliant" | "non_compliant";
+  playAgeGroups?: string[];                 // of PLAY_AGE_GROUPS
+  playSurfaces?: string[];                  // of PLAY_SURFACES
+  playSurfaceSupplier?: string;             // ספק כיסוי השטח
+  /** True leaves out the note that the owner must keep the facility out of
+   *  use until it is repaired (clause 7.2 of part 7). */
+  playStopNoteOff?: boolean;
+  /** The facilities: "מתקן מס' N" is a row's place in the list. Photographs
+   *  as on ronitElements. */
+  playFacilities?: { id: string; text: string; details?: string; photos?: string[]; photoNotes?: string[]; photoLarge?: boolean[] }[];
+  /** The defects table. `text` is the defect, `facility` the number of the
+   *  facility it was found on, `clause` the clause of the standard. */
+  playDefects?: { id: string; text: string; facility?: string; clause?: string; severity?: "critical" | "severe" | "light"; details?: string; photos?: string[]; photoNotes?: string[]; photoLarge?: boolean[] }[];
+  playInspectorName?: string;               // from הגדרות, never typed: lib/report-identity
 }
 
 /** One stop of a bus-stop survey after the first — see lib/bus-stop. */

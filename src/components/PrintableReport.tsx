@@ -17,6 +17,7 @@ import {
   resolveStabilityTermList,
 } from "@/lib/element-stability";
 import { ELEMENT_STABILITY_HEADER_BANNER_APPROVAL, ELEMENT_STABILITY_HEADER_BANNER_SURVEY } from "@/lib/element-stability-banner";
+import { PLAY_EDITION, PLAY_INSPECTOR_ROLE, PLAY_PARTS, PLAY_SEVERITY_LABELS, PLAY_STANDARD, playCertificateNumber, playDate, playDefectRows, playFacilityRows, playKind, playParts, playSpecification, playText } from "@/lib/playground";
 import { RONIT_BLANK, RONIT_PROFESSIONS, RONIT_REGISTRIES, RONIT_STABILITY_TITLE, RONIT_TITLE, RONIT_VENUE, ronitConsultant, ronitElementRows, ronitText, ronitValidity } from "@/lib/ronit-farm";
 import { GENERAL_SAFETY_HEADER_BANNER_APPROVAL, GENERAL_SAFETY_HEADER_BANNER_SURVEY } from "@/lib/general-safety-banner";
 import { formatValidUntil, safetyClauses, safetyFencingNote, splitItems } from "@/lib/general-safety";
@@ -1235,6 +1236,193 @@ export const PrintableReport = forwardRef<HTMLDivElement, Props>(({ report: full
             can span the full page width instead of stopping at the
             section's side padding. */}
         {showFooter && <ElementFooter />}
+      </div>
+    );
+  }
+
+  // ── מתקן משחקים- ת"י 1498 ─────────────────────────────────────────────────
+  //
+  // The certified inspector's certificate, laid out as the office issues it:
+  // the logo and the certificate's number across the top of every sheet, the
+  // boxed sections of the first page, then the facilities with their
+  // photographs, the defects table and the inspector's name. The words are
+  // the certificate's; see lib/playground.
+  if (report.surveyType === "playground_1498") {
+    const ink = "#0f172a";
+    const blue = "#0b6fc2";
+    const box: React.CSSProperties = { border: `1px solid ${ink}`, padding: "6px 10px", fontSize: 13, lineHeight: 1.6 };
+    const text = playText(report);
+    const chosenParts = playParts(report);
+    const facilities = playFacilityRows(report);
+    const defects = playDefectRows(report);
+    const inspectorName = report.playInspectorName || sigName;
+    const stamp = report.signatureDataUrl || settingsSignature;
+    const certNumber = playCertificateNumber(report);
+
+    const Heading = ({ children }: { children: React.ReactNode }) => (
+      <h3 data-pdf-keep-with-next="" style={{ fontSize: 15, fontWeight: 800, textDecoration: "underline", margin: "16px 0 8px" }}>{children}</h3>
+    );
+    const Numbered = ({ items }: { items: string[] }) => (
+      <div>
+        {items.map((t, i) => (
+          <div key={i} style={{ display: "flex", alignItems: "flex-start", gap: 8 }}>
+            <span style={{ flexShrink: 0, minWidth: 18 }}>{i + 1}.</span>
+            <span style={{ flex: 1, unicodeBidi: "plaintext" }}>{t}</span>
+          </div>
+        ))}
+      </div>
+    );
+    const Photos = ({ photos, alt }: { photos: { src: string; note: string; large: boolean }[]; alt: string }) => {
+      if (photos.length === 0) return null;
+      // A photograph marked "הגדלה בדוח" takes a row of its own; the others
+      // share rows two by two, as on the certificate.
+      const regular = photos.filter((p) => !p.large).length;
+      return (
+        <div style={{ display: "grid", gridTemplateColumns: regular === 1 ? "1fr" : "1fr 1fr", gap: 10, marginTop: 8 }}>
+          {photos.map((p, j) => (
+            <div key={j} data-pdf-no-break="" data-play-photo={p.large ? "large" : "regular"} style={p.large ? { gridColumn: "1 / -1" } : undefined}>
+              <LargePhoto src={p.src} alt={`${alt} ${j + 1}`} radius={2} maxHeight={p.large ? undefined : regular === 1 ? 300 : 230} />
+              {p.note && (
+                <div style={{ marginTop: 4, fontSize: 12.5, lineHeight: 1.5, color: "#334155", whiteSpace: "pre-wrap", unicodeBidi: "plaintext", textAlign: "center" }}>{p.note}</div>
+              )}
+            </div>
+          ))}
+        </div>
+      );
+    };
+
+    return (
+      <div ref={ref} dir="rtl" lang="he" data-pdf-page-numbers=""
+        style={{ width: "794px", background: "#ffffff", color: ink, fontFamily: "Heebo, Assistant, sans-serif" }}>
+        {/* The kind of inspection and the certificate's number, with the logo
+            beside them, across the top of every sheet. */}
+        <div data-pdf-page-header="" style={{ padding: "22px 56px 0" }}>
+          <div style={{ position: "relative", minHeight: 84, display: "flex", alignItems: "center", justifyContent: "center" }}>
+            <div style={{ textAlign: "center", fontSize: 15, fontWeight: 800, lineHeight: 1.5 }}>
+              <div>{playKind(report)}</div>
+              <div>תעודת בדיקה מס' <span dir="ltr">{certNumber}</span></div>
+            </div>
+            {coverLogo && (
+              <img src={coverLogo} alt="לוגו" crossOrigin="anonymous"
+                style={{ position: "absolute", left: 0, top: "50%", transform: "translateY(-50%)", maxHeight: 80, maxWidth: 170, width: "auto", height: "auto", display: "block" }} />
+            )}
+          </div>
+        </div>
+        <section style={{ padding: "4px 56px 32px", display: "flow-root" }}>
+          <Heading>פרטי ההזמנה:</Heading>
+          <div style={box}>
+            <div>שם המזמין: <b>{report.clientName?.trim() || "__________"}</b></div>
+            <div>
+              מענו: <b>{report.address?.trim() || "__________"}</b>{" "}
+              תאריך הבדיקה: <b dir="ltr">{playDate(report.surveyDate).replace(/\//g, ".")}</b>
+            </div>
+            <div>במסגרת {playKind(report)}</div>
+          </div>
+
+          <Heading>מפרט הבדיקה:</Heading>
+          <div style={box}>
+            {playSpecification(report).map((l, i) => <div key={i} style={{ unicodeBidi: "plaintext" }}>{l}</div>)}
+          </div>
+
+          <Heading>מהות הבדיקה:</Heading>
+          <div data-pdf-no-break="" style={box}>
+            <div>בדיקה בהתאם לדרישות התקן {PLAY_STANDARD} מהדורה {PLAY_EDITION} – בחלקים המודגשים להלן:</div>
+            {PLAY_PARTS.map((p) => {
+              const on = chosenParts.includes(p.part);
+              return (
+                <div key={p.part} data-play-part={on ? "on" : "off"} style={on ? { fontWeight: 800 } : { color: "#475569" }}>
+                  חלק {p.part} – "{p.title}".
+                </div>
+              );
+            })}
+          </div>
+          <div style={{ ...box, marginTop: 10 }}>
+            <div>אין להשתמש בתעודה זו אלא במלואה, על כל דפיה הממוספרים.</div>
+            <div>תוצאות הבדיקה מתייחסות רק לפריטים שנבדקו!</div>
+          </div>
+
+          <div data-pdf-no-break="">
+            <Heading>סיכום:</Heading>
+            <div style={box}>
+              <Numbered items={text.summary} />
+              <div style={{ fontWeight: 800, textDecoration: "underline", margin: "10px 0 2px" }}>הערות:</div>
+              <Numbered items={text.notes} />
+            </div>
+          </div>
+
+          {/* ── The facilities ── */}
+          <div data-pdf-page-break="" />
+          <h2 style={{ fontSize: 15, fontWeight: 800, textDecoration: "underline", textAlign: "center", margin: "8px 0 18px" }}>תיאור המתקנים</h2>
+          {facilities.length === 0 && <div style={{ fontSize: 13 }}>__________</div>}
+          {facilities.map((f) => (
+            <div key={f.number} data-play-facility="" style={{ marginBottom: 22, fontSize: 13, lineHeight: 1.55 }}>
+              <div data-pdf-keep-with-next="" style={{ color: blue, fontWeight: 800 }}>
+                <div>מתקן מס' {f.number}</div>
+                {f.text && <div style={{ whiteSpace: "pre-wrap", unicodeBidi: "plaintext" }}>{f.text}</div>}
+              </div>
+              {f.details && (
+                <div style={{ marginTop: 10 }}>
+                  {/* A line that ends with a colon heads the lines under it
+                      ("קומה ראשונה:"), as the certificate's floors do. */}
+                  {f.details.split("\n").map((line, i) => {
+                    const heading = /[:：]\s*$/.test(line);
+                    return (
+                      <div key={i} style={{ minHeight: "1em", unicodeBidi: "plaintext", ...(heading && { fontWeight: 800, textDecoration: "underline", marginTop: i ? 8 : 0 }) }}>
+                        {heading ? line.replace(/[:：]\s*$/, "") : line}
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+              <Photos photos={f.photos} alt={`מתקן ${f.number}`} />
+            </div>
+          ))}
+
+          {/* ── The defects, classified ── */}
+          <Heading>טבלת סיווג הפגמים:</Heading>
+          {defects.length === 0 ? (
+            <div data-play-no-defects="" style={box}>לא נמצאו פגמים.</div>
+          ) : (
+            // Each row is a frame of its own, a hair apart from the next, so
+            // a table that runs over a page is closed at the foot of one
+            // sheet and at the head of the next.
+            <div style={{ fontSize: 13, lineHeight: 1.55 }}>
+              <div data-pdf-keep-with-next="" style={{ display: "grid", gridTemplateColumns: "34px 62px 1fr 78px 70px", fontWeight: 800, background: "#f1f5f9", border: `1px solid ${ink}` }}>
+                {["מס'", "מתקן מס'", "תיאור הפגם", "סעיף בתקן", "סיווג"].map((h, i) => (
+                  <div key={h} style={{ padding: "5px 6px", textAlign: i === 2 ? "right" : "center", borderRight: i ? `1px solid ${ink}` : undefined }}>{h}</div>
+                ))}
+              </div>
+              {defects.map((d, i) => (
+                <div key={i} data-play-defect={d.severity} data-pdf-no-break={d.photos.length > 2 ? undefined : ""} style={{ border: `1px solid ${ink}`, marginTop: 4 }}>
+                  <div style={{ display: "grid", gridTemplateColumns: "34px 62px 1fr 78px 70px" }}>
+                    <div style={{ padding: "5px 6px", textAlign: "center" }}>{i + 1}</div>
+                    <div style={{ padding: "5px 6px", textAlign: "center", borderRight: `1px solid ${ink}` }}>{d.facility}</div>
+                    <div style={{ padding: "5px 6px", borderRight: `1px solid ${ink}`, whiteSpace: "pre-wrap", unicodeBidi: "plaintext" }}>{d.text}</div>
+                    <div style={{ padding: "5px 6px", textAlign: "center", borderRight: `1px solid ${ink}` }}>{d.clause}</div>
+                    <div style={{ padding: "5px 6px", textAlign: "center", borderRight: `1px solid ${ink}`, fontWeight: 800, color: d.severity === "light" ? ink : "#b91c1c" }}>
+                      {PLAY_SEVERITY_LABELS[d.severity]}
+                    </div>
+                  </div>
+                  {d.photos.length > 0 && (
+                    <div style={{ padding: "0 10px 10px" }}><Photos photos={d.photos} alt={`פגם ${i + 1}`} /></div>
+                  )}
+                </div>
+              ))}
+            </div>
+          )}
+
+          {/* The certified inspector, at the left of the last page. */}
+          <div data-pdf-no-break="" style={{ marginTop: 44, display: "flex", justifyContent: "flex-end" }}>
+            <div data-play-inspector="" style={{ textAlign: "center", minWidth: 180, fontSize: 13.5, lineHeight: 1.5 }}>
+              {stamp && (
+                <img src={stamp} alt="חתימה וחותמת" crossOrigin="anonymous" style={{ maxHeight: 96, maxWidth: 240, height: "auto", display: "block", margin: "0 auto 6px" }} />
+              )}
+              <div>{PLAY_INSPECTOR_ROLE}</div>
+              <div>{inspectorName}</div>
+              {fmt.licenseNumber && <div>מ.ר <span dir="ltr">{fmt.licenseNumber}</span></div>}
+            </div>
+          </div>
+        </section>
       </div>
     );
   }

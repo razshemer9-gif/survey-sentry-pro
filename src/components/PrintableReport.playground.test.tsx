@@ -1,0 +1,79 @@
+import { describe, expect, it } from "vitest";
+import { render } from "@testing-library/react";
+import { PrintableReport } from "./PrintableReport";
+import { DEFAULT_SETTINGS, type ConsultantSettings, type SurveyReport } from "@/lib/types";
+
+const report = (over: Partial<SurveyReport> = {}): SurveyReport => ({
+  id: "r", createdAt: 1, updatedAt: 1, surveyType: "playground_1498",
+  placeName: "פעלטון יפו", clientName: 'ש.ת פעלטון בע"מ', address: "פעלטון בנמל יפו ביתן מס' 2", surveyDate: "2026-02-03",
+  items: [], generalNotes: "",
+  playCertificateSerial: "002", playManufacturer: "ש.ת פעלטון", playInspectorName: "יוסי שמר",
+  playAgeGroups: ["עד גיל 8 בליווי מבוגר"], playSurfaces: ["ספוג"], playSurfaceSupplier: "פעלטון",
+  playFacilities: [{ id: "f1", text: "מתקן רב מרחב עשוי ממתכת", details: "קומה ראשונה:\nמגלשות\nקיר טיפוס", photos: ["data:image/png;base64,AAAA", "data:image/png;base64,BBBB"], photoLarge: [false, true] }],
+  ...over,
+});
+
+const settings: ConsultantSettings = {
+  ...DEFAULT_SETTINGS,
+  reportFormats: { playground_1498: { surveyType: "playground_1498", licenseNumber: "630.10.10" } },
+};
+const dom = (r: SurveyReport, s: ConsultantSettings = settings) => render(<PrintableReport report={r} settings={s} />).container;
+
+describe("the printed מתקן משחקים- ת\"י 1498", () => {
+  it("prints the certificate's sections in order, with its number across the top of every sheet", () => {
+    const c = dom(report());
+    const t = c.textContent ?? "";
+    const order = ["פרטי ההזמנה:", "מפרט הבדיקה:", "מהות הבדיקה:", "סיכום:", "הערות:", "תיאור המתקנים", "טבלת סיווג הפגמים:", "בודק מוסמך"];
+    const at = order.map((h) => t.indexOf(h));
+    expect(at.every((i) => i >= 0)).toBe(true);
+    expect([...at].sort((a, b) => a - b)).toEqual(at);
+    const header = c.querySelector("[data-pdf-page-header]")!;
+    expect(header.textContent).toBe("בדיקת תחזוקה שנתיתתעודת בדיקה מס' 03/02/2026-002");
+    expect(c.firstElementChild!.hasAttribute("data-pdf-page-numbers")).toBe(true);
+  });
+
+  it("fills in the order and the specification", () => {
+    const t = dom(report()).textContent ?? "";
+    expect(t).toContain('שם המזמין: ש.ת פעלטון בע"מ');
+    expect(t).toContain("תאריך הבדיקה: 03.02.2026");
+    expect(t).toContain("מתקני משחקים לילדים מתוצרת ש.ת פעלטון");
+    expect(t).toContain("המותקנים פעלטון יפו");
+  });
+
+  it("lists all eight parts and marks the ones tested", () => {
+    const c = dom(report({ playParts: [1, 3] }));
+    expect(c.querySelectorAll("[data-play-part]")).toHaveLength(8);
+    expect(Array.from(c.querySelectorAll('[data-play-part="on"]')).map((e) => e.textContent!.slice(0, 6))).toEqual(["חלק 1 ", "חלק 3 "]);
+  });
+
+  it("describes a facility, heads its floors, and gives an enlarged photograph a row of its own", () => {
+    const c = dom(report());
+    const f = c.querySelector("[data-play-facility]")!;
+    expect(f.textContent).toContain("מתקן מס' 1מתקן רב מרחב עשוי ממתכת");
+    expect(f.textContent).toContain("קומה ראשונהמגלשותקיר טיפוס");
+    expect(f.querySelectorAll('[data-play-photo="regular"]')).toHaveLength(1);
+    expect(f.querySelectorAll('[data-play-photo="large"]')).toHaveLength(1);
+  });
+
+  it("says so when no defect was found, and says nothing about stopping the facility", () => {
+    const c = dom(report());
+    expect(c.querySelector("[data-play-no-defects]")).not.toBeNull();
+    expect(c.textContent).not.toContain("7.2");
+    expect(c.textContent).toContain('המתקנים הנ"ל מתאימים לדרישות התקן');
+  });
+
+  it("prints the defects table and the notes that follow from it", () => {
+    const c = dom(report({ playDefects: [{ id: "d", text: "ריפוד קרוע", facility: "1", clause: "4.2.5", severity: "severe" }] }));
+    const row = c.querySelector('[data-play-defect="severe"]')!;
+    expect(row.textContent).toBe("11ריפוד קרוע4.2.5חמור");
+    expect(c.textContent).toContain("לאור הפגמים אשר סווגו חמור – התגלו במתקן מס' 1.");
+    expect(c.textContent).toContain("על בעלי המתקן למנוע הפעלתו עד לתיקונו");
+    expect(c.textContent).toContain('המתקנים הנ"ל לא מתאימים לדרישות התקן');
+  });
+
+  it("closes with the certified inspector's name and registration, from the writer's settings", () => {
+    const c = dom(report());
+    expect(c.querySelector("[data-play-inspector]")!.textContent).toBe("בודק מוסמךיוסי שמרמ.ר 630.10.10");
+    expect(dom(report(), DEFAULT_SETTINGS).querySelector("[data-play-inspector]")!.textContent).toBe("בודק מוסמךיוסי שמר");
+  });
+});
