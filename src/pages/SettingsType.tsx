@@ -116,7 +116,7 @@ export default function SettingsType() {
 
         {/* בקר בטיחות: the logo at the top of the report. Copied into a
             report when it is created, and changeable there at the bottom. */}
-        {(id === "safety_controller" || id === "playground_1498") && (
+        {id === "safety_controller" && (
           <Section title="לוגו" bodyClassName="space-y-2">
             <PhotoPicker
               value={fmt.companyLogo}
@@ -133,9 +133,7 @@ export default function SettingsType() {
                 הסר
               </Button>
             )}
-            <Hint>{id === "playground_1498"
-              ? "מודפס בראש כל עמוד של התעודה. בלי לוגו כאן — מודפס הלוגו הכללי מההגדרות."
-              : "מודפס בראש כל דוח חדש. אפשר להחליף אותו גם בתוך הדוח עצמו."}</Hint>
+            <Hint>מודפס בראש כל דוח חדש. אפשר להחליף אותו גם בתוך הדוח עצמו.</Hint>
           </Section>
         )}
 

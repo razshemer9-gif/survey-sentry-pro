@@ -146,10 +146,7 @@ export function typeFacts(settings: ConsultantSettings | null, shown: SurveyType
   } else if (type === "safety_controller") {
     facts.push({ label: "לוגו", value: fmt?.companyLogo ? "הוגדר" : undefined });
   } else if (type === "playground_1498") {
-    facts.push(
-      { label: "מ.ר", value: fmt?.licenseNumber },
-      { label: "לוגו", value: fmt?.companyLogo ? "הוגדר" : undefined },
-    );
+    facts.push({ label: "מ.ר", value: fmt?.licenseNumber });
   } else if (usesCredentials(type)) {
     facts.push({ label: "תפקיד", value: fmt?.professionalRole });
   }

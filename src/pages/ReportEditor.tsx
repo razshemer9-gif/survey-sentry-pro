@@ -951,7 +951,7 @@ export default function ReportEditor() {
                     <Hint>יודפס: תעודת בדיקה מס' {playCertificateNumber(report)}</Hint>
                     <Field label="סוג הבדיקה">
                       <Input value={report.playInspectionKind ?? PLAY_DEFAULT_KIND} onChange={(e) => update({ playInspectionKind: e.target.value })} />
-                      <Hint>מודפס בראש כל עמוד, ובפרטי ההזמנה אחרי "במסגרת".</Hint>
+                      <Hint>מודפס בראש כל עמוד מתחת לכותרת, ובפרטי ההזמנה אחרי "במסגרת".</Hint>
                     </Field>
                     </Section>
                     <Section title="מפרט הבדיקה">
@@ -2500,7 +2500,7 @@ export default function ReportEditor() {
                     <Input value={report.playSurfaceSupplier || ""} onChange={(e) => update({ playSurfaceSupplier: e.target.value })} autoComplete="off" />
                   </Field>
                 </Section>
-                <Hint>שם הבודק המוסמך, מספר ה-מ.ר, החותמת והלוגו נלקחים מההגדרות של כותב הדוח.</Hint>
+                <Hint>שם הבודק המוסמך, מספר ה-מ.ר והחותמת נלקחים מההגדרות של כותב הדוח.</Hint>
               </>
             );
           })()}

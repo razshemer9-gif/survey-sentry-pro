@@ -23,12 +23,15 @@ describe("the printed מתקן משחקים- ת\"י 1498", () => {
   it("prints the certificate's sections in order, with its number across the top of every sheet", () => {
     const c = dom(report());
     const t = c.textContent ?? "";
-    const order = ["פרטי ההזמנה:", "מפרט הבדיקה:", "מהות הבדיקה:", "סיכום:", "הערות:", "תיאור המתקנים", "טבלת סיווג הפגמים:", "בודק מוסמך"];
+    const order = ["פרטי ההזמנה", "מפרט הבדיקה", "מהות הבדיקה", "סיכום", "הערות", "תיאור המתקנים", "טבלת סיווג הפגמים", "בודק מוסמך"];
     const at = order.map((h) => t.indexOf(h));
     expect(at.every((i) => i >= 0)).toBe(true);
     expect([...at].sort((a, b) => a - b)).toEqual(at);
     const header = c.querySelector("[data-pdf-page-header]")!;
+    // The company banner, and the certificate's number under it.
+    expect(header.querySelector("img")!.getAttribute("src")).toMatch(/^data:image\/jpeg/);
     expect(header.textContent).toBe("בדיקת תחזוקה שנתיתתעודת בדיקה מס' 03/02/2026-002");
+    expect(c.querySelector("[data-pdf-page-footer]")).not.toBeNull();
     expect(c.firstElementChild!.hasAttribute("data-pdf-page-numbers")).toBe(true);
   });
 
@@ -36,6 +39,7 @@ describe("the printed מתקן משחקים- ת\"י 1498", () => {
     const t = dom(report()).textContent ?? "";
     expect(t).toContain('שם המזמין: ש.ת פעלטון בע"מ');
     expect(t).toContain("תאריך הבדיקה: 03.02.2026");
+    expect(t).toContain("מענו: פעלטון בנמל יפו ביתן מס' 2");
     expect(t).toContain("מתקני משחקים לילדים מתוצרת ש.ת פעלטון");
     expect(t).toContain("המותקנים פעלטון יפו");
   });
@@ -66,6 +70,7 @@ describe("the printed מתקן משחקים- ת\"י 1498", () => {
     const c = dom(report({ playDefects: [{ id: "d", text: "ריפוד קרוע", facility: "1", clause: "4.2.5", severity: "severe" }] }));
     const row = c.querySelector('[data-play-defect="severe"]')!;
     expect(row.textContent).toBe("11ריפוד קרוע4.2.5חמור");
+    expect(c.querySelector("[data-play-no-defects]")).toBeNull();
     expect(c.textContent).toContain("לאור הפגמים אשר סווגו חמור – התגלו במתקן מס' 1.");
     expect(c.textContent).toContain("על בעלי המתקן למנוע הפעלתו עד לתיקונו");
     expect(c.textContent).toContain('המתקנים הנ"ל לא מתאימים לדרישות התקן');
