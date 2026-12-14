@@ -120,7 +120,7 @@ export function ronitText(
     "מערכת כריזה וספק כוח עצמאי.",
     "שילוט יציאה.",
     approvalText("אישור חשמלאי מוסמך/מהנדס חשמל", ronitApproval(report, "electrician")),
-    approvalText("אישור מפעיל גז", ronitApproval(report, "gas")),
+    approvalText("אישור טכנאי גז", ronitApproval(report, "gas")),
     "כל מערכות החשמל באתר בכפוף לאישור חשמל בלבד.",
   ];
   return {

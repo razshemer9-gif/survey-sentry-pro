@@ -56,14 +56,14 @@ describe("קונסטרוקציה- חוות רונית", () => {
   it("starts the electricity and gas approvals as לא רלוונטי, unticked", () => {
     const t = ronitText({});
     expect(t.topics[9]).toEqual({ text: "אישור חשמלאי מוסמך/מהנדס חשמל – לא רלוונטי.", checked: false });
-    expect(t.topics[10]).toEqual({ text: "אישור מפעיל גז – לא רלוונטי.", checked: false });
+    expect(t.topics[10]).toEqual({ text: "אישור טכנאי גז – לא רלוונטי.", checked: false });
   });
 
   it("says when an approval has not arrived yet, and ticks it only once it has a number", () => {
     const pending = ronitText({ ronitGasStatus: "pending" });
-    expect(pending.topics[10]).toEqual({ text: "אישור מפעיל גז – טרם התקבל אישור.", checked: false });
+    expect(pending.topics[10]).toEqual({ text: "אישור טכנאי גז – טרם התקבל אישור.", checked: false });
     const got = ronitText({ ronitGasStatus: "number", ronitGasApproval: "G-9" });
-    expect(got.topics[10]).toEqual({ text: "אישור מפעיל גז שמספרו G-9", checked: true });
+    expect(got.topics[10]).toEqual({ text: "אישור טכנאי גז שמספרו G-9", checked: true });
     // A number left over from before the answer changed is not printed.
     expect(ronitText({ ronitGasStatus: "not_relevant", ronitGasApproval: "G-9" }).topics[10].text).not.toContain("G-9");
   });
