@@ -1,4 +1,4 @@
-import { lazy, Suspense } from "react";
+import { lazy, Suspense, useMemo } from "react";
 import { useAuth } from "@/contexts/AuthContext";
 import { GAG_SEEN_KEY } from "./key";
 
@@ -9,25 +9,38 @@ import { GAG_SEEN_KEY } from "./key";
  * asked for — after that this renders nothing for anyone, and the whole
  * src/gag folder can be deleted.
  */
-const TARGET_USER_IDS = new Set([
-  "730316ae-c66a-44b6-9f30-991cd66b9f20", // the one it is for
-  "96ac8c30-9dcd-4b2b-ba0d-789040435ae6", // the owner, to see how it came out
-]);
+const TARGET_USER_ID = "730316ae-c66a-44b6-9f30-991cd66b9f20";
+const OWNER_USER_ID = "96ac8c30-9dcd-4b2b-ba0d-789040435ae6"; // asked to see how it came out
+
+/**
+ * The device's "already shown" mark for an account, or null when the joke is
+ * not for that account. The owner's mark has its own name with a number in
+ * it: raising the number shows it to the owner once more, and to nobody else.
+ */
+function seenKeyFor(userId: string | undefined): string | null {
+  if (userId === TARGET_USER_ID) return GAG_SEEN_KEY;
+  if (userId === OWNER_USER_ID) return `${GAG_SEEN_KEY}.owner.2`;
+  return null;
+}
+
 const EXPIRES_AT = Date.parse("2026-12-14T21:59:00Z"); // 23:59 in Israel
 
 
 const OneTimeGag = lazy(() => import("./OneTimeGag"));
 
-function alreadySeen(): boolean {
-  try { return localStorage.getItem(GAG_SEEN_KEY) !== null; } catch { return true; }
+function alreadySeen(key: string): boolean {
+  try { return localStorage.getItem(key) !== null; } catch { return true; }
 }
-
-// Read once per page load: the joke marks itself seen as it opens, and must
-// not vanish on the re-render that follows.
-const seenAtLoad = alreadySeen();
 
 export function GagGate() {
   const { user } = useAuth();
-  if (!user || !TARGET_USER_IDS.has(user.id) || seenAtLoad || Date.now() > EXPIRES_AT) return null;
-  return <Suspense fallback={null}><OneTimeGag /></Suspense>;
+  const seenKey = seenKeyFor(user?.id);
+  // Read once per account: the joke marks itself seen as it opens, and must
+  // not vanish on the re-render that follows.
+  const show = useMemo(
+    () => seenKey !== null && !alreadySeen(seenKey) && Date.now() <= EXPIRES_AT,
+    [seenKey],
+  );
+  if (!show || seenKey === null) return null;
+  return <Suspense fallback={null}><OneTimeGag seenKey={seenKey} /></Suspense>;
 }
