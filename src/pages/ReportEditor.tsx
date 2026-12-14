@@ -40,7 +40,7 @@ import { safetyClauseDrafts, safetyFencingNote } from "@/lib/general-safety";
 import { SafetyClausesEditor } from "@/components/SafetyClausesEditor";
 import { ELEMENT_STABILITY_DEFAULT_TERMS, composeElementIntro, resolveElementValidity, resolveStabilityTermList } from "@/lib/element-stability";
 import { FORM8_REQUIREMENTS } from "@/lib/form8-data";
-import { RONIT_VENUE, ronitText, ronitTopicPatch, ronitValidity } from "@/lib/ronit-farm";
+import { RONIT_APPROVAL_STATUS_LABELS, RONIT_ELECTRICIAN_TOPIC, RONIT_GAS_TOPIC, RONIT_VENUE, RonitApprovalStatus, ronitApproval, ronitText, ronitTopicPatch, ronitValidity } from "@/lib/ronit-farm";
 import { form8HasSeats, withForm8Attendance, withForm8HasSeats, withForm8Requirement } from "@/lib/form8-derived";
 import { accessibilityScopeOf, accessibilityScopeLabel, scopeChecks, scopeFromChecks } from "@/lib/accessibility-scope";
 import { STANDARDS_DATA } from "@/lib/standards-data";
@@ -2149,6 +2149,10 @@ export default function ReportEditor() {
                   <Field label="התנאים של נותן האישור המשטרתי נקבעו ביום">
                     <DateInput value={report.ronitPoliceTermsDate || ""} onChange={(v) => update({ ronitPoliceTermsDate: v })} />
                   </Field>
+                  <Field label="מספר העסק (לא חובה)">
+                    <Input value={report.ronitBusinessNumber || ""} onChange={(e) => update({ ronitBusinessNumber: e.target.value })} dir="ltr" />
+                    <Hint>ריק — יודפס "ואשר מספרו הינו –", כמו בטופס.</Hint>
+                  </Field>
                 </Section>
 
                 <Section title="אישור ביצוע" bodyClassName="space-y-3">
@@ -2156,21 +2160,41 @@ export default function ReportEditor() {
                     <Input value={report.ronitCapacity || ""} onChange={(e) => update({ ronitCapacity: e.target.value })} dir="ltr" inputMode="numeric" />
                     <Hint>מודפסת בשני המקומות בדוח: ברשימת הנושאים ובסעיף האחרון.</Hint>
                   </Field>
-                  <FieldPair>
-                    <Field label="מס' אישור חשמלאי מוסמך / מהנדס חשמל">
-                      <Input value={report.ronitElectricianApproval || ""} onChange={(e) => update({ ronitElectricianApproval: e.target.value })} dir="ltr" />
-                    </Field>
-                    <Field label="מס' אישור מפעיל גז">
-                      <Input value={report.ronitGasApproval || ""} onChange={(e) => update({ ronitGasApproval: e.target.value })} dir="ltr" />
-                    </Field>
-                  </FieldPair>
+                  {/* The two approvals: not relevant unless said otherwise. The
+                      tick beside each in the report follows the answer. */}
+                  {([
+                    { which: "electrician", label: "אישור חשמלאי מוסמך / מהנדס חשמל", statusKey: "ronitElectricianStatus", numberKey: "ronitElectricianApproval" },
+                    { which: "gas", label: "אישור מפעיל גז", statusKey: "ronitGasStatus", numberKey: "ronitGasApproval" },
+                  ] as const).map(({ which, label, statusKey, numberKey }) => {
+                    const a = ronitApproval(report, which);
+                    return (
+                      <Field key={which} label={label}>
+                        <ChoiceGroup
+                          layout="wrap"
+                          label={label}
+                          value={a.status}
+                          onChange={(v) => v && update({ [statusKey]: v })}
+                          options={(Object.keys(RONIT_APPROVAL_STATUS_LABELS) as RonitApprovalStatus[]).map((s) => ({ value: s, label: RONIT_APPROVAL_STATUS_LABELS[s] }))}
+                        />
+                        {a.status === "number" && (
+                          <Input className="mt-2" value={report[numberKey] || ""} onChange={(e) => update({ [numberKey]: e.target.value })} placeholder="מספר האישור" dir="ltr" />
+                        )}
+                      </Field>
+                    );
+                  })}
                   <div className="space-y-2">
                     <FieldLabel>הנושאים שהאישור מתייחס אליהם</FieldLabel>
                     {text.topics.map((t, i) => (
-                      <CheckOption key={i} checked={t.checked} onChange={(v) => update(ronitTopicPatch(report, i, v))}>
+                      <CheckOption
+                        key={i}
+                        checked={t.checked}
+                        disabled={i === RONIT_ELECTRICIAN_TOPIC || i === RONIT_GAS_TOPIC}
+                        onChange={(v) => update(ronitTopicPatch(report, i, v))}
+                      >
                         {i + 1}. {t.text}
                       </CheckOption>
                     ))}
+                    <Hint>הסימון בסעיפים 10 ו-11 נקבע לפי מצב האישור שנבחר למעלה.</Hint>
                   </div>
                 </Section>
 
@@ -2211,14 +2235,11 @@ export default function ReportEditor() {
                       <Input type="time" value={report.ronitValidUntilHour || ""} onChange={(e) => update({ ronitValidUntilHour: e.target.value })} dir="ltr" />
                     </Field>
                   </FieldPair>
-                  <Field label="תוקף האישור (בעמוד הראשון)">
-                    <Input
-                      value={report.ronitApprovalValidity || ""}
-                      onChange={(e) => update({ ronitApprovalValidity: e.target.value })}
-                      placeholder={validity.approval || "ריק — לפי תוקף הבדיקה"}
-                    />
-                    <Hint>אפשר להשאיר ריק: יודפס תוקף הבדיקה שמעל.</Hint>
-                  </Field>
+                  <Hint>
+                    {validity.approval
+                      ? `"תוקף האישור" בעמוד הראשון יודפס לפי אותו תוקף: ${validity.approval}.`
+                      : `"תוקף האישור" בעמוד הראשון מודפס לפי אותו תוקף.`}
+                  </Hint>
                 </Section>
                 <Hint>פרטי יועץ הבטיחות (שם, ת"ז, נייד), המקצוע והחותמת נלקחים מההגדרות של כותב הדוח.</Hint>
               </>

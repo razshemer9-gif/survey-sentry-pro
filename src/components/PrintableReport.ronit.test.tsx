@@ -20,7 +20,7 @@ describe("the printed קונסטרוקציה- חוות רונית", () => {
   it("prints the approval and then the stability report, on a page of its own", () => {
     const c = dom(report());
     const t = c.textContent ?? "";
-    for (const part of ["נוסח בעל מקצוע – יועץ בטיחות", "נוסח אישור בעל מקצוע – יועץ בטיחות", "אישור תוכניות", "אישור ביצוע", "פרטי יועץ בטיחות",
+    for (const part of ["נוסח אישור בעל מקצוע – יועץ בטיחות", "אישור תוכניות", "אישור ביצוע", "פרטי יועץ בטיחות",
       "דוח בדיקת יציבות אלמנטים", "נבדקו:", "הערות:"]) {
       expect(t).toContain(part);
     }
@@ -40,13 +40,25 @@ describe("the printed קונסטרוקציה- חוות רונית", () => {
     expect(t).toContain("הפקות בע\"מ");
   });
 
-  it("ticks the topics that were left ticked, and only those", () => {
-    const c = dom(report({ ronitTopicsOff: [10] }));
-    expect(c.querySelectorAll('[data-ronit-topic="on"]')).toHaveLength(11);
-    const off = c.querySelectorAll('[data-ronit-topic="off"]');
-    expect(off).toHaveLength(1);
-    expect(off[0].textContent).toContain("אישור מפעיל גז");
+  it("ticks the topics that were left ticked, and an approval only when it was received", () => {
+    const c = dom(report({ ronitTopicsOff: [6], ronitElectricianStatus: "number", ronitElectricianApproval: "E-77" }));
+    expect(c.querySelectorAll('[data-ronit-topic="on"]')).toHaveLength(10);
+    const off = Array.from(c.querySelectorAll('[data-ronit-topic="off"]'));
+    expect(off.map((e) => e.textContent)).toEqual(["7.תאורת התמצאות.", "11.אישור מפעיל גז – לא רלוונטי."]);
     expect(off[0].querySelector("svg")).toBeNull();
+    expect(c.textContent).toContain("שמספרו E-77");
+  });
+
+  it("says one thing on every page: capacity, date, inspector and validity are each typed once", () => {
+    const t = text(report({ ronitValidDates: "14.12.2026 – 15.12.2026", ronitValidUntilHour: "23:00" }));
+    const count = (s: string) => t.split(s).length - 1;
+    expect(count("350 איש")).toBe(2);                 // topic 1 and the last closing clause
+    expect(count("14.12.2026 – 15.12.2026")).toBe(2); // תוקף האישור and תוקף הבדיקה
+    expect(t).toContain("תוקף האישור:14.12.2026 – 15.12.2026 עד השעה 23:00");
+    expect(t).toContain("ועד לשעה 23:00.");
+    expect(count("ישראל ישראלי")).toBe(3);            // consultant, inspector, beside the stamp
+    expect(t).toContain("כי ביום 14.12.2026 ביקרתי");
+    expect(t).toContain("תאריך הבדיקה:14.12.2026");
   });
 
   it("lists the structures that were inspected", () => {

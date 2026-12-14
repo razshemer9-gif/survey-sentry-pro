@@ -34,7 +34,7 @@ describe("קונסטרוקציה- חוות רונית", () => {
 
   it("fills in the dates and the two approval numbers", () => {
     const t = ronitText(
-      { ronitElectricianApproval: "E-77", ronitGasApproval: "G-9" },
+      { ronitElectricianStatus: "number", ronitElectricianApproval: "E-77", ronitGasStatus: "number", ronitGasApproval: "G-9" },
       { visitDate: "14.12.2026", policeDate: "01.12.2026" },
     );
     expect(t.plans[2]).toContain("שנקבעו ביום 01.12.2026,");
@@ -43,20 +43,41 @@ describe("קונסטרוקציה- חוות רונית", () => {
     expect(t.topics[10].text).toContain("שמספרו G-9");
   });
 
-  it("ticks all twelve topics until one is unticked, and ticks it back", () => {
-    expect(ronitText({}).topics.every((t) => t.checked)).toBe(true);
-    const off = ronitTopicPatch({}, 10, false);
-    expect(off.ronitTopicsOff).toEqual([10]);
-    expect(ronitTopicChecked(off, 10)).toBe(false);
-    expect(ronitTopicChecked(off, 9)).toBe(true);
-    expect(ronitTopicPatch(off, 10, true).ronitTopicsOff).toEqual([]);
+  it("ticks the ten general topics until one is unticked, and ticks it back", () => {
+    const general = ronitText({}).topics.filter((_, i) => i !== 9 && i !== 10);
+    expect(general.every((t) => t.checked)).toBe(true);
+    const off = ronitTopicPatch({}, 6, false);
+    expect(off.ronitTopicsOff).toEqual([6]);
+    expect(ronitTopicChecked(off, 6)).toBe(false);
+    expect(ronitTopicChecked(off, 5)).toBe(true);
+    expect(ronitTopicPatch(off, 6, true).ronitTopicsOff).toEqual([]);
   });
 
-  it("words the validity once: the first page follows the stability report unless typed over", () => {
+  it("starts the electricity and gas approvals as לא רלוונטי, unticked", () => {
+    const t = ronitText({});
+    expect(t.topics[9]).toEqual({ text: "אישור חשמלאי מוסמך/מהנדס חשמל – לא רלוונטי.", checked: false });
+    expect(t.topics[10]).toEqual({ text: "אישור מפעיל גז – לא רלוונטי.", checked: false });
+  });
+
+  it("says when an approval has not arrived yet, and ticks it only once it has a number", () => {
+    const pending = ronitText({ ronitGasStatus: "pending" });
+    expect(pending.topics[10]).toEqual({ text: "אישור מפעיל גז – טרם התקבל אישור.", checked: false });
+    const got = ronitText({ ronitGasStatus: "number", ronitGasApproval: "G-9" });
+    expect(got.topics[10]).toEqual({ text: "אישור מפעיל גז שמספרו G-9", checked: true });
+    // A number left over from before the answer changed is not printed.
+    expect(ronitText({ ronitGasStatus: "not_relevant", ronitGasApproval: "G-9" }).topics[10].text).not.toContain("G-9");
+  });
+
+  it("prints the business number when there is one, and the form's dash when not", () => {
+    expect(ronitText({}).plans[1]).toContain("ואשר מספרו הינו – (להלן תוכניות העסק)");
+    expect(ronitText({ ronitBusinessNumber: "4471" }).plans[1]).toContain("ואשר מספרו הינו 4471 (להלן תוכניות העסק)");
+  });
+
+  it("words the validity once: the first page always follows the stability report", () => {
     const v = ronitValidity({ ronitValidDates: "14.12.2026 – 15.12.2026", ronitValidUntilHour: "23:00" });
     expect(v.inspection).toBe("תוקף הבדיקה הינו לתאריכים 14.12.2026 – 15.12.2026 ועד לשעה 23:00.");
     expect(v.approval).toBe("14.12.2026 – 15.12.2026 עד השעה 23:00");
-    expect(ronitValidity({ ronitValidDates: "14.12.2026", ronitApprovalValidity: "שבוע" }).approval).toBe("שבוע");
+    expect(ronitValidity({ ronitValidDates: "14.12.2026" }).approval).toBe("14.12.2026");
     expect(ronitValidity({}).approval).toBe("");
   });
 

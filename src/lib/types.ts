@@ -288,10 +288,13 @@ export interface SurveyReport {
   ronitConsultantPhone?: string;    // סלולארי, from their הגדרות
   ronitPoliceTermsDate?: string;    // the day the police's terms were set
   ronitCapacity?: string;           // תפוסת קהל מותרת — printed in two places
-  ronitTopicsOff?: number[];        // topics (0-based) that are NOT ticked; all twelve are by default
+  ronitTopicsOff?: number[];        // topics (0-based) that are NOT ticked; the two approvals follow their status instead
+  ronitBusinessNumber?: string;     // מספר העסק in אישור תוכניות; usually left empty (prints the form's dash)
+  // The two approvals: not relevant (the default), not received yet, or a number.
+  ronitElectricianStatus?: "not_relevant" | "pending" | "number";
   ronitElectricianApproval?: string; // מס' אישור חשמלאי מוסמך / מהנדס חשמל
+  ronitGasStatus?: "not_relevant" | "pending" | "number";
   ronitGasApproval?: string;        // מס' אישור מפעיל גז
-  ronitApprovalValidity?: string;   // תוקף האישור on the first page; empty = follows the two below
   ronitElements?: { id: string; text: string }[]; // the structures and additions inspected
   ronitStageCapacity?: string;      // תפוסת קהל על הבמה
   ronitValidDates?: string;         // תוקף הבדיקה: the dates, as typed

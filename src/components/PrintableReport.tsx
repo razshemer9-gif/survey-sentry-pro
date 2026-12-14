@@ -17,7 +17,7 @@ import {
   resolveStabilityTermList,
 } from "@/lib/element-stability";
 import { ELEMENT_STABILITY_HEADER_BANNER_APPROVAL, ELEMENT_STABILITY_HEADER_BANNER_SURVEY } from "@/lib/element-stability-banner";
-import { RONIT_BLANK, RONIT_PAGE_TITLE, RONIT_PROFESSIONS, RONIT_REGISTRIES, RONIT_STABILITY_TITLE, RONIT_TITLE, RONIT_VENUE, ronitConsultant, ronitElements, ronitText, ronitValidity } from "@/lib/ronit-farm";
+import { RONIT_BLANK, RONIT_PROFESSIONS, RONIT_REGISTRIES, RONIT_STABILITY_TITLE, RONIT_TITLE, RONIT_VENUE, ronitConsultant, ronitElements, ronitText, ronitValidity } from "@/lib/ronit-farm";
 import { GENERAL_SAFETY_HEADER_BANNER_APPROVAL, GENERAL_SAFETY_HEADER_BANNER_SURVEY } from "@/lib/general-safety-banner";
 import { formatValidUntil, safetyClauses, safetyFencingNote, splitItems } from "@/lib/general-safety";
 import { printableHazards, RISK_SURVEY_DEFAULT_FENCING_NOTE, RISK_SURVEY_SUBTITLE, riskApprovals, riskDisclaimers } from "@/lib/risk-survey";
@@ -1315,7 +1315,7 @@ export const PrintableReport = forwardRef<HTMLDivElement, Props>(({ report: full
         <HeaderBanner src={ELEMENT_STABILITY_HEADER_BANNER_APPROVAL} alt="אישור יציבות קונסטרוקציה" />
         <section style={{ padding: "10px 56px 28px", background: "#fff" }}>
           {/* ── Page 1: the consultant's approval ── */}
-          <Heading first>{RONIT_PAGE_TITLE}</Heading>
+          <Heading first>{RONIT_TITLE}</Heading>
           <Line label="שם בעל העסק" value={RONIT_VENUE} bold />
           <Line label="כתובת האירוע" value={RONIT_VENUE} bold />
 

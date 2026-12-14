@@ -10,10 +10,6 @@ import type { ConsultantSettings, SurveyReport, SurveyReportFormat } from "./typ
 
 export const RONIT_VENUE = "חוות רונית";
 export const RONIT_TITLE = "נוסח אישור בעל מקצוע – יועץ בטיחות";
-// The heading of the first page. It stands right under the banner, which
-// already says "אישור", so the word is not said twice (owner, 14.12.2026).
-// The closing clauses further down keep the form's full heading.
-export const RONIT_PAGE_TITLE = "נוסח בעל מקצוע – יועץ בטיחות";
 export const RONIT_STABILITY_TITLE = "דוח בדיקת יציבות אלמנטים";
 
 /** What a blank prints as: a line to fill in by hand. */
@@ -37,8 +33,44 @@ export interface RonitText {
 
 export const RONIT_TOPIC_COUNT = 12;
 
-/** Whether topic `i` (0-based) is ticked. All twelve are, until one is unticked. */
-export function ronitTopicChecked(report: Pick<SurveyReport, "ronitTopicsOff">, i: number): boolean {
+// ── The electrician's and the gas operator's approvals (topics 10 and 11) ──
+// The venue rarely brings in temporary electricity or gas, so each starts as
+// "לא רלוונטי" (owner, 14.12.2026). The other two answers are that the
+// approval has not arrived yet, or its number.
+export type RonitApprovalStatus = "not_relevant" | "pending" | "number";
+export const RONIT_APPROVAL_STATUS_LABELS: Record<RonitApprovalStatus, string> = {
+  not_relevant: "לא רלוונטי",
+  pending: "טרם התקבל אישור",
+  number: "התקבל — מספר אישור",
+};
+export const RONIT_ELECTRICIAN_TOPIC = 9;
+export const RONIT_GAS_TOPIC = 10;
+
+type ApprovalFields = Pick<SurveyReport,
+  "ronitElectricianStatus" | "ronitElectricianApproval" | "ronitGasStatus" | "ronitGasApproval">;
+
+/** Where one of the two approvals stands, and the number when there is one. */
+export function ronitApproval(report: ApprovalFields, which: "electrician" | "gas"): { status: RonitApprovalStatus; number: string } {
+  const status = (which === "electrician" ? report.ronitElectricianStatus : report.ronitGasStatus) ?? "not_relevant";
+  const number = (which === "electrician" ? report.ronitElectricianApproval : report.ronitGasApproval)?.trim() ?? "";
+  return { status, number };
+}
+
+function approvalText(subject: string, a: { status: RonitApprovalStatus; number: string }): string {
+  if (a.status === "number") return `${subject} שמספרו ${fill(a.number)}`;
+  return `${subject} – ${a.status === "pending" ? "טרם התקבל אישור" : "לא רלוונטי"}.`;
+}
+
+/**
+ * Whether topic `i` (0-based) is ticked.
+ *
+ * Ten of the twelve are ticked until one is unticked. The two approvals are
+ * ticked by what was answered about them — only an approval that exists is
+ * covered — so the tick can never say something the line beside it does not.
+ */
+export function ronitTopicChecked(report: Pick<SurveyReport, "ronitTopicsOff"> & Partial<ApprovalFields>, i: number): boolean {
+  if (i === RONIT_ELECTRICIAN_TOPIC) return ronitApproval(report, "electrician").status === "number";
+  if (i === RONIT_GAS_TOPIC) return ronitApproval(report, "gas").status === "number";
   return !(report.ronitTopicsOff ?? []).includes(i);
 }
 
@@ -50,16 +82,16 @@ export function ronitTopicPatch(report: Pick<SurveyReport, "ronitTopicsOff">, i:
 
 /**
  * "תוקף הבדיקה" as the stability report words it, and "תוקף האישור" on the
- * first page. The first page has a box of its own; left empty, it says what
- * the stability report says, so the period is typed once.
+ * first page. The period is typed once and both pages print it, so the two
+ * can never disagree.
  */
-export function ronitValidity(report: Pick<SurveyReport, "ronitValidDates" | "ronitValidUntilHour" | "ronitApprovalValidity">) {
+export function ronitValidity(report: Pick<SurveyReport, "ronitValidDates" | "ronitValidUntilHour">) {
   const dates = report.ronitValidDates?.trim();
   const hour = report.ronitValidUntilHour?.trim();
   const derived = dates ? (hour ? `${dates} עד השעה ${hour}` : dates) : "";
   return {
     inspection: `תוקף הבדיקה הינו לתאריכים ${fill(dates)} ועד לשעה ${fill(hour)}.`,
-    approval: report.ronitApprovalValidity?.trim() || derived,
+    approval: derived,
   };
 }
 
@@ -72,8 +104,8 @@ export function ronitValidity(report: Pick<SurveyReport, "ronitValidDates" | "ro
  */
 export function ronitText(
   report: Pick<SurveyReport,
-    "ronitCapacity" | "ronitStageCapacity" | "ronitElectricianApproval" | "ronitGasApproval" | "ronitTopicsOff"
-    | "ronitValidDates" | "ronitValidUntilHour" | "ronitApprovalValidity">,
+    "ronitCapacity" | "ronitStageCapacity" | "ronitTopicsOff" | "ronitBusinessNumber"
+    | "ronitValidDates" | "ronitValidUntilHour"> & Partial<ApprovalFields>,
   dates: { visitDate?: string; policeDate?: string } = {},
 ): RonitText {
   const capacity = fill(report.ronitCapacity);
@@ -87,16 +119,16 @@ export function ronitText(
     "תאורת התמצאות.",
     "מערכת כריזה וספק כוח עצמאי.",
     "שילוט יציאה.",
-    `אישור חשמלאי מוסמך/מהנדס חשמל שמספרו ${fill(report.ronitElectricianApproval)}`,
-    `אישור מפעיל גז שמספרו ${fill(report.ronitGasApproval)}`,
+    approvalText("אישור חשמלאי מוסמך/מהנדס חשמל", ronitApproval(report, "electrician")),
+    approvalText("אישור מפעיל גז", ronitApproval(report, "gas")),
     "כל מערכות החשמל באתר בכפוף לאישור חשמל בלבד.",
   ];
   return {
     plans: [
       "המקום נבדק באזורים המיועדים לאירוח קהל.",
-      // The business number is printed as the form has it — a dash, with
-      // nothing after it. It is not asked for (owner, 14.12.2026).
-      "הריני לאשר כי התוכניות לעסק אשר פרטיו רשומים לעיל, ואשר מספרו הינו – (להלן תוכניות העסק), עונות על כל הדרישות הקבועות בדיני התכנון והבניה בכל הקשור לנושאים המפורטים: תפוסת קהל, יציאות חירום (מספר ורוחב, מנעולי בהלה, כיווני פתיחה), כניסות, תאורת התמצאות, מערכת כריזה ושילוט.",
+      // The business number is rarely filled in; without one the clause
+      // reads as the form does, with its dash.
+      `הריני לאשר כי התוכניות לעסק אשר פרטיו רשומים לעיל, ואשר מספרו הינו ${report.ronitBusinessNumber?.trim() || "–"} (להלן תוכניות העסק), עונות על כל הדרישות הקבועות בדיני התכנון והבניה בכל הקשור לנושאים המפורטים: תפוסת קהל, יציאות חירום (מספר ורוחב, מנעולי בהלה, כיווני פתיחה), כניסות, תאורת התמצאות, מערכת כריזה ושילוט.`,
       `תוכניות העסק עונות לתנאים שנקבעו ביום ${fill(dates.policeDate)}, ע"י נותן האישור המשטרתי לעסק האמור בנושאים שפורטו בס"ק (1) (להלן – תנאי המשטרה).`,
       "תוכניות העסק עונות לתנאים (כפי שמופיעים בתנאי המשטרה לפריט 7.7 ה' צו רישוי עסקים).",
     ],
@@ -113,7 +145,7 @@ export function ronitText(
       "תקינות משטחי הדריכה.",
     ],
     notes: [
-      "אין לעשות כל שינוי במבנים אלא בידיעת הבודק ובאישורו, כל שינוי שיעשה ללא אישור יהיה באחריות המזמין בלבד ותוקף האישור יבוטל.",
+      "אין לעשות כל שינוי במבנים אלא בידיעת הבודק ובאישורו, כל שינוי שייעשה ללא אישור יהיה באחריות המזמין בלבד ותוקף האישור יבוטל.",
       "האישור מתייחס לבטיחות המשתמשים וליציבות האלמנטים ההנדסיים בכלל.",
       "מובהר בזאת כי האישור שנמסר הינו עבור השירות שהתבקש בלבד ונכון לרגע הבדיקה בלבד.",
       `תפוסת קהל על הבמה הינה ${fill(report.ronitStageCapacity)} איש.`,
