@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { RONIT_BLANK, ronitConsultant, ronitElements, ronitIdentity, ronitText, ronitTopicChecked, ronitTopicPatch, ronitValidity } from "./ronit-farm";
+import { RONIT_BLANK, addRonitElementPhotos, removeRonitElementPhoto, ronitConsultant, ronitElementRows, ronitElements, setRonitElementPhotoNote, ronitIdentity, ronitText, ronitTopicChecked, ronitTopicPatch, ronitValidity } from "./ronit-farm";
 import { DEFAULT_SETTINGS, getSurveyType } from "./types";
 import { newReport } from "./storage";
 import { reportIdentitySync } from "./report-identity";
@@ -84,6 +84,42 @@ describe("קונסטרוקציה- חוות רונית", () => {
   it("leaves empty rows out of the list of inspected structures", () => {
     expect(ronitElements({ ronitElements: [{ id: "a", text: " במה " }, { id: "b", text: "  " }, { id: "c", text: "גגון" }] }))
       .toEqual(["במה", "גגון"]);
+  });
+});
+
+describe("an inspected element's description and photographs", () => {
+  it("keeps an element that has only a description or a photograph, and drops one with nothing", () => {
+    const rows = ronitElementRows({ ronitElements: [
+      { id: "a", text: "במה", details: " 8x6 מ' ", photos: ["P1", "P2"], photoNotes: ["מבט מלפנים"] },
+      { id: "b", text: "", photos: ["P3"] },
+      { id: "c", text: " ", details: " " },
+    ] });
+    expect(rows).toEqual([
+      { text: "במה", details: "8x6 מ'", photos: [{ src: "P1", note: "מבט מלפנים" }, { src: "P2", note: "" }] },
+      { text: "", details: "", photos: [{ src: "P3", note: "" }] },
+    ]);
+  });
+
+  it("adds photographs at the end and never stores one twice", () => {
+    const el = addRonitElementPhotos({ id: "a", text: "במה", photos: ["P1"] }, ["P1", "P2", "P2", "P3"]);
+    expect(el.photos).toEqual(["P1", "P2", "P3"]);
+  });
+
+  it("takes a photograph's note off with it, and leaves the others with theirs", () => {
+    const el = { id: "a", text: "במה", photos: ["P1", "P2", "P3"], photoNotes: ["א", "ב", "ג"] };
+    const without = removeRonitElementPhoto(el, 1);
+    expect(without.photos).toEqual(["P1", "P3"]);
+    expect(without.photoNotes).toEqual(["א", "ג"]);
+    const none = removeRonitElementPhoto({ id: "a", text: "במה", photos: ["P1"], photoNotes: ["א"] }, 0);
+    expect(none.photos).toBeUndefined();
+    expect(none.photoNotes).toBeUndefined();
+  });
+
+  it("sets the note under one photograph", () => {
+    const el = setRonitElementPhotoNote({ id: "a", text: "במה", photos: ["P1", "P2"] }, 1, "חיבורים");
+    expect(el.photoNotes).toEqual(["", "חיבורים"]);
+    expect(setRonitElementPhotoNote(el, 1, "").photoNotes).toBeUndefined();
+    expect(setRonitElementPhotoNote(el, 5, "x")).toBe(el);
   });
 });
 

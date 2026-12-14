@@ -295,7 +295,10 @@ export interface SurveyReport {
   ronitElectricianApproval?: string; // מס' אישור חשמלאי מוסמך / מהנדס חשמל
   ronitGasStatus?: "not_relevant" | "pending" | "number";
   ronitGasApproval?: string;        // מס' אישור טכנאי גז
-  ronitElements?: { id: string; text: string }[]; // the structures and additions inspected
+  // The structures and additions inspected. Each may carry a description and
+  // photographs; photoNotes runs alongside photos (the note at a place
+  // belongs to the photo at that place).
+  ronitElements?: { id: string; text: string; details?: string; photos?: string[]; photoNotes?: string[] }[];
   ronitStageCapacity?: string;      // תפוסת קהל על הבמה
   ronitValidDates?: string;         // תוקף הבדיקה: the dates, as typed
   ronitValidUntilHour?: string;     // ...and the hour it runs to ("HH:mm")
