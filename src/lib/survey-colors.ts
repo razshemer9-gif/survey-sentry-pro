@@ -28,6 +28,7 @@ export const SURVEY_COLOR_ON_DARK: Record<SurveyType, string> = {
   accessibility_form_8b:      "#B79BFF",
   bus_stop_accessibility:     "#F2C14E", // 8.8
   safety_controller:          "#FF7A7A", // 5.9
+  playground_1498:            "#FF7EB6",
 };
 
 /**

@@ -383,11 +383,15 @@ export async function generateReportPdf(
 
       // Digits-only page indicator (see comment above showPageNumbers). It
       // sits at the foot of the sheet, the same place on every page: in the
-      // bottom margin, or just above the footer on a report that has one.
+      // bottom margin, or, on a report that has a footer, at the head of
+      // the footer's own band. Above the band is the content's: a number
+      // placed there was printed over the last line of a full page. A
+      // footer on a numbered report therefore opens with some 22px of
+      // padding for the number to stand in.
       if (showPageNumbers && slices.length > 1) {
         pdf.setFontSize(9);
         pdf.setTextColor(140, 140, 140);
-        const numberY = footerEl ? A4_H_MM - footerBandPx * PX_TO_MM - 1 : A4_H_MM - 3.5;
+        const numberY = footerEl ? A4_H_MM - footerBandPx * PX_TO_MM + 4 : A4_H_MM - 3.5;
         pdf.text(`${i + 1} / ${slices.length}`, A4_W_MM / 2, numberY, { align: "center" });
       }
     }

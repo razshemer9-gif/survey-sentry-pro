@@ -170,6 +170,9 @@ export function ronitElements(report: Pick<SurveyReport, "ronitElements">): stri
 }
 
 export type RonitElement = NonNullable<SurveyReport["ronitElements"]>[number];
+// The photograph helpers below keep whatever else the row carries, so the
+// lists of other report types that hold photographs the same way (מתקן
+// משחקים's facilities and defects) use them too.
 
 /** One inspected element as it prints: its name, what was written about it, and its photographs. */
 export interface RonitElementRow {
@@ -203,14 +206,14 @@ const trimNotes = (notes: string[]): string[] | undefined => {
 };
 
 /** The element with these photographs added at the end. */
-export function addRonitElementPhotos(el: RonitElement, urls: string[]): RonitElement {
+export function addRonitElementPhotos<T extends RonitElement>(el: T, urls: string[]): T & RonitElement {
   const photos = [...(el.photos ?? [])];
   for (const u of urls) if (u && !photos.includes(u)) photos.push(u);
   return { ...el, photos };
 }
 
 /** The element without photograph `index`, and without its note. */
-export function removeRonitElementPhoto(el: RonitElement, index: number): RonitElement {
+export function removeRonitElementPhoto<T extends RonitElement>(el: T, index: number): T & RonitElement {
   const photos = (el.photos ?? []).filter((_, i) => i !== index);
   const notes = (el.photos ?? []).map((_, i) => el.photoNotes?.[i] ?? "").filter((_, i) => i !== index);
   const large = (el.photos ?? []).map((_, i) => !!el.photoLarge?.[i]).filter((_, i) => i !== index);
@@ -227,7 +230,7 @@ const trimFlags = (flags: boolean[]): boolean[] | undefined => {
  * the edited picture in the same place — so its note stays with it — and
  * whether it prints enlarged.
  */
-export function editRonitElementPhoto(el: RonitElement, index: number, url: string, large: boolean): RonitElement {
+export function editRonitElementPhoto<T extends RonitElement>(el: T, index: number, url: string, large: boolean): T & RonitElement {
   const photos = [...(el.photos ?? [])];
   if (index < 0 || index >= photos.length) return el;
   // An edit that produced a photograph the element already has would leave
@@ -238,7 +241,7 @@ export function editRonitElementPhoto(el: RonitElement, index: number, url: stri
 }
 
 /** The element with the note under photograph `index` set. */
-export function setRonitElementPhotoNote(el: RonitElement, index: number, note: string): RonitElement {
+export function setRonitElementPhotoNote<T extends RonitElement>(el: T, index: number, note: string): T & RonitElement {
   const notes = (el.photos ?? []).map((_, i) => el.photoNotes?.[i] ?? "");
   if (index < 0 || index >= notes.length) return el;
   notes[index] = note;

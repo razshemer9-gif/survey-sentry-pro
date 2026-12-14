@@ -291,6 +291,23 @@ export default function SettingsType() {
           </>
         )}
 
+        {/* מתקן משחקים- ת"י 1498: the certified inspector's registration,
+            printed under their name at the end of the certificate. */}
+        {id === "playground_1498" && (
+          <>
+            <Section title="בודק מוסמך" flush>
+              <Row label="מ.ר (מספר רישום)">
+                <RowInput
+                  value={fmt.licenseNumber ?? ""}
+                  onChange={(v) => upd({ licenseNumber: v || undefined })}
+                  dir="ltr" placeholder="630.10.10"
+                />
+              </Row>
+            </Section>
+            <Hint>שם הבודק נלקח מפרטי העובד בהגדרות. החותמת שלמעלה מודפסת בסוף התעודה, ליד השם וה-מ.ר.</Hint>
+          </>
+        )}
+
         {/* קונסטרוקציה- חוות רונית: what "פרטי יועץ בטיחות" asks beyond the
             person's own name, identity number and mobile. */}
         {id === "construction_ronit_farm" && (() => {

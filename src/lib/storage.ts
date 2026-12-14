@@ -339,8 +339,9 @@ export function newReport(
     ? safetyControllerItems()
     : surveyType === "risk_survey" || surveyType === "accessibility_form_8" || surveyType === "accessibility_form_8_event"
       || surveyType === "accessibility_form_8b" || surveyType === "construction_ronit_farm"
+      || surveyType === "playground_1498"
     // risk_survey: findings are created from uploaded photos (bulk picker).
-    // the form 8 types and חוות רונית's form: content lives in their own
+    // the form 8 types, חוות רונית's form and מתקן משחקים: content lives in their own
     // fields, not in items.
     ? []
     : DEFAULT_CHECKLIST.map((i) => ({
@@ -381,6 +382,8 @@ export function newReport(
     // for it and the stability report's "מיקום" starts as it. Both can be
     // typed over.
     ...(surveyType === "construction_ronit_farm" && { placeName: RONIT_VENUE, address: RONIT_VENUE }),
+    // A playground certificate describes at least one facility.
+    ...(surveyType === "playground_1498" && { playFacilities: [{ id: uuid(), text: "" }] }),
     ...(surveyType === "accessibility_form_8" && {
       form8Requirements: FORM8_REQUIREMENTS.map((r) => ({ id: r.id, response: r.defaultResponse ?? "" })),
     }),
