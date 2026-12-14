@@ -386,6 +386,15 @@ export async function setMyProductMail(email: string): Promise<string | null> {
   return rpc<string | null>("set_my_product_mail", { p_email: email });
 }
 
+/** Owner only: every "מייל לתוצרים" (a worker gets only the approved finals of his own projects, owner 14.12.2026). */
+export async function productMailList(): Promise<{ user_id: string; email: string }[]> {
+  return (await rpc<{ user_id: string; email: string }[]>("product_mail_list", {})) ?? [];
+}
+/** Owner only: sets (or clears, with an empty value) one person's "מייל לתוצרים". */
+export async function setProductMail(userId: string, email: string): Promise<string | null> {
+  return rpc<string | null>("set_product_mail", { p_user: userId, p_email: email });
+}
+
 /** Owner and the PC only: the files of the final versions. */
 export async function listBuildFiles(buildIds: string[]): Promise<BuildFile[]> {
   if (!buildIds.length) return [];
