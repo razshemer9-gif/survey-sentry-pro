@@ -296,9 +296,9 @@ export interface SurveyReport {
   ronitGasStatus?: "not_relevant" | "pending" | "number";
   ronitGasApproval?: string;        // מס' אישור טכנאי גז
   // The structures and additions inspected. Each may carry a description and
-  // photographs; photoNotes runs alongside photos (the note at a place
-  // belongs to the photo at that place).
-  ronitElements?: { id: string; text: string; details?: string; photos?: string[]; photoNotes?: string[] }[];
+  // photographs; photoNotes and photoLarge ("הגדלה בדוח") run alongside
+  // photos (the note and the flag at a place belong to the photo there).
+  ronitElements?: { id: string; text: string; details?: string; photos?: string[]; photoNotes?: string[]; photoLarge?: boolean[] }[];
   ronitStageCapacity?: string;      // תפוסת קהל על הבמה
   ronitValidDates?: string;         // תוקף הבדיקה: the dates, as typed
   ronitValidUntilHour?: string;     // ...and the hour it runs to ("HH:mm")

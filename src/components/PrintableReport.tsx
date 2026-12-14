@@ -1384,11 +1384,15 @@ export const PrintableReport = forwardRef<HTMLDivElement, Props>(({ report: full
                   )}
                 </div>
               </div>
-              {el.photos.length > 0 && (
-                <div style={{ display: "grid", gridTemplateColumns: el.photos.length === 1 ? "1fr" : "1fr 1fr", gap: 10, marginTop: 6, paddingRight: 28 }}>
+              {el.photos.length > 0 && (() => {
+                // A photograph marked "הגדלה בדוח" takes the full width of a
+                // row of its own; the others share rows two by two.
+                const regular = el.photos.filter((p) => !p.large).length;
+                return (
+                <div style={{ display: "grid", gridTemplateColumns: regular === 1 ? "1fr" : "1fr 1fr", gap: 10, marginTop: 6, paddingRight: 28 }}>
                   {el.photos.map((p, j) => (
-                    <div key={j} data-pdf-no-break="">
-                      <LargePhoto src={p.src} alt={`${el.text || "אלמנט"} ${j + 1}`} radius={6} maxHeight={el.photos.length === 1 ? 300 : 230} />
+                    <div key={j} data-pdf-no-break="" data-ronit-photo={p.large ? "large" : "regular"} style={p.large ? { gridColumn: "1 / -1" } : undefined}>
+                      <LargePhoto src={p.src} alt={`${el.text || "אלמנט"} ${j + 1}`} radius={6} maxHeight={p.large ? undefined : regular === 1 ? 300 : 230} />
                       {p.note && (
                         <div style={{ marginTop: 4, fontSize: 12.5, lineHeight: 1.5, color: "#334155", whiteSpace: "pre-wrap", unicodeBidi: "plaintext", textAlign: "center" }}>
                           {p.note}
@@ -1397,7 +1401,8 @@ export const PrintableReport = forwardRef<HTMLDivElement, Props>(({ report: full
                     </div>
                   ))}
                 </div>
-              )}
+                );
+              })()}
             </div>
           ))}
 

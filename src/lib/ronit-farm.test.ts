@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { RONIT_BLANK, addRonitElementPhotos, removeRonitElementPhoto, ronitConsultant, ronitElementRows, ronitElements, setRonitElementPhotoNote, ronitIdentity, ronitText, ronitTopicChecked, ronitTopicPatch, ronitValidity } from "./ronit-farm";
+import { RONIT_BLANK, addRonitElementPhotos, editRonitElementPhoto, removeRonitElementPhoto, ronitConsultant, ronitElementRows, ronitElements, setRonitElementPhotoNote, ronitIdentity, ronitText, ronitTopicChecked, ronitTopicPatch, ronitValidity } from "./ronit-farm";
 import { DEFAULT_SETTINGS, getSurveyType } from "./types";
 import { newReport } from "./storage";
 import { reportIdentitySync } from "./report-identity";
@@ -95,8 +95,8 @@ describe("an inspected element's description and photographs", () => {
       { id: "c", text: " ", details: " " },
     ] });
     expect(rows).toEqual([
-      { text: "במה", details: "8x6 מ'", photos: [{ src: "P1", note: "מבט מלפנים" }, { src: "P2", note: "" }] },
-      { text: "", details: "", photos: [{ src: "P3", note: "" }] },
+      { text: "במה", details: "8x6 מ'", photos: [{ src: "P1", note: "מבט מלפנים", large: false }, { src: "P2", note: "", large: false }] },
+      { text: "", details: "", photos: [{ src: "P3", note: "", large: false }] },
     ]);
   });
 
@@ -113,6 +113,25 @@ describe("an inspected element's description and photographs", () => {
     const none = removeRonitElementPhoto({ id: "a", text: "במה", photos: ["P1"], photoNotes: ["א"] }, 0);
     expect(none.photos).toBeUndefined();
     expect(none.photoNotes).toBeUndefined();
+  });
+
+  it("puts an edited photograph back in its place, with its note, and marks it enlarged", () => {
+    const el = { id: "a", text: "במה", photos: ["P1", "P2", "P3"], photoNotes: ["א", "ב", "ג"] };
+    const edited = editRonitElementPhoto(el, 1, "P2-marked", true);
+    expect(edited.photos).toEqual(["P1", "P2-marked", "P3"]);
+    expect(edited.photoNotes).toEqual(["א", "ב", "ג"]);
+    expect(edited.photoLarge).toEqual([false, true]);
+    expect(ronitElementRows({ ronitElements: [edited] })[0].photos.map((p) => p.large)).toEqual([false, true, false]);
+    // Back to its usual size: nothing is stored.
+    expect(editRonitElementPhoto(edited, 1, "P2-marked", false).photoLarge).toBeUndefined();
+    // An edit that lands on a photograph already there keeps the old one.
+    expect(editRonitElementPhoto(el, 1, "P1", false).photos).toEqual(["P1", "P2", "P3"]);
+  });
+
+  it("takes an enlarged photograph's size off with it", () => {
+    const el = { id: "a", text: "במה", photos: ["P1", "P2", "P3"], photoLarge: [false, true] };
+    expect(removeRonitElementPhoto(el, 0).photoLarge).toEqual([true]);
+    expect(removeRonitElementPhoto(el, 1).photoLarge).toBeUndefined();
   });
 
   it("sets the note under one photograph", () => {

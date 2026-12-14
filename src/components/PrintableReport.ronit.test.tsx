@@ -81,6 +81,16 @@ describe("the printed קונסטרוקציה- חוות רונית", () => {
     expect(els[1].querySelectorAll("img")).toHaveLength(0);
   });
 
+  it("gives a photograph marked for enlarging a row of its own", () => {
+    const c = dom(report({ ronitElements: [
+      { id: "a", text: "במה", photos: ["data:image/png;base64,AAA", "data:image/png;base64,BBB", "data:image/png;base64,CCC"], photoLarge: [false, true] },
+    ] }));
+    const photos = Array.from(c.querySelectorAll<HTMLElement>("[data-ronit-photo]"));
+    expect(photos.map((p) => p.dataset.ronitPhoto)).toEqual(["regular", "large", "regular"]);
+    expect(photos[1].style.gridColumn).toBe("1 / -1");
+    expect(photos[0].style.gridColumn).toBe("");
+  });
+
   it("closes with the stamp set for this type in the writer's settings", () => {
     const settings = {
       ...DEFAULT_SETTINGS,
