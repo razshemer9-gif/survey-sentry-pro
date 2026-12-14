@@ -112,8 +112,8 @@ describe("what a type's card lists", () => {
 
 describe("the list itself", () => {
   it("covers every survey type the editor can create", () => {
-    expect(SETTINGS_TYPES).toHaveLength(9);
-    expect(new Set(SETTINGS_TYPES.map((t) => t.id)).size).toBe(9);
+    expect(SETTINGS_TYPES).toHaveLength(10);
+    expect(new Set(SETTINGS_TYPES.map((t) => t.id)).size).toBe(10);
   });
 
   it("names a type, and falls back to the id rather than showing nothing", () => {

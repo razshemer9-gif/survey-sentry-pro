@@ -26,7 +26,7 @@ export const REPORT_CATEGORIES: ReportCategory[] = [
   {
     id: "construction",
     label: "קונסטרוקציה",
-    types: ["element_stability"],
+    types: ["element_stability", "construction_ronit_farm"],
   },
   {
     id: "institutional",

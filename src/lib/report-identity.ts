@@ -1,5 +1,6 @@
 import { anySignature, matosSignature } from "./report-signature";
 import { busStopIdentity } from "./bus-stop";
+import { ronitIdentity } from "./ronit-farm";
 import { splitName, welfareInspectorPrefill } from "./welfare-prefill";
 import { resolveOwnerId } from "./reports-remote";
 import { ConsultantSettings, SurveyReport, SurveyType } from "./types";
@@ -48,6 +49,8 @@ function identityForType(type: SurveyType, settings: ConsultantSettings): Partia
       return form8Identity(settings);
     case "bus_stop_accessibility":
       return busStopIdentity(settings);
+    case "construction_ronit_farm":
+      return ronitIdentity(settings);
     default:
       return {};
   }

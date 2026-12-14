@@ -17,6 +17,7 @@ import {
   resolveStabilityTermList,
 } from "@/lib/element-stability";
 import { ELEMENT_STABILITY_HEADER_BANNER_APPROVAL, ELEMENT_STABILITY_HEADER_BANNER_SURVEY } from "@/lib/element-stability-banner";
+import { RONIT_BLANK, RONIT_PROFESSIONS, RONIT_REGISTRIES, RONIT_STABILITY_TITLE, RONIT_TITLE, RONIT_VENUE, ronitConsultant, ronitElements, ronitText, ronitValidity } from "@/lib/ronit-farm";
 import { GENERAL_SAFETY_HEADER_BANNER_APPROVAL, GENERAL_SAFETY_HEADER_BANNER_SURVEY } from "@/lib/general-safety-banner";
 import { formatValidUntil, safetyClauses, safetyFencingNote, splitItems } from "@/lib/general-safety";
 import { printableHazards, RISK_SURVEY_DEFAULT_FENCING_NOTE, RISK_SURVEY_SUBTITLE, riskApprovals, riskDisclaimers } from "@/lib/risk-survey";
@@ -1234,6 +1235,190 @@ export const PrintableReport = forwardRef<HTMLDivElement, Props>(({ report: full
             can span the full page width instead of stopping at the
             section's side padding. */}
         {showFooter && <ElementFooter />}
+      </div>
+    );
+  }
+
+  // ── קונסטרוקציה- חוות רונית ───────────────────────────────────────────────
+  //
+  // The venue's form in the house style of the stability report: its banner
+  // and its footer, the consultant's approval on the first page, and the
+  // element stability report — with the consultant's closing clauses and
+  // the stamp — from the second. The words are the form's; see
+  // lib/ronit-farm.
+  if (report.surveyType === "construction_ronit_farm") {
+    const accent = "#1e3a8a";
+    const footer = ELEMENT_STABILITY_FOOTER;
+    const text = ronitText(report, {
+      visitDate: report.surveyDate ? formatHebrewDate(report.surveyDate) : undefined,
+      policeDate: report.ronitPoliceTermsDate ? formatHebrewDate(report.ronitPoliceTermsDate) : undefined,
+    });
+    const validity = ronitValidity(report);
+    const consultant = ronitConsultant(fmt);
+    const elements = ronitElements(report);
+    // Whoever wrote the report: the name their הגדרות gave it.
+    const inspectorName = report.elementInspectorName || sigName;
+    const stamp = report.signatureDataUrl || settingsSignature;
+    const dateText = report.surveyDate ? formatHebrewDate(report.surveyDate) : "";
+
+    const Heading = ({ children, first }: { children: React.ReactNode; first?: boolean }) => (
+      <h1 style={{ fontSize: 19, fontWeight: 800, color: accent, textAlign: "center", textDecoration: "underline", margin: first ? "0 0 12px" : "0 0 16px" }}>
+        {children}
+      </h1>
+    );
+    const SubHeading = ({ children }: { children: React.ReactNode }) => (
+      <h3 data-pdf-keep-with-next="" style={{ fontSize: 14.5, fontWeight: 800, color: accent, textDecoration: "underline", margin: "14px 0 6px" }}>
+        {children}
+      </h3>
+    );
+    const Line = ({ label, value, bold }: { label: string; value?: string; bold?: boolean }) => (
+      <div style={{ display: "flex", alignItems: "baseline", gap: 6, marginBottom: 5, fontSize: 13.5 }}>
+        <span style={{ fontWeight: 700, flexShrink: 0 }}>{label}:</span>
+        <span style={{ fontWeight: bold ? 700 : 400, unicodeBidi: "plaintext" }}>{value?.trim() || RONIT_BLANK}</span>
+      </div>
+    );
+    const Clauses = ({ items }: { items: string[] }) => (
+      <div>
+        {items.map((t, i) => (
+          <div key={i} data-pdf-no-break="" style={{ display: "flex", alignItems: "flex-start", gap: 8, marginBottom: 4, fontSize: 13, lineHeight: 1.6 }}>
+            <span style={{ flexShrink: 0, fontWeight: 700, minWidth: 20, color: accent }}>{i + 1}.</span>
+            <span style={{ flex: 1, whiteSpace: "pre-wrap", unicodeBidi: "plaintext" }}>{t}</span>
+          </div>
+        ))}
+      </div>
+    );
+    const Tick = ({ checked }: { checked: boolean }) => (
+      <span style={{ display: "inline-flex", alignItems: "center", justifyContent: "center", width: 14, height: 14, marginTop: 3, border: "1.5px solid #0f172a", borderRadius: 2, boxSizing: "border-box", flexShrink: 0 }}>
+        {checked && (
+          <svg width="10" height="8" viewBox="0 0 11 9" fill="none" xmlns="http://www.w3.org/2000/svg">
+            <path d="M1 4.5L4 7.5L10 1" stroke="#0f172a" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
+          </svg>
+        )}
+      </span>
+    );
+    // One of several printed options, the chosen one marked as the form
+    // marks it: in bold, and underlined so it survives a photocopy.
+    const Options = ({ options, chosen }: { options: readonly string[]; chosen: string }) => (
+      <>
+        {options.map((o, i) => (
+          <React.Fragment key={o}>
+            {i > 0 && " / "}
+            <span style={o === chosen ? { fontWeight: 800, textDecoration: "underline" } : undefined}>{o}</span>
+          </React.Fragment>
+        ))}
+      </>
+    );
+
+    return (
+      <div ref={ref} dir="rtl" lang="he"
+        style={{ width: "794px", background: "#ffffff", color: "#0f172a", fontFamily: "Heebo, Assistant, sans-serif" }}>
+        <HeaderBanner src={ELEMENT_STABILITY_HEADER_BANNER_APPROVAL} alt="אישור יציבות קונסטרוקציה" />
+        <section style={{ padding: "10px 56px 28px", background: "#fff" }}>
+          {/* ── Page 1: the consultant's approval ── */}
+          <Heading first>{RONIT_TITLE}</Heading>
+          <Line label="שם בעל העסק" value={RONIT_VENUE} bold />
+          <Line label="כתובת האירוע" value={RONIT_VENUE} bold />
+
+          <SubHeading>אישור תוכניות</SubHeading>
+          <Clauses items={text.plans} />
+
+          <SubHeading>אישור ביצוע</SubHeading>
+          <Clauses items={text.execution} />
+          {/* Two columns of six, read down the right-hand one first: in one
+              column the consultant's details fell onto a page of their own. */}
+          <div style={{ paddingRight: 28, marginTop: 2, display: "grid", gridTemplateColumns: "1.12fr 1fr", gridTemplateRows: "repeat(6, auto)", gridAutoFlow: "column", columnGap: 16 }}>
+            {text.topics.map((t, i) => (
+              <div key={i} data-ronit-topic={t.checked ? "on" : "off"} style={{ display: "flex", alignItems: "flex-start", gap: 7, marginBottom: 2, fontSize: 13, lineHeight: 1.55 }}>
+                <Tick checked={t.checked} />
+                <span style={{ flexShrink: 0, minWidth: 22, fontWeight: 700 }}>{i + 1}.</span>
+                <span style={{ flex: 1, unicodeBidi: "plaintext" }}>{t.text}</span>
+              </div>
+            ))}
+          </div>
+
+          <div data-pdf-no-break="">
+            <SubHeading>פרטי יועץ בטיחות</SubHeading>
+            <Line label="שם ומשפחה" value={inspectorName} bold />
+            <Line label="מספר תעודת זהות" value={report.ronitConsultantId} bold />
+            <Line label="סלולארי" value={report.ronitConsultantPhone} bold />
+            <div style={{ fontSize: 13.5, marginBottom: 5 }}>
+              <span style={{ fontWeight: 700 }}>מקצוע: </span>
+              <Options options={RONIT_PROFESSIONS} chosen={consultant.profession} />
+              {" / "}
+              <span style={consultant.otherProfession !== undefined ? { fontWeight: 800, textDecoration: "underline" } : undefined}>אחר</span>
+              {consultant.otherProfession !== undefined && ` ${consultant.otherProfession || RONIT_BLANK}`}
+            </div>
+            <div style={{ fontSize: 13.5, marginBottom: 5 }}>
+              <span style={{ fontWeight: 700 }}>הכשרה רלוונטית: </span>יועץ בטיחות.{" "}
+              <span style={{ fontWeight: 700 }}>רשום בפנקס: </span>
+              <Options options={RONIT_REGISTRIES} chosen={consultant.registry} />
+              {" : "}
+              <Options options={["כן", "לא"]} chosen={consultant.registered ? "כן" : "לא"} />
+            </div>
+            <Line label="תוקף האישור" value={validity.approval} bold />
+          </div>
+
+          {/* ── Page 2 onward: the element stability report ── */}
+          <div data-pdf-page-break="" />
+          <Heading>{RONIT_STABILITY_TITLE}</Heading>
+          <Line label="שם המזמין" value={report.clientName} />
+          <Line label="שם הבודק" value={inspectorName} />
+          <Line label="מיקום" value={report.address} />
+          <Line label="תאריך הבדיקה" value={dateText} />
+
+          <div data-pdf-keep-with-next="" style={{ fontSize: 13.5, margin: "12px 0 6px" }}>
+            נבדקה יציבותם של המבנים ההנדסיים והתוספות ע"פ הפירוט הבא:
+          </div>
+          <Clauses items={elements.length ? elements : [RONIT_BLANK + RONIT_BLANK]} />
+
+          <SubHeading>נבדקו:</SubHeading>
+          <Clauses items={text.checked} />
+
+          <SubHeading>הערות:</SubHeading>
+          <Clauses items={text.notes} />
+
+          {/* The consultant's closing clauses stay on one page with the stamp
+              that signs them, rather than leaving two clauses and a stamp
+              alone on the last sheet. */}
+          <div data-pdf-no-break="">
+          <SubHeading>{RONIT_TITLE}</SubHeading>
+          <Clauses items={text.closing} />
+
+          {/* The stamp of whoever wrote the report, and the date, closing it. */}
+          <div style={{ marginTop: 28, display: "flex", justifyContent: "space-between", alignItems: "flex-end", fontSize: 13 }}>
+            <div style={{ paddingBottom: 4 }}>
+              <span style={{ fontWeight: 700 }}>תאריך: </span>{dateText}
+            </div>
+            <div style={{ textAlign: "center", minWidth: 200 }}>
+              {stamp
+                ? <img src={stamp} alt="חתימה וחותמת" crossOrigin="anonymous" style={{ maxHeight: 96, maxWidth: 240, height: "auto", display: "block", margin: "0 auto" }} />
+                : <div style={{ height: 56 }} />}
+              <div style={{ borderTop: "1px solid #0f172a", marginTop: 4, paddingTop: 4, fontSize: 12, color: "#64748b" }}>
+                חתימה וחותמת{inspectorName ? ` — ${inspectorName}` : ""}
+              </div>
+            </div>
+          </div>
+          </div>
+        </section>
+
+        {/* The company's details at the foot of the last page — the same
+            footer as the element-stability report. */}
+        <div data-pdf-page-footer="" style={{ direction: "rtl", padding: "14px 0 12px", boxSizing: "border-box" }}>
+          <div style={{ height: 3, background: "#2f5eb3", borderRadius: 2, marginBottom: 8 }} />
+          <div style={{ textAlign: "center", fontSize: 12, color: "#0f172a", lineHeight: 1.9 }}>
+            <div style={{ fontWeight: 700 }}>{footer.company}{footer.phone ? `, נייד : ${footer.phone}` : ""}</div>
+            <div>
+              <span style={{ fontWeight: 700 }}>דוא"ל: </span>
+              <span style={{ color: "#1d4ed8", textDecoration: "underline" }}>{footer.email}</span>
+              {footer.website ? (
+                <>
+                  {"   אתר : "}
+                  <span style={{ color: "#1d4ed8", textDecoration: "underline" }}>{footer.website}</span>
+                </>
+              ) : null}
+            </div>
+          </div>
+        </div>
       </div>
     );
   }

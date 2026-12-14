@@ -1,3 +1,4 @@
+import { RONIT_VENUE } from "./ronit-farm";
 import { v4 as uuid } from "uuid";
 import {
   ChecklistTemplate,
@@ -337,9 +338,10 @@ export function newReport(
     : surveyType === "safety_controller"
     ? safetyControllerItems()
     : surveyType === "risk_survey" || surveyType === "accessibility_form_8" || surveyType === "accessibility_form_8_event"
-      || surveyType === "accessibility_form_8b"
+      || surveyType === "accessibility_form_8b" || surveyType === "construction_ronit_farm"
     // risk_survey: findings are created from uploaded photos (bulk picker).
-    // the form 8 types: content lives in their own fields, not in items.
+    // the form 8 types and חוות רונית's form: content lives in their own
+    // fields, not in items.
     ? []
     : DEFAULT_CHECKLIST.map((i) => ({
         id: uuid(),
@@ -375,6 +377,10 @@ export function newReport(
       safetyClauses: startingSafetyClauses(companyClauses),
       riskFencingNoteEnabled: false,
     }),
+    // חוות רונית's form is always about the one venue: the report is named
+    // for it and the stability report's "מיקום" starts as it. Both can be
+    // typed over.
+    ...(surveyType === "construction_ronit_farm" && { placeName: RONIT_VENUE, address: RONIT_VENUE }),
     ...(surveyType === "accessibility_form_8" && {
       form8Requirements: FORM8_REQUIREMENTS.map((r) => ({ id: r.id, response: r.defaultResponse ?? "" })),
     }),
