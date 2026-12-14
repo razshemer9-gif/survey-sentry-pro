@@ -40,7 +40,7 @@ import { safetyClauseDrafts, safetyFencingNote } from "@/lib/general-safety";
 import { SafetyClausesEditor } from "@/components/SafetyClausesEditor";
 import { ELEMENT_STABILITY_DEFAULT_TERMS, composeElementIntro, resolveElementValidity, resolveStabilityTermList } from "@/lib/element-stability";
 import { FORM8_REQUIREMENTS } from "@/lib/form8-data";
-import { RONIT_APPROVAL_STATUS_LABELS, RONIT_ELECTRICIAN_TOPIC, RONIT_GAS_TOPIC, RONIT_VENUE, RonitApprovalStatus, RonitElement, addRonitElementPhotos, removeRonitElementPhoto, ronitApproval, setRonitElementPhotoNote, ronitText, ronitTopicPatch, ronitValidity } from "@/lib/ronit-farm";
+import { RONIT_APPROVAL_STATUS_LABELS, RONIT_ELECTRICIAN_TOPIC, RONIT_GAS_TOPIC, RONIT_VENUE, RonitApprovalStatus, RonitElement, addRonitElementPhotos, editRonitElementPhoto, removeRonitElementPhoto, ronitApproval, setRonitElementPhotoNote, ronitText, ronitTopicPatch, ronitValidity } from "@/lib/ronit-farm";
 import { form8HasSeats, withForm8Attendance, withForm8HasSeats, withForm8Requirement } from "@/lib/form8-derived";
 import { accessibilityScopeOf, accessibilityScopeLabel, scopeChecks, scopeFromChecks } from "@/lib/accessibility-scope";
 import { STANDARDS_DATA } from "@/lib/standards-data";
@@ -121,6 +121,8 @@ export default function ReportEditor() {
   const [addingPhotos, setAddingPhotos] = useState(false);
   // The finding photo open in the editor, if any.
   const [photoEdit, setPhotoEdit] = useState<{ itemId: string; index: number } | null>(null);
+  // חוות רונית: the photograph of an inspected element open in the editor.
+  const [ronitPhotoEdit, setRonitPhotoEdit] = useState<{ elementId: string; index: number } | null>(null);
   // Search over the findings of an accessibility survey, which runs to dozens
   // of them. It only hides cards on screen; the report itself is untouched.
   const [findingQuery, setFindingQuery] = useState("");
@@ -2226,7 +2228,11 @@ export default function ReportEditor() {
                       {/* Each photograph with the note that prints under it. */}
                       {photos.map((src, j) => (
                         <div key={j} className="flex items-start gap-2">
-                          <img src={src} alt={`${row.text || "אלמנט"} ${j + 1}`} className="h-16 w-16 shrink-0 rounded-lg border border-border bg-muted object-cover" />
+                          {/* Tap to mark it up, crop it, or enlarge it in the report. */}
+                          <button type="button" onClick={() => setRonitPhotoEdit({ elementId: row.id, index: j })} aria-label="עריכת התמונה" className="relative block shrink-0">
+                            <img src={src} alt={`${row.text || "אלמנט"} ${j + 1}`} className="h-20 w-20 rounded-lg border border-border bg-muted object-cover" />
+                            {row.photoLarge?.[j] && <LargePhotoBadge />}
+                          </button>
                           <AutoTextarea
                             value={row.photoNotes?.[j] ?? ""}
                             onChange={(e) => setRow(setRonitElementPhotoNote(row, j, e.target.value))}
@@ -2259,7 +2265,7 @@ export default function ReportEditor() {
                   >
                     <Plus className="h-4 w-4" /> הוסף אלמנט
                   </Button>
-                  <Hint>אלמנט ריק לגמרי אינו מודפס. התמונות והפירוט מודפסים מתחת לשם האלמנט.</Hint>
+                  <Hint>אלמנט ריק לגמרי אינו מודפס. התמונות והפירוט מודפסים מתחת לשם האלמנט. לחיצה על תמונה פותחת עריכה והגדלה בדוח.</Hint>
                 </Section>
 
                 <Section title="תוקף" bodyClassName="space-y-3">
@@ -3131,6 +3137,29 @@ export default function ReportEditor() {
           if (user) await saveReferencePhotos(user.id, newSettings);
         }}
       />
+
+      {ronitPhotoEdit && (() => {
+        const el = report.ronitElements?.find((x) => x.id === ronitPhotoEdit.elementId);
+        const src = el?.photos?.[ronitPhotoEdit.index];
+        if (!el || !src) return null;
+        return (
+          <PhotoEditor
+            key={`ronit:${ronitPhotoEdit.elementId}:${ronitPhotoEdit.index}`}
+            src={src}
+            large={!!el.photoLarge?.[ronitPhotoEdit.index]}
+            allowLarge
+            onCancel={() => setRonitPhotoEdit(null)}
+            onDone={(url, large) => {
+              const { elementId, index } = ronitPhotoEdit;
+              editReport((r) => (r ? {
+                ...r,
+                ronitElements: r.ronitElements?.map((x) => (x.id === elementId ? editRonitElementPhoto(x, index, url, large) : x)),
+              } : r));
+              setRonitPhotoEdit(null);
+            }}
+          />
+        );
+      })()}
 
       {photoEdit && (() => {
         const it = report.items.find((x) => x.id === photoEdit.itemId);

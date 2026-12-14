@@ -175,7 +175,7 @@ export type RonitElement = NonNullable<SurveyReport["ronitElements"]>[number];
 export interface RonitElementRow {
   text: string;
   details: string;
-  photos: { src: string; note: string }[];
+  photos: { src: string; note: string; large: boolean }[];
 }
 
 /**
@@ -188,14 +188,14 @@ export function ronitElementRows(report: Pick<SurveyReport, "ronitElements">): R
     .map((e) => ({
       text: e.text.trim(),
       details: e.details?.trim() ?? "",
-      photos: (e.photos ?? []).map((src, i) => ({ src, note: e.photoNotes?.[i]?.trim() ?? "" })),
+      photos: (e.photos ?? []).map((src, i) => ({ src, note: e.photoNotes?.[i]?.trim() ?? "", large: !!e.photoLarge?.[i] })),
     }))
     .filter((e) => e.text || e.details || e.photos.length);
 }
 
 // An element's photographs. The same photograph is never stored twice — it is
 // a data URL, and an unseen copy is real weight on a phone — and a photograph
-// that is taken off takes its note with it.
+// that is taken off takes its note and its size with it.
 
 const trimNotes = (notes: string[]): string[] | undefined => {
   const end = notes.reduce((last, n, i) => (n.trim() ? i + 1 : last), 0);
@@ -213,7 +213,28 @@ export function addRonitElementPhotos(el: RonitElement, urls: string[]): RonitEl
 export function removeRonitElementPhoto(el: RonitElement, index: number): RonitElement {
   const photos = (el.photos ?? []).filter((_, i) => i !== index);
   const notes = (el.photos ?? []).map((_, i) => el.photoNotes?.[i] ?? "").filter((_, i) => i !== index);
-  return { ...el, photos: photos.length ? photos : undefined, photoNotes: trimNotes(notes) };
+  const large = (el.photos ?? []).map((_, i) => !!el.photoLarge?.[i]).filter((_, i) => i !== index);
+  return { ...el, photos: photos.length ? photos : undefined, photoNotes: trimNotes(notes), photoLarge: trimFlags(large) };
+}
+
+const trimFlags = (flags: boolean[]): boolean[] | undefined => {
+  const end = flags.reduce((last, f, i) => (f ? i + 1 : last), 0);
+  return end ? flags.slice(0, end) : undefined;
+};
+
+/**
+ * The element with photograph `index` as it came back from the photo editor:
+ * the edited picture in the same place — so its note stays with it — and
+ * whether it prints enlarged.
+ */
+export function editRonitElementPhoto(el: RonitElement, index: number, url: string, large: boolean): RonitElement {
+  const photos = [...(el.photos ?? [])];
+  if (index < 0 || index >= photos.length) return el;
+  // An edit that produced a photograph the element already has would leave
+  // the same picture twice; the old one is kept.
+  if (url && !photos.some((p, i) => p === url && i !== index)) photos[index] = url;
+  const flags = photos.map((_, i) => (i === index ? large : !!el.photoLarge?.[i]));
+  return { ...el, photos, photoLarge: trimFlags(flags) };
 }
 
 /** The element with the note under photograph `index` set. */
