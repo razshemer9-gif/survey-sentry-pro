@@ -19,7 +19,7 @@ const OWNER_USER_ID = "96ac8c30-9dcd-4b2b-ba0d-789040435ae6"; // asked to see ho
  */
 function seenKeyFor(userId: string | undefined): string | null {
   if (userId === TARGET_USER_ID) return GAG_SEEN_KEY;
-  if (userId === OWNER_USER_ID) return `${GAG_SEEN_KEY}.owner.2`;
+  if (userId === OWNER_USER_ID) return `${GAG_SEEN_KEY}.owner.3`;
   return null;
 }
 
