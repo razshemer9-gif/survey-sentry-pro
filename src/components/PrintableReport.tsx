@@ -425,7 +425,7 @@ export const PrintableReport = forwardRef<HTMLDivElement, Props>(({ report: full
 
     // 14pt, centred — the template's heading style for its parts.
     const Part = ({ children }: { children: React.ReactNode }) => (
-      <div style={{ fontSize: 19, textAlign: "center", margin: "26px 0 12px" }}>{children}</div>
+      <div data-pdf-keep-with-next="" style={{ fontSize: 19, textAlign: "center", margin: "26px 0 12px" }}>{children}</div>
     );
 
     // The template marks its two statements with a bullet, and the מורשה
@@ -1142,11 +1142,10 @@ export const PrintableReport = forwardRef<HTMLDivElement, Props>(({ report: full
           )}
 
           {/* 3. Elements table — container may span pages; individual rows never split.
-              Every row draws its own top and bottom line, so where the table
-              runs onto another sheet it closes at the foot of one and opens at
-              the head of the next, instead of being left open (owner, 14.12.2026). */}
-          <div style={{ marginTop: 22, borderLeft: `1px solid ${accent}`, borderRight: `1px solid ${accent}`, direction: "rtl", fontSize: 13 }}>
-            <div data-pdf-keep-with-next="" data-pdf-no-break="" style={{ display: "grid", gridTemplateColumns: "60px 1.6fr 1fr", background: "#eff6ff", fontWeight: 800, borderTop: `1px solid ${accent}`, borderBottom: `1px solid ${accent}` }}>
+              Where it runs onto another sheet, pdf-generate closes it at the
+              foot of one and opens it at the head of the next. */}
+          <div style={{ marginTop: 22, border: `1px solid ${accent}`, direction: "rtl", fontSize: 13 }}>
+            <div data-pdf-keep-with-next="" data-pdf-no-break="" style={{ display: "grid", gridTemplateColumns: "60px 1.6fr 1fr", background: "#eff6ff", fontWeight: 800 }}>
               <div style={{ padding: "8px 6px", borderLeft: `1px solid ${accent}`, textAlign: "center" }}>מס׳ סד׳</div>
               <div style={{ padding: "8px 6px", borderLeft: `1px solid ${accent}`, textAlign: "center" }}>תיאור האלמנט / תמונה</div>
               <div style={{ padding: "8px 6px", textAlign: "center" }}>תקין / לא תקין</div>
@@ -1159,7 +1158,7 @@ export const PrintableReport = forwardRef<HTMLDivElement, Props>(({ report: full
               const { regular, enlarged } = splitLarge(item);
               const photos = regular.map((p) => p.src);
               return (
-                <div key={item.id} data-pdf-no-break={enlarged.length > 1 ? undefined : ""} style={{ display: "grid", gridTemplateColumns: "60px 1.6fr 1fr", borderTop: i === 0 ? undefined : `1px solid ${accent}`, borderBottom: `1px solid ${accent}` }}>
+                <div key={item.id} data-pdf-no-break={enlarged.length > 1 ? undefined : ""} style={{ display: "grid", gridTemplateColumns: "60px 1.6fr 1fr", borderTop: `1px solid ${accent}` }}>
                   <div style={{ padding: "10px 6px", borderLeft: `1px solid ${accent}`, textAlign: "center", fontWeight: 700, color: accent, gridRow: enlarged.length ? "span 2" : undefined }}>{i + 1}</div>
                   <div style={{ padding: "10px 10px", borderLeft: `1px solid ${accent}` }}>
                     {item.title && (
@@ -2881,7 +2880,8 @@ export const PrintableReport = forwardRef<HTMLDivElement, Props>(({ report: full
           {totalCost > 0 && (
             <div style={{ marginTop: 24, background: headerColor, color: "#fff", borderRadius: 12, overflow: "hidden" }}>
               {report.items.filter(i => i.includeInCost && (Number(i.estimatedCost) || 0) > 0).map((item, idx, arr) => (
-                <div key={item.id} style={{ display: "flex", justifyContent: "space-between", padding: "8px 16px", borderBottom: idx < arr.length - 1 ? "1px solid rgba(255,255,255,0.2)" : undefined, fontSize: 13 }}>
+                // The last line stays with the total under it, so the total never opens a sheet alone.
+                <div key={item.id} data-pdf-keep-with-next={idx === arr.length - 1 ? "" : undefined} style={{ display: "flex", justifyContent: "space-between", padding: "8px 16px", borderBottom: idx < arr.length - 1 ? "1px solid rgba(255,255,255,0.2)" : undefined, fontSize: 13 }}>
                   <span style={{ opacity: 0.85, flex: 1 }}>{item.title}</span>
                   {(item.quantity ?? 1) > 1 && <span style={{ opacity: 0.7, fontSize: 12 }}>{formatCurrency(item.estimatedCost)} × {item.quantity}</span>}
                   <span style={{ fontWeight: 600 }}>{formatCurrency(itemTotal(item))}</span>
@@ -3308,6 +3308,8 @@ export const PrintableReport = forwardRef<HTMLDivElement, Props>(({ report: full
                 {report.items.filter((i) => i.includeInCost && (Number(i.estimatedCost) || 0) > 0).map((item, idx, arr) => (
                   <div
                     key={item.id}
+                    // The last line stays with the total under it, so the total never opens a sheet alone.
+                    data-pdf-keep-with-next={idx === arr.length - 1 ? "" : undefined}
                     style={{
                       display: "flex",
                       justifyContent: "space-between",
@@ -3342,7 +3344,10 @@ export const PrintableReport = forwardRef<HTMLDivElement, Props>(({ report: full
               </div>
             )}
 
-            <h3 data-pdf-no-break="" style={{ margin: "0 0 12px", fontSize: 18, color: "#1e3a8a" }}>פרטי עורך הדוח</h3>
+            {/* The sign-off moves as one: its heading used to be left at the
+                foot of a sheet with the name and the stamp on the next. */}
+            <div data-pdf-no-break="">
+            <h3 style={{ margin: "0 0 12px", fontSize: 18, color: "#1e3a8a" }}>פרטי עורך הדוח</h3>
             <div style={{ fontSize: 14, color: "#334155", lineHeight: 2 }}>
               {(fmt.professionalName || settings.consultantName) && (
                 <div><strong>שם:</strong> {fmt.professionalName || settings.consultantName}</div>
@@ -3378,6 +3383,7 @@ export const PrintableReport = forwardRef<HTMLDivElement, Props>(({ report: full
                   {report.signatureDate ? ` • ${report.signatureDate}` : ""}
                 </div>
               </div>
+            </div>
             </div>
           </div>
         )}

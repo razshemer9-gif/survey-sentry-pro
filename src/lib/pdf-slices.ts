@@ -145,7 +145,12 @@ export function computeSlices(input: SliceInput): Slice[] {
     // boundary slices the last row of glyphs across two pages. Rounding alone,
     // though, could land a slice back on the cursor it started from: that one
     // is zero pixels tall, the cursor never moves, and the loop spins forever.
-    end = Math.max(cursor + 1, Math.round(end));
+    //
+    // A fractional boundary goes DOWN to the whole pixel above it (unless it
+    // is all but on the next one). Rounded up, the sheet ended a fraction of
+    // a pixel inside the card that opens the next sheet and printed that
+    // card's top rule as a faint stray line under the last thing on the page.
+    end = Math.max(cursor + 1, Math.round(end - 0.4));
     const blank = input.dropBlank
       && end - cursor < pageH * BLANK_MAX
       && !noBreaks.some((nb) => nb.top < end - EDGE && nb.bottom > cursor + EDGE);
@@ -171,31 +176,35 @@ export function computeSlices(input: SliceInput): Slice[] {
  * page height is bounded by what the device can rasterize.
  */
 function avoidOrphanTail(slices: Slice[], pageH: number, noBreaks: NoBreakCard[], marks: number[]): Slice[] {
-  if (slices.length < 2) return slices;
+  // The same goes for a part of the report that ends at a forced break: the
+  // welfare form closes each of its parts with the ministry's footer, and a
+  // part one row too long came out with a sheet holding that footer alone
+  // (owner, 14.12.2026).
+  for (let i = 1; i < slices.length; i++) {
+    const last = slices[i];
+    const prev = slices[i - 1];
+    const lastTop = last.top;
+    const lastEnd = last.top + last.height;
+    const closes = i === slices.length - 1 || marks.includes(lastEnd);
+    if (!closes || last.height >= pageH * 0.25) continue;
 
-  const last = slices[slices.length - 1];
-  const prev = slices[slices.length - 2];
-  if (last.height >= pageH * 0.25) return slices;
+    // The card that currently ends the page before, pulled down whole.
+    const card = [...noBreaks]
+      .filter((c) => c.top > prev.top && c.bottom <= lastTop + EDGE)
+      .sort((a, b) => b.top - a.top)[0];
+    if (!card) continue;
 
-  const lastTop = last.top;
-  const lastEnd = last.top + last.height;
+    const boundary = Math.round(card.top);
+    // Don't cross a forced break, don't empty the page before, and don't make
+    // the closing page taller than a page.
+    if (boundary <= prev.top) continue;
+    if (marks.some((pb) => pb > boundary && pb <= lastTop)) continue;
+    if (lastEnd - boundary > pageH) continue;
 
-  // The card that currently ends the page before, pulled down whole.
-  const card = [...noBreaks]
-    .filter((c) => c.top > prev.top && c.bottom <= lastTop + EDGE)
-    .sort((a, b) => b.top - a.top)[0];
-  if (!card) return slices;
-
-  const boundary = Math.round(card.top);
-  // Don't cross a forced break, don't empty the page before, and don't make
-  // the closing page taller than a page.
-  if (boundary <= prev.top) return slices;
-  if (marks.some((pb) => pb > boundary && pb <= lastTop)) return slices;
-  if (lastEnd - boundary > pageH) return slices;
-
-  prev.height = boundary - prev.top;
-  last.top = boundary;
-  last.height = lastEnd - boundary;
+    prev.height = boundary - prev.top;
+    last.top = boundary;
+    last.height = lastEnd - boundary;
+  }
   return slices;
 }
 
@@ -226,4 +235,35 @@ export function keepWithNext(boxes: NoBreakCard[], keepers: NoBreakCard[], pageH
     all.push(next && next.bottom - k.top <= pageH ? { top: k.top, bottom: next.bottom } : k);
   }
   return all;
+}
+
+// ── Frames a page break cuts through ────────────────────────────────────────
+// A table that runs onto another sheet used to be left open: its side rules
+// ran to the foot of the page and simply stopped, with nothing under the last
+// row, and on the next sheet the table began without a line over it (owner,
+// 14.12.2026 — a stability report; the same was true of every table in every
+// report type). Any framed box the cut goes through is now closed at the foot
+// of the one sheet and opened at the head of the next.
+
+export interface FrameBox extends NoBreakCard {
+  left: number;
+  right: number;
+  /** The colour and the width (CSS px) of the frame's own rule. */
+  color: string;
+  width: number;
+}
+
+/**
+ * The frames a slice leaves open: those that began on an earlier sheet
+ * (`top`) and those that go on to a later one (`bottom`). A frame that only
+ * touches the cut, to within `slack`, is not open — its own rule is there.
+ * Narrowest first, so that an outer frame's line is drawn over an inner one's.
+ */
+export function openFrames(frames: FrameBox[], sliceTop: number, sliceBottom: number, slack = 2): { top: FrameBox[]; bottom: FrameBox[] } {
+  const byWidth = (a: FrameBox, b: FrameBox) => (a.right - a.left) - (b.right - b.left);
+  const crosses = (f: FrameBox, y: number) => f.top < y - slack && f.bottom > y + slack;
+  return {
+    top: frames.filter((f) => crosses(f, sliceTop)).sort(byWidth),
+    bottom: frames.filter((f) => crosses(f, sliceBottom)).sort(byWidth),
+  };
 }

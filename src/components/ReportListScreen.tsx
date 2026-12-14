@@ -8,7 +8,7 @@ import { ReportRow } from "@/components/ReportRow";
 import { useResolvedTheme } from "@/hooks/use-theme";
 import { useAuth } from "@/contexts/AuthContext";
 import { isDirty } from "@/lib/offline-db";
-import { cachedReports, getReport, listReportAuthors, loadUserSettings, refreshReports } from "@/lib/storage";
+import { cachedReports, getReport, listReportAuthors, loadUserSettingsResult, refreshReports } from "@/lib/storage";
 import { importWithReload } from "@/lib/dynamic-import";
 import { canShareFiles } from "@/lib/pdf";
 import { reportIdentitySync } from "@/lib/report-identity";
@@ -166,7 +166,16 @@ export function ReportListScreen({
     setMaking({ done: 0, total: picked.length });
     try {
       const { makeReportPdfs } = await importWithReload(() => import("@/lib/bulk-pdf"));
-      const loadOr = (userId: string) => loadUserSettings(userId).catch(() => ({ ...DEFAULT_SETTINGS }));
+      // An account whose הגדרות did not arrive — the server did not answer
+      // and this device keeps no copy — has no name and no stamp to print.
+      // Its reports are not produced, rather than go out unsigned.
+      const unsigned = new Set<string>();
+      const loadOr = async (userId: string) => {
+        const { settings, source } = await loadUserSettingsResult(userId, 20_000)
+          .catch(() => ({ settings: { ...DEFAULT_SETTINGS }, source: "none" as const }));
+        if (source === "none") unsigned.add(userId);
+        return settings;
+      };
       // The list carries no photographs; the report itself does.
       const fetched: SurveyReport[] = [];
       const missing: SurveyReport[] = [];
@@ -180,6 +189,11 @@ export function ReportListScreen({
         ? await loadSettingsForReports(fetched, user.id, role, loadOr)
         : new Map<string, { accountId: string; settings: ConsultantSettings }>();
       const settingsFor = (r: SurveyReport) => settingsOf.get(r.id)?.settings ?? { ...DEFAULT_SETTINGS };
+      const noSettings = fetched.filter((r) => unsigned.has(settingsOf.get(r.id)?.accountId ?? ""));
+      if (noSettings.length > 0) {
+        toast.error("ההגדרות (שם הבודק והחותמת) לא נטענו — בדוק חיבור לאינטרנט ונסה שוב. הדוחות לא הופקו.");
+        return;
+      }
       // The signer's details, refreshed from הגדרות as the editor does
       // before it prints.
       const full = fetched.map((report) => {

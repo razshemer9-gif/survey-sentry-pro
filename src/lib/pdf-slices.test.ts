@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { A4_H_MM, PX_PER_MM, a4ContentHeightPx, computeSlices, keepWithNext, type SliceInput } from "./pdf-slices";
+import { A4_H_MM, PX_PER_MM, a4ContentHeightPx, computeSlices, keepWithNext, openFrames, type FrameBox, type SliceInput } from "./pdf-slices";
 
 const run = (patch: Partial<SliceInput>) =>
   computeSlices({ contentHeight: 1000, pageH: 400, noBreaks: [], pageBreaks: [], ...patch });
@@ -302,5 +302,50 @@ describe("dropBlank", () => {
 
   it("still returns one page for a document with nothing in it", () => {
     expect(computeSlices({ contentHeight: 120, pageH: 1000, noBreaks: [], pageBreaks: [], dropBlank: true })).toEqual([{ top: 0, height: 120 }]);
+  });
+});
+
+describe("frames a page break cuts through", () => {
+  const table: FrameBox = { top: 100, bottom: 1500, left: 56, right: 738, color: "rgb(30, 58, 138)", width: 1 };
+
+  it("closes a table at the foot of the sheet it leaves and opens it on the next", () => {
+    expect(openFrames([table], 0, 900)).toEqual({ top: [], bottom: [table] });
+    expect(openFrames([table], 900, 1800)).toEqual({ top: [table], bottom: [] });
+  });
+
+  it("leaves alone a frame that only touches the cut — its own rule is there", () => {
+    expect(openFrames([table], 0, 100)).toEqual({ top: [], bottom: [] });
+    expect(openFrames([table], 1500, 2000)).toEqual({ top: [], bottom: [] });
+    expect(openFrames([table], 0, 1501).bottom).toEqual([]);
+  });
+
+  it("draws the outer frame last, over a cell inside it", () => {
+    const cell: FrameBox = { ...table, left: 100, right: 400, color: "rgb(226, 232, 240)" };
+    expect(openFrames([table, cell], 0, 900).bottom).toEqual([cell, table]);
+  });
+});
+
+describe("a part that ends at a forced break", () => {
+  it("does not leave its closing block alone on a sheet", () => {
+    // Rows fill the first sheet; the part's footer (60px) spills over, and a
+    // forced break follows it.
+    const rows = [0, 300, 600].map((top) => ({ top, bottom: top + 300 }));
+    const footer = { top: 920, bottom: 980 };
+    const slices = computeSlices({ contentHeight: 2000, pageH: 950, noBreaks: [...rows, footer], pageBreaks: [1000] });
+    // The last row is taken down to the footer's sheet.
+    expect(slices[0]).toEqual({ top: 0, height: 600 });
+    expect(slices[1]).toEqual({ top: 600, height: 400 });
+    expect(slices[2].top).toBe(1000);
+  });
+});
+
+describe("a break above a card whose top is fractional", () => {
+  it("ends the sheet on the whole pixel above the card, not inside it", () => {
+    const slices = computeSlices({
+      contentHeight: 1600, pageH: 900,
+      noBreaks: [{ top: 0, bottom: 500 }, { top: 514.6, bottom: 1300 }],
+      pageBreaks: [],
+    });
+    expect(slices[0]).toEqual({ top: 0, height: 514 });
   });
 });
