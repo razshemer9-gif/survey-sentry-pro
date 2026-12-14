@@ -321,7 +321,8 @@ const ELEMENTS: ItemsSection = {
   plural: "אלמנטים",
   multiPhoto: true,
   coverPhoto: false,
-  blank: blankItem,
+  // An element starts as תקין, as it does in the editor.
+  blank: () => ({ ...blankItem(), status: "compliant" }),
   fields: [
     itemTitle(() => "מה האלמנט שנבדק?", "תיאור האלמנט"),
     {
