@@ -20,15 +20,15 @@ describe("the printed קונסטרוקציה- חוות רונית", () => {
   it("prints the approval and then the stability report, on a page of its own", () => {
     const c = dom(report());
     const t = c.textContent ?? "";
-    for (const part of ["נוסח אישור בעל מקצוע – יועץ בטיחות", "אישור תוכניות", "אישור ביצוע", "פרטי יועץ בטיחות",
+    for (const part of ["נוסח בעל מקצוע – יועץ בטיחות", "נוסח אישור בעל מקצוע – יועץ בטיחות", "אישור תוכניות", "אישור ביצוע", "פרטי יועץ בטיחות",
       "דוח בדיקת יציבות אלמנטים", "נבדקו:", "הערות:"]) {
       expect(t).toContain(part);
     }
     expect(t).toContain("שם בעל העסק:חוות רונית");
     expect(t.indexOf("פרטי יועץ בטיחות")).toBeLessThan(t.indexOf("דוח בדיקת יציבות אלמנטים"));
     expect(c.querySelectorAll("[data-pdf-page-break]")).toHaveLength(1);
-    // The business number the form leaves a dash for is not asked (owner).
-    expect(t).not.toContain("ואשר מספרו");
+    // The business number is printed as the form has it, with nothing filled in.
+    expect(t).toContain("רשומים לעיל, ואשר מספרו הינו – (להלן תוכניות העסק), עונות");
   });
 
   it("names the writer as consultant and as inspector, with their details", () => {

@@ -10,6 +10,10 @@ import type { ConsultantSettings, SurveyReport, SurveyReportFormat } from "./typ
 
 export const RONIT_VENUE = "חוות רונית";
 export const RONIT_TITLE = "נוסח אישור בעל מקצוע – יועץ בטיחות";
+// The heading of the first page. It stands right under the banner, which
+// already says "אישור", so the word is not said twice (owner, 14.12.2026).
+// The closing clauses further down keep the form's full heading.
+export const RONIT_PAGE_TITLE = "נוסח בעל מקצוע – יועץ בטיחות";
 export const RONIT_STABILITY_TITLE = "דוח בדיקת יציבות אלמנטים";
 
 /** What a blank prints as: a line to fill in by hand. */
@@ -90,7 +94,9 @@ export function ronitText(
   return {
     plans: [
       "המקום נבדק באזורים המיועדים לאירוח קהל.",
-      "הריני לאשר כי התוכניות לעסק אשר פרטיו רשומים לעיל (להלן – תוכניות העסק), עונות על כל הדרישות הקבועות בדיני התכנון והבניה בכל הקשור לנושאים המפורטים: תפוסת קהל, יציאות חירום (מספר ורוחב, מנעולי בהלה, כיווני פתיחה), כניסות, תאורת התמצאות, מערכת כריזה ושילוט.",
+      // The business number is printed as the form has it — a dash, with
+      // nothing after it. It is not asked for (owner, 14.12.2026).
+      "הריני לאשר כי התוכניות לעסק אשר פרטיו רשומים לעיל, ואשר מספרו הינו – (להלן תוכניות העסק), עונות על כל הדרישות הקבועות בדיני התכנון והבניה בכל הקשור לנושאים המפורטים: תפוסת קהל, יציאות חירום (מספר ורוחב, מנעולי בהלה, כיווני פתיחה), כניסות, תאורת התמצאות, מערכת כריזה ושילוט.",
       `תוכניות העסק עונות לתנאים שנקבעו ביום ${fill(dates.policeDate)}, ע"י נותן האישור המשטרתי לעסק האמור בנושאים שפורטו בס"ק (1) (להלן – תנאי המשטרה).`,
       "תוכניות העסק עונות לתנאים (כפי שמופיעים בתנאי המשטרה לפריט 7.7 ה' צו רישוי עסקים).",
     ],
