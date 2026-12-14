@@ -8,6 +8,7 @@ import { TooltipProvider } from "@/components/ui/tooltip";
 import { AuthProvider, useAuth } from "@/contexts/AuthContext";
 import { importWithReload } from "@/lib/dynamic-import";
 import { projectsEnabled } from "@/lib/projects/enabled";
+import { GagGate } from "@/gag/gate";
 
 // Route-level code splitting — each page loads only when visited.
 // Behavior and appearance are unchanged; the Suspense fallback is the same
@@ -118,6 +119,7 @@ const App = () => (
       <RecoveryGate>
         <HashRouter>
           <AuthProvider>
+            <GagGate />
             <Suspense fallback={<LoadingSpinner />}>
               <Routes>
                 <Route path="/auth" element={<AuthPage />} />
