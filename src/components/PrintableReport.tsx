@@ -1666,8 +1666,12 @@ export const PrintableReport = forwardRef<HTMLDivElement, Props>(({ report: full
             </div>
           ))}
 
-          <SubHeading>נבדקו:</SubHeading>
-          <Clauses items={text.checked} />
+          {/* Four short lines: kept on one page with their heading, rather
+              than one at the foot of a page and three on the next. */}
+          <div data-pdf-no-break="" data-ronit-checked="">
+            <SubHeading>נבדקו:</SubHeading>
+            <Clauses items={text.checked} />
+          </div>
 
           <SubHeading>הערות:</SubHeading>
           <Clauses items={text.notes} />

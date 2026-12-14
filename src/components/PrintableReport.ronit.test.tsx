@@ -115,4 +115,11 @@ describe("the printed קונסטרוקציה- חוות רונית", () => {
     expect(topics).toHaveLength(12);
     expect(topics[0].parentElement!.style.display).not.toBe("grid");
   });
+
+  it("keeps the four things that were checked on one page with their heading", () => {
+    const block = dom(report()).querySelector<HTMLElement>("[data-ronit-checked]")!;
+    expect(block.hasAttribute("data-pdf-no-break")).toBe(true);
+    expect(block.textContent).toContain("נבדקו:");
+    expect(block.textContent).toContain("4.תקינות משטחי הדריכה.");
+  });
 });
