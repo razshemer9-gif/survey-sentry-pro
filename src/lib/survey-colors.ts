@@ -21,6 +21,7 @@ export const SURVEY_COLOR_ON_DARK: Record<SurveyType, string> = {
   general_safety:             "#7BA7FF", // 6.2
   welfare_inspection:         "#2FD4F0", // 8.3
   element_stability:          "#2ED3BE", // 7.9
+  construction_ronit_farm:    "#4FC3E8",
   risk_survey:                "#FF8A4C", // 6.4
   accessibility_form_8:       "#A98BFF", // 5.5
   accessibility_form_8_event: "#C58CFF", // 6.1

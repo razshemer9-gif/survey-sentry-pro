@@ -15,8 +15,8 @@ describe("report categories in the new-report picker", () => {
     ]);
   });
 
-  it("קונסטרוקציה opens the element stability report", () => {
-    expect(categoryTypes(byLabel("קונסטרוקציה")).map((t) => t.id)).toEqual(["element_stability"]);
+  it("קונסטרוקציה opens the element stability report and חוות רונית's form", () => {
+    expect(categoryTypes(byLabel("קונסטרוקציה")).map((t) => t.id)).toEqual(["element_stability", "construction_ronit_farm"]);
   });
 
   it("בדיקות מוסדיות opens the education survey and the welfare inspection", () => {

@@ -1,7 +1,7 @@
 export type ComplianceStatus = "compliant" | "non_compliant" | "not_applicable" | "pending";
 
 // ── Survey types registry ──────────────────────────────────────────────────
-export type SurveyType = "accessibility" | "education_safety" | "general_safety" | "welfare_inspection" | "element_stability" | "risk_survey" | "accessibility_form_8" | "accessibility_form_8_event" | "accessibility_form_8b" | "bus_stop_accessibility" | "safety_controller";
+export type SurveyType = "accessibility" | "education_safety" | "general_safety" | "welfare_inspection" | "element_stability" | "construction_ronit_farm" | "risk_survey" | "accessibility_form_8" | "accessibility_form_8_event" | "accessibility_form_8b" | "bus_stop_accessibility" | "safety_controller";
 
 export interface SurveyTypeConfig {
   id: SurveyType;
@@ -52,6 +52,16 @@ export const SURVEY_TYPES: SurveyTypeConfig[] = [
     pdfTitle: "דוח בדיקת יציבות אלמנטים",
     filePrefix: "דוח-יציבות-אלמנטים",
     color: "#0f766e",
+  },
+  {
+    id: "construction_ronit_farm",
+    // The venue's own form (owner, 14.12.2026): the safety consultant's
+    // approval and the element stability report, in its wording.
+    label: "קונסטרוקציה- חוות רונית",
+    shortLabel: "קונסטרוקציה- חוות רונית",
+    pdfTitle: "אישור בטיחות ויציבות אלמנטים – חוות רונית",
+    filePrefix: "קונסטרוקציה-חוות-רונית",
+    color: "#0e7490",
   },
   {
     id: "risk_survey",
@@ -271,6 +281,21 @@ export interface SurveyReport {
   welfareInspectorPhone?: string;
   welfareInspectorEmail?: string;
   welfareInspectorYearsExperience?: string;
+  // ── קונסטרוקציה- חוות רונית (construction_ronit_farm) — see lib/ronit-farm.
+  // The inspector's name is elementInspectorName; the visit and inspection
+  // date is surveyDate; שם המזמין and מיקום are clientName and address.
+  ronitConsultantId?: string;       // ת"ז of the consultant, from their הגדרות
+  ronitConsultantPhone?: string;    // סלולארי, from their הגדרות
+  ronitPoliceTermsDate?: string;    // the day the police's terms were set
+  ronitCapacity?: string;           // תפוסת קהל מותרת — printed in two places
+  ronitTopicsOff?: number[];        // topics (0-based) that are NOT ticked; all twelve are by default
+  ronitElectricianApproval?: string; // מס' אישור חשמלאי מוסמך / מהנדס חשמל
+  ronitGasApproval?: string;        // מס' אישור מפעיל גז
+  ronitApprovalValidity?: string;   // תוקף האישור on the first page; empty = follows the two below
+  ronitElements?: { id: string; text: string }[]; // the structures and additions inspected
+  ronitStageCapacity?: string;      // תפוסת קהל על הבמה
+  ronitValidDates?: string;         // תוקף הבדיקה: the dates, as typed
+  ronitValidUntilHour?: string;     // ...and the hour it runs to ("HH:mm")
   // ── Element stability inspection (דוח בדיקת יציבות אלמנטים) ───────────────
   elementInspectorName?: string;   // שם הבודק
   elementIntroText?: string;       // the whole opening, typed by hand — replaces the automatic sentence
@@ -442,6 +467,11 @@ export interface SurveyReportFormat {
   resultUnstableText?: string;       // override "המתקנים נמצאו לא יציבים"
   showFooter?: boolean;              // default true
   showSignature?: boolean;           // default true
+  // ── קונסטרוקציה- חוות רונית: what "פרטי יועץ בטיחות" adds to the person's
+  // own details. Unset prints the form's defaults — see lib/ronit-farm.
+  ronitProfession?: string;          // מקצוע; one of the form's five, or free text ("אחר")
+  ronitRegistry?: string;            // רשום בפנקס: הנדסאים / מהנדסים ואדריכלים
+  ronitRegistered?: boolean;         // כן / לא; default כן
   // ── Welfare inspection (מבדק משרד הרווחה) — what is particular to this
   // ministry's form and to nothing else. The inspector's name, identity
   // number, telephone, e-mail and years of experience are not here: they

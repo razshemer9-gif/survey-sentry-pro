@@ -1,0 +1,99 @@
+import { describe, expect, it } from "vitest";
+import { RONIT_BLANK, ronitConsultant, ronitElements, ronitIdentity, ronitText, ronitTopicChecked, ronitTopicPatch, ronitValidity } from "./ronit-farm";
+import { DEFAULT_SETTINGS, getSurveyType } from "./types";
+import { newReport } from "./storage";
+import { reportIdentitySync } from "./report-identity";
+
+describe("קונסטרוקציה- חוות רונית", () => {
+  it("is offered under that name and opens on the venue, with nothing in the findings list", () => {
+    expect(getSurveyType("construction_ronit_farm").label).toBe("קונסטרוקציה- חוות רונית");
+    const r = newReport("construction_ronit_farm");
+    expect(r.items).toEqual([]);
+    expect(r.placeName).toBe("חוות רונית");
+    expect(r.address).toBe("חוות רונית");
+  });
+
+  it("prints the form's clauses, with a line where a blank was left", () => {
+    const t = ronitText({});
+    expect(t.plans).toHaveLength(4);
+    expect(t.execution).toHaveLength(3);
+    expect(t.topics).toHaveLength(12);
+    expect(t.checked).toHaveLength(4);
+    expect(t.notes).toHaveLength(6);
+    expect(t.closing).toHaveLength(7);
+    expect(t.plans[2]).toContain(`שנקבעו ביום ${RONIT_BLANK},`);
+    expect(t.topics[0].text).toContain(`${RONIT_BLANK} איש`);
+  });
+
+  it("prints the permitted capacity in both places it is asked for", () => {
+    const t = ronitText({ ronitCapacity: "350", ronitStageCapacity: "12" });
+    expect(t.topics[0].text).toBe("תפוסת קהל – סך הכול כמות מבקרים מותרת 350 איש.");
+    expect(t.closing[6]).toBe("תפוסת קהל במקום הינה 350 איש.");
+    expect(t.notes[3]).toBe("תפוסת קהל על הבמה הינה 12 איש.");
+  });
+
+  it("fills in the dates and the two approval numbers", () => {
+    const t = ronitText(
+      { ronitElectricianApproval: "E-77", ronitGasApproval: "G-9" },
+      { visitDate: "14.12.2026", policeDate: "01.12.2026" },
+    );
+    expect(t.plans[2]).toContain("שנקבעו ביום 01.12.2026,");
+    expect(t.execution[0]).toContain("כי ביום 14.12.2026 ביקרתי");
+    expect(t.topics[9].text).toContain("שמספרו E-77");
+    expect(t.topics[10].text).toContain("שמספרו G-9");
+  });
+
+  it("ticks all twelve topics until one is unticked, and ticks it back", () => {
+    expect(ronitText({}).topics.every((t) => t.checked)).toBe(true);
+    const off = ronitTopicPatch({}, 10, false);
+    expect(off.ronitTopicsOff).toEqual([10]);
+    expect(ronitTopicChecked(off, 10)).toBe(false);
+    expect(ronitTopicChecked(off, 9)).toBe(true);
+    expect(ronitTopicPatch(off, 10, true).ronitTopicsOff).toEqual([]);
+  });
+
+  it("words the validity once: the first page follows the stability report unless typed over", () => {
+    const v = ronitValidity({ ronitValidDates: "14.12.2026 – 15.12.2026", ronitValidUntilHour: "23:00" });
+    expect(v.inspection).toBe("תוקף הבדיקה הינו לתאריכים 14.12.2026 – 15.12.2026 ועד לשעה 23:00.");
+    expect(v.approval).toBe("14.12.2026 – 15.12.2026 עד השעה 23:00");
+    expect(ronitValidity({ ronitValidDates: "14.12.2026", ronitApprovalValidity: "שבוע" }).approval).toBe("שבוע");
+    expect(ronitValidity({}).approval).toBe("");
+  });
+
+  it("leaves empty rows out of the list of inspected structures", () => {
+    expect(ronitElements({ ronitElements: [{ id: "a", text: " במה " }, { id: "b", text: "  " }, { id: "c", text: "גגון" }] }))
+      .toEqual(["במה", "גגון"]);
+  });
+});
+
+describe("פרטי יועץ בטיחות", () => {
+  it("defaults to הנדסאי בניין, registered in פנקס ההנדסאים", () => {
+    expect(ronitConsultant(undefined)).toEqual({ profession: "הנדסאי בניין", otherProfession: undefined, registry: "הנדסאים", registered: true });
+  });
+
+  it("takes the profession and the register from the type's settings", () => {
+    const c = ronitConsultant({ ronitProfession: "מהנדס", ronitRegistry: "מהנדסים ואדריכלים", ronitRegistered: false });
+    expect(c).toEqual({ profession: "מהנדס", otherProfession: undefined, registry: "מהנדסים ואדריכלים", registered: false });
+  });
+
+  it("treats a profession that is not one of the form's five as אחר", () => {
+    expect(ronitConsultant({ ronitProfession: "קונסטרוקטור" }).otherProfession).toBe("קונסטרוקטור");
+    expect(ronitConsultant({ ronitProfession: "" }).otherProfession).toBe("");
+  });
+
+  it("copies the writer's name, identity number and mobile from their settings", () => {
+    const settings = { ...DEFAULT_SETTINGS, consultantName: "ישראל ישראלי", idNumber: "123456782", phone: "050-0000000" };
+    expect(ronitIdentity(settings)).toEqual({
+      elementInspectorName: "ישראל ישראלי", ronitConsultantId: "123456782", ronitConsultantPhone: "050-0000000",
+    });
+    // Nothing set, nothing copied — an empty box never wipes the report.
+    expect(ronitIdentity(DEFAULT_SETTINGS)).toEqual({});
+  });
+
+  it("keeps a report in step with its writer's settings, and nobody else's", () => {
+    const settings = { ...DEFAULT_SETTINGS, consultantName: "ישראל ישראלי", idNumber: "123456782" };
+    const r = { ...newReport("construction_ronit_farm"), ownerId: "writer" };
+    expect(reportIdentitySync(r, settings, "writer")).toEqual({ elementInspectorName: "ישראל ישראלי", ronitConsultantId: "123456782" });
+    expect(reportIdentitySync(r, settings, "someone-else")).toBeNull();
+  });
+});

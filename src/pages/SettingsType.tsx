@@ -11,6 +11,7 @@ import { ChoiceGroup, Hint, PageHeader, Section, SectionAction } from "@/compone
 import { useSettings } from "@/hooks/use-settings";
 import { hasSettingsScreen, LICENSE_TYPES, SETTINGS_TYPES, labelForType, settingsSourceType, usesCredentials } from "@/lib/settings-types";
 import { ELEMENT_STABILITY_DEFAULT_TERMS } from "@/lib/element-stability";
+import { RONIT_PROFESSIONS, RONIT_REGISTRIES, ronitConsultant } from "@/lib/ronit-farm";
 import { BUS_STOP_DEFAULT_REGULATION, BUS_STOP_DEFAULT_REQUIREMENTS, BusStopRequirement } from "@/lib/bus-stop";
 import { SurveyReportFormat, SurveyType } from "@/lib/types";
 
@@ -289,6 +290,46 @@ export default function SettingsType() {
             </Section>
           </>
         )}
+
+        {/* קונסטרוקציה- חוות רונית: what "פרטי יועץ בטיחות" asks beyond the
+            person's own name, identity number and mobile. */}
+        {id === "construction_ronit_farm" && (() => {
+          const c = ronitConsultant(fmt);
+          return (
+            <>
+              <Hint>השם, מספר תעודת הזהות והנייד נלקחים מפרטי העובד בהגדרות. החותמת שלמעלה מודפסת בסוף הדוח.</Hint>
+              <Section title="פרטי יועץ בטיחות" bodyClassName="space-y-3">
+                <ChoiceGroup
+                  layout="wrap"
+                  label="מקצוע"
+                  value={c.otherProfession ? "אחר" : c.profession}
+                  onChange={(v) => v && upd({ ronitProfession: v === "אחר" ? (c.otherProfession ?? "") : v })}
+                  options={[...RONIT_PROFESSIONS, "אחר"].map((p) => ({ value: p, label: p }))}
+                />
+                {c.otherProfession !== undefined && (
+                  <Input
+                    value={fmt.ronitProfession ?? ""}
+                    onChange={(e) => upd({ ronitProfession: e.target.value })}
+                    placeholder="המקצוע, כפי שיודפס אחרי ״אחר״"
+                  />
+                )}
+                <ChoiceGroup
+                  layout="wrap"
+                  label="רשום בפנקס"
+                  value={c.registry}
+                  onChange={(v) => v && upd({ ronitRegistry: v })}
+                  options={RONIT_REGISTRIES.map((r) => ({ value: r, label: r }))}
+                />
+                <ChoiceGroup
+                  label="רשום בפנקס — כן / לא"
+                  value={c.registered ? "yes" : "no"}
+                  onChange={(v) => v && upd({ ronitRegistered: v === "yes" })}
+                  options={[{ value: "yes", label: "כן" }, { value: "no", label: "לא" }] as const}
+                />
+              </Section>
+            </>
+          );
+        })()}
 
         {id === "element_stability" && (
           <>

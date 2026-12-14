@@ -1,3 +1,4 @@
+import { ronitIdentity } from "@/lib/ronit-farm";
 import { useEffect, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { Plus, Calculator, CalendarDays, ChevronDown, ChevronLeft, Clock, ExternalLink, FolderKanban, UserRound } from "lucide-react";
@@ -176,6 +177,16 @@ const Index = () => {
       if (selectedType === "safety_controller") {
         const settings = user ? await loadUserSettings(user.id) : null;
         const r = await saveReport({ ...newReport(selectedType), ...safetyControllerPrefill(settings) });
+        setTypeDialogOpen(false);
+        navigate(`/report/${r.id}`);
+        return;
+      }
+
+      // חוות רונית's form opens with the consultant's own name, identity
+      // number and mobile already on it, from their הגדרות.
+      if (selectedType === "construction_ronit_farm") {
+        const settings = user ? await loadUserSettings(user.id) : null;
+        const r = await saveReport({ ...newReport(selectedType), ...(settings ? ronitIdentity(settings) : {}) });
         setTypeDialogOpen(false);
         navigate(`/report/${r.id}`);
         return;

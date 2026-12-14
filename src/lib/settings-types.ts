@@ -12,6 +12,7 @@ export const SETTINGS_TYPES: { id: SurveyType; label: string }[] = [
   { id: "accessibility_form_8", label: "טופס 8" },
   { id: "accessibility_form_8b", label: "טופס 8 ב - אישור נגישות לרישוי עסקים" },
   { id: "element_stability",    label: "יציבות אלמנטים" },
+  { id: "construction_ronit_farm", label: "קונסטרוקציה- חוות רונית" },
   { id: "welfare_inspection",   label: "מבדק רווחה" },
   { id: "education_safety",     label: 'בטיחות מוסדות חינוך' },
   { id: "general_safety",       label: "בטיחות כללי" },
@@ -58,6 +59,9 @@ export function labelForType(type: SurveyType): string {
 export const COMPANY_TEMPLATE_TYPES: readonly SurveyType[] = [
   "accessibility", "element_stability", "risk_survey", "general_safety", "safety_controller",
   "bus_stop_accessibility",
+  // חוות רונית's form asks for a profession and a register of its own, on
+  // its own settings section — not for the generic role and licence.
+  "construction_ronit_farm",
 ];
 
 /** Whether this type's settings ask for, and its report prints, the role /
@@ -147,6 +151,12 @@ export function typeFacts(settings: ConsultantSettings | null, shown: SurveyType
     facts.push(
       { label: "תעודת רישום", value: fmt?.welfareRegistrationNum },
       { label: "ותק", value: filled(settings?.yearsExperience) ? `${settings!.yearsExperience} שנים` : undefined },
+    );
+  }
+  if (type === "construction_ronit_farm") {
+    facts.push(
+      { label: "מקצוע", value: fmt?.ronitProfession },
+      { label: "פנקס", value: fmt?.ronitRegistry },
     );
   }
   if (type === "element_stability") {

@@ -40,6 +40,7 @@ import { safetyClauseDrafts, safetyFencingNote } from "@/lib/general-safety";
 import { SafetyClausesEditor } from "@/components/SafetyClausesEditor";
 import { ELEMENT_STABILITY_DEFAULT_TERMS, composeElementIntro, resolveElementValidity, resolveStabilityTermList } from "@/lib/element-stability";
 import { FORM8_REQUIREMENTS } from "@/lib/form8-data";
+import { RONIT_VENUE, ronitText, ronitTopicPatch, ronitValidity } from "@/lib/ronit-farm";
 import { form8HasSeats, withForm8Attendance, withForm8HasSeats, withForm8Requirement } from "@/lib/form8-derived";
 import { accessibilityScopeOf, accessibilityScopeLabel, scopeChecks, scopeFromChecks } from "@/lib/accessibility-scope";
 import { STANDARDS_DATA } from "@/lib/standards-data";
@@ -686,6 +687,7 @@ export default function ReportEditor() {
             const isEdu = report.surveyType === "education_safety";
             const isWelfare = report.surveyType === "welfare_inspection";
             const isElement = report.surveyType === "element_stability";
+            const isRonit = report.surveyType === "construction_ronit_farm";
             const isRisk = report.surveyType === "risk_survey";
             const isForm8 = report.surveyType === "accessibility_form_8";
             const isForm8Event = report.surveyType === "accessibility_form_8_event";
@@ -925,6 +927,27 @@ export default function ReportEditor() {
                         lib/report-identity fills it in. Typed here, one
                         name reached 142 reports in four spellings. */}
                   </>
+                ) : isRonit ? (
+                  <>
+                    <Section title="פרטי הדוח">
+                    <Field label="שם הדוח">
+                      <Input value={report.placeName} onChange={(e) => update({ placeName: e.target.value })} placeholder={`לדוגמה: ${RONIT_VENUE} – שם האירוע`} autoComplete="off" />
+                      <Hint>לרשימת הדוחות ולשם הקובץ בלבד. בדוח עצמו מודפס "{RONIT_VENUE}".</Hint>
+                    </Field>
+                    <Field label="שם המזמין">
+                      <Input value={report.clientName} onChange={(e) => update({ clientName: e.target.value })} autoComplete="organization" />
+                    </Field>
+                    <Field label="מיקום">
+                      <Input value={report.address} onChange={(e) => update({ address: e.target.value })} autoComplete="off" />
+                    </Field>
+                    <Field label="תאריך הביקור והבדיקה">
+                      <DateInput value={report.surveyDate} onChange={(v) => update({ surveyDate: v })} />
+                    </Field>
+                    {/* The consultant's name, identity number and mobile are
+                        asked for once, in הגדרות; lib/report-identity fills
+                        them in. */}
+                    </Section>
+                  </>
                 ) : isElement ? (
                   <>
                     <Section title="פרטי הבדיקה">
@@ -1151,7 +1174,7 @@ export default function ReportEditor() {
           {/* Form 8 doesn't use the generic findings/items list at all — its
               content lives in form8Requirements (Part D), rendered further
               below as its own dedicated section. */}
-          {report.surveyType !== "accessibility_form_8" && report.surveyType !== "accessibility_form_8_event" && report.surveyType !== "accessibility_form_8b" && (
+          {report.surveyType !== "accessibility_form_8" && report.surveyType !== "accessibility_form_8_event" && report.surveyType !== "accessibility_form_8b" && report.surveyType !== "construction_ronit_farm" && (
           <>
           {report.surveyType !== "bus_stop_accessibility" && report.surveyType !== "safety_controller" && (
           <SectionHeading count={isAccessibilityReport ? report.items.filter(isIncluded).length : report.items.length} className="pt-2">
@@ -2109,6 +2132,95 @@ export default function ReportEditor() {
                     <DateInput value={report.form8OwnerSignatureDate || ""} onChange={(v) => update({ form8OwnerSignatureDate: v })} />
                   </Field>
                 </Section>
+              </>
+            );
+          })()}
+
+          {/* קונסטרוקציה- חוות רונית — the blanks of the venue's form, in the
+              order the form prints them. The wording itself is fixed; see
+              lib/ronit-farm. */}
+          {report.surveyType === "construction_ronit_farm" && (() => {
+            const text = ronitText(report);
+            const validity = ronitValidity(report);
+            const rows = report.ronitElements ?? [];
+            return (
+              <>
+                <Section title="אישור תוכניות">
+                  <Field label="התנאים של נותן האישור המשטרתי נקבעו ביום">
+                    <DateInput value={report.ronitPoliceTermsDate || ""} onChange={(v) => update({ ronitPoliceTermsDate: v })} />
+                  </Field>
+                </Section>
+
+                <Section title="אישור ביצוע" bodyClassName="space-y-3">
+                  <Field label="תפוסת קהל מותרת (איש)">
+                    <Input value={report.ronitCapacity || ""} onChange={(e) => update({ ronitCapacity: e.target.value })} dir="ltr" inputMode="numeric" />
+                    <Hint>מודפסת בשני המקומות בדוח: ברשימת הנושאים ובסעיף האחרון.</Hint>
+                  </Field>
+                  <FieldPair>
+                    <Field label="מס' אישור חשמלאי מוסמך / מהנדס חשמל">
+                      <Input value={report.ronitElectricianApproval || ""} onChange={(e) => update({ ronitElectricianApproval: e.target.value })} dir="ltr" />
+                    </Field>
+                    <Field label="מס' אישור מפעיל גז">
+                      <Input value={report.ronitGasApproval || ""} onChange={(e) => update({ ronitGasApproval: e.target.value })} dir="ltr" />
+                    </Field>
+                  </FieldPair>
+                  <div className="space-y-2">
+                    <FieldLabel>הנושאים שהאישור מתייחס אליהם</FieldLabel>
+                    {text.topics.map((t, i) => (
+                      <CheckOption key={i} checked={t.checked} onChange={(v) => update(ronitTopicPatch(report, i, v))}>
+                        {i + 1}. {t.text}
+                      </CheckOption>
+                    ))}
+                  </div>
+                </Section>
+
+                <Section title="המבנים ההנדסיים והתוספות שנבדקו" bodyClassName="space-y-2">
+                  {rows.map((row, i) => (
+                    <div key={row.id} className="flex items-center gap-2">
+                      <span className="w-5 shrink-0 text-xs font-bold text-muted-foreground">{i + 1}.</span>
+                      <Input
+                        value={row.text}
+                        onChange={(e) => update({ ronitElements: rows.map((r) => (r.id === row.id ? { ...r, text: e.target.value } : r)) })}
+                        placeholder="לדוגמה: במה, גגון, טריבונה"
+                        className="flex-1"
+                      />
+                      <button
+                        onClick={() => update({ ronitElements: rows.filter((r) => r.id !== row.id) })}
+                        className="text-muted-foreground hover:text-destructive" aria-label="מחק שורה"
+                      ><Trash2 className="h-4 w-4" /></button>
+                    </div>
+                  ))}
+                  <Button
+                    variant="outline" className="w-full"
+                    onClick={() => update({ ronitElements: [...rows, { id: uuid(), text: "" }] })}
+                  >
+                    <Plus className="h-4 w-4" /> הוסף אלמנט
+                  </Button>
+                  <Hint>שורה ריקה אינה מודפסת.</Hint>
+                </Section>
+
+                <Section title="תוקף" bodyClassName="space-y-3">
+                  <Field label="תפוסת קהל על הבמה (איש)">
+                    <Input value={report.ronitStageCapacity || ""} onChange={(e) => update({ ronitStageCapacity: e.target.value })} dir="ltr" inputMode="numeric" />
+                  </Field>
+                  <FieldPair>
+                    <Field label="תוקף הבדיקה — לתאריכים">
+                      <Input value={report.ronitValidDates || ""} onChange={(e) => update({ ronitValidDates: e.target.value })} placeholder="לדוגמה: 14.12.2026 – 15.12.2026" />
+                    </Field>
+                    <Field label="ועד לשעה">
+                      <Input type="time" value={report.ronitValidUntilHour || ""} onChange={(e) => update({ ronitValidUntilHour: e.target.value })} dir="ltr" />
+                    </Field>
+                  </FieldPair>
+                  <Field label="תוקף האישור (בעמוד הראשון)">
+                    <Input
+                      value={report.ronitApprovalValidity || ""}
+                      onChange={(e) => update({ ronitApprovalValidity: e.target.value })}
+                      placeholder={validity.approval || "ריק — לפי תוקף הבדיקה"}
+                    />
+                    <Hint>אפשר להשאיר ריק: יודפס תוקף הבדיקה שמעל.</Hint>
+                  </Field>
+                </Section>
+                <Hint>פרטי יועץ הבטיחות (שם, ת"ז, נייד), המקצוע והחותמת נלקחים מההגדרות של כותב הדוח.</Hint>
               </>
             );
           })()}
