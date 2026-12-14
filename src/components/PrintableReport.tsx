@@ -1340,15 +1340,18 @@ export const PrintableReport = forwardRef<HTMLDivElement, Props>(({ report: full
 
           <Heading>מהות הבדיקה</Heading>
           <Frame>
-            <Row band>בדיקה בהתאם לדרישות התקן {PLAY_STANDARD} מהדורה {PLAY_EDITION} – בחלקים המודגשים להלן:</Row>
-            {PLAY_PARTS.map((p) => {
-              const on = chosenParts.includes(p.part);
-              return (
-                <div key={p.part} data-play-part={on ? "on" : "off"} style={{ padding: p.part === 1 ? "5px 12px 1px" : p.part === 8 ? "1px 12px 5px" : "1px 12px", ...(p.part === 1 && { borderTop: rule }), fontSize: 13, lineHeight: 1.5, ...(on ? { fontWeight: 800, color: accent } : { color: "#64748b" }) }}>
+            <Row band>בדיקה בהתאם לדרישות התקן {PLAY_STANDARD} מהדורה {PLAY_EDITION} – בחלקים המפורטים להלן:</Row>
+            {/* Only the parts ticked for this site: a part whose kind of
+                facility the branch does not have is not on the certificate
+                at all (owner, 14.12.2026). */}
+            <div style={{ borderTop: rule, padding: "4px 12px" }}>
+              {PLAY_PARTS.filter((p) => chosenParts.includes(p.part)).map((p) => (
+                <div key={p.part} data-play-part={p.part} style={{ padding: "1px 0", fontSize: 13, lineHeight: 1.5, fontWeight: 700 }}>
                   חלק {p.part} – "{p.title}".
                 </div>
-              );
-            })}
+              ))}
+              {chosenParts.length === 0 && <div style={{ fontSize: 13 }}>{PLAY_BLANK}</div>}
+            </div>
           </Frame>
           <div data-pdf-no-break="" style={{ marginTop: 10, padding: "6px 12px", background: "#eff6ff", borderRight: `4px solid ${accent}`, fontSize: 13, lineHeight: 1.55, fontWeight: 700 }}>
             <div>אין להשתמש בתעודה זו אלא במלואה, על כל דפיה הממוספרים.</div>

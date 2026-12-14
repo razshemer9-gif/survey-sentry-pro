@@ -44,10 +44,14 @@ describe("the printed מתקן משחקים- ת\"י 1498", () => {
     expect(t).toContain("המותקנים פעלטון יפו");
   });
 
-  it("lists all eight parts and marks the ones tested", () => {
+  it("prints only the parts ticked for the site, and no line for the others", () => {
     const c = dom(report({ playParts: [1, 3] }));
-    expect(c.querySelectorAll("[data-play-part]")).toHaveLength(8);
-    expect(Array.from(c.querySelectorAll('[data-play-part="on"]')).map((e) => e.textContent!.slice(0, 6))).toEqual(["חלק 1 ", "חלק 3 "]);
+    expect(Array.from(c.querySelectorAll("[data-play-part]")).map((e) => e.textContent!.slice(0, 6))).toEqual(["חלק 1 ", "חלק 3 "]);
+    expect(c.textContent).toContain("למגלשות");
+    expect(c.textContent).not.toContain("לקרוסלות");
+    expect(c.textContent).toContain("בחלקים המפורטים להלן:");
+    // A new certificate: parts 1, 7 and 8.
+    expect(dom(report()).querySelectorAll("[data-play-part]")).toHaveLength(3);
   });
 
   it("describes a facility, heads its floors, and gives an enlarged photograph a row of its own", () => {

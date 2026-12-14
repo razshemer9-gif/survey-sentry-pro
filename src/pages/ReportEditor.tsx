@@ -2379,7 +2379,7 @@ export default function ReportEditor() {
                       חלק {p.part} – {p.title.replace("מתקני משחקים: ", "")}
                     </CheckOption>
                   ))}
-                  <Hint>כל שמונת החלקים מודפסים; החלקים שסומנו מודגשים.</Hint>
+                  <Hint>סמן את החלקים שסוג המתקן שלהם קיים בסניף. רק החלקים שסומנו מודפסים בתעודה.</Hint>
                 </Section>
 
                 <Section title="תיאור המתקנים" bodyClassName="space-y-2">
