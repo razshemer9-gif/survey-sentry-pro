@@ -304,3 +304,58 @@ describe("dropBlank", () => {
     expect(computeSlices({ contentHeight: 120, pageH: 1000, noBreaks: [], pageBreaks: [], dropBlank: true })).toEqual([{ top: 0, height: 120 }]);
   });
 });
+
+describe("a soft page break", () => {
+  const base = { pageH: 1000, noBreaks: [], pageBreaks: [] };
+
+  it("starts a page when the part before it fitted one", () => {
+    expect(computeSlices({ ...base, contentHeight: 1500, softPageBreaks: [900] })).toEqual([
+      { top: 0, height: 900 },
+      { top: 900, height: 600 },
+    ]);
+  });
+
+  it("is passed over when the part before it ran onto a second page", () => {
+    // The part is 1100 tall: what ran over is followed by the next part on
+    // the same page, instead of standing alone on one.
+    expect(computeSlices({ ...base, contentHeight: 1600, softPageBreaks: [1100] })).toEqual([
+      { top: 0, height: 1000 },
+      { top: 1000, height: 600 },
+    ]);
+  });
+
+  it("counts from the forced break before it", () => {
+    expect(computeSlices({ ...base, contentHeight: 2600, pageBreaks: [500], softPageBreaks: [1300] })).toEqual([
+      { top: 0, height: 500 },
+      { top: 500, height: 800 },
+      { top: 1300, height: 1000 },
+      { top: 2300, height: 300 },
+    ]);
+  });
+});
+
+describe("a block kept whole only when that is cheap", () => {
+  const input = (card: { top: number; bottom: number }, inner: { top: number; bottom: number }[]): SliceInput => ({
+    contentHeight: card.bottom, pageH: 1000, noBreaks: inner, pageBreaks: [], softNoBreaks: [card],
+  });
+
+  it("moves to the next page when it leaves little room behind", () => {
+    // Starts at 800 of 1000: moving it on leaves a fifth of the page empty.
+    expect(computeSlices(input({ top: 800, bottom: 1300 }, [{ top: 800, bottom: 1050 }, { top: 1050, bottom: 1300 }]))).toEqual([
+      { top: 0, height: 800 },
+      { top: 800, height: 500 },
+    ]);
+  });
+
+  it("runs over the break, between its own boxes, when moving it would leave the page mostly empty", () => {
+    // Starts at 500: moving it on would leave half the page empty.
+    expect(computeSlices(input({ top: 500, bottom: 1400 }, [{ top: 500, bottom: 900 }, { top: 900, bottom: 1400 }]))).toEqual([
+      { top: 0, height: 900 },
+      { top: 900, height: 500 },
+    ]);
+  });
+
+  it("is not moved when it could not fit a page anyway", () => {
+    expect(computeSlices(input({ top: 800, bottom: 2000 }, []))[0]).toEqual({ top: 0, height: 1000 });
+  });
+});
