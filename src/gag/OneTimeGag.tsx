@@ -1,6 +1,5 @@
 import { useEffect, useRef, useState } from "react";
 import picture from "./gag.png";
-import { GAG_SEEN_KEY } from "./key";
 
 /**
  * A one-time joke for one account (owner, 14.12.2026). Loaded only through
@@ -99,13 +98,13 @@ function startSound(ctx: AudioContext): () => void {
   };
 }
 
-export default function OneTimeGag() {
+export default function OneTimeGag({ seenKey }: { seenKey: string }) {
   const [phase, setPhase] = useState<"picture" | "verdict" | "gone">("picture");
   const stopSound = useRef<(() => void) | null>(null);
 
   useEffect(() => {
     // Once means once: spent the moment it is shown, not when it ends.
-    try { localStorage.setItem(GAG_SEEN_KEY, "1"); } catch { /* shown anyway */ }
+    try { localStorage.setItem(seenKey, "1"); } catch { /* shown anyway */ }
 
     let counting = false;
     let endTimer: number | undefined;
@@ -143,7 +142,7 @@ export default function OneTimeGag() {
       stopSound.current?.();
       if (!counting) void ctx?.close();
     };
-  }, []);
+  }, [seenKey]);
 
   if (phase === "gone") return null;
 
