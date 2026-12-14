@@ -435,6 +435,15 @@ const Index = () => {
               );
             })}
 
+            {/* A line between the two groups (owner, 14.12.2026): categories
+                above it, the reports that stand alone below it. Without it an
+                open category's types ran straight into the lone reports. */}
+            <div
+              aria-hidden
+              className="!my-4 h-px"
+              style={{ background: "var(--home-surface-border)" }}
+            />
+
             {uncategorizedTypes(startableTypes(SURVEY_TYPES)).map(typeRow)}
 
             {/* Last in the list, and not one of the choices above: it starts
