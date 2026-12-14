@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import picture from "./gag.png";
 
 /**
@@ -6,24 +6,29 @@ import picture from "./gag.png";
  * ./gate, which decides who and until when. Safe to delete with the folder.
  *
  * The picture fills the screen with sound for six seconds, then the verdict.
- * A browser will not start sound before the first touch, so when it refuses,
- * the first touch starts both the sound and the six seconds; with no touch at
- * all the count starts by itself after a short wait.
+ *
+ * The sound is drawn ahead of time into a WAV and played by an <audio>
+ * element, not live through Web Audio: on an iPhone, Web Audio is silenced by
+ * the ringer switch and an <audio> element is not, and the first version was
+ * heard by nobody because of it. A browser will not start sound before the
+ * person has touched the page, so when it refuses, the first touch starts both
+ * the sound and the six seconds. The touch is taken on release (pointerup,
+ * touchend, click) — Safari does not count the press itself as a touch that
+ * may start sound. With no touch at all the count starts by itself.
  */
 
 const SHOW_MS = 6000;
 const WAIT_FOR_TOUCH_MS = 8000;
 
 /** Six seconds of synthesized moaning: a voiced source through "ah" formants. */
-function startSound(ctx: AudioContext): () => void {
+function drawSound(ctx: BaseAudioContext): void {
   const out = ctx.createDynamicsCompressor();
   const master = ctx.createGain();
   master.gain.value = 1.6;
   master.connect(out);
   out.connect(ctx.destination);
 
-  const nodes: AudioScheduledSourceNode[] = [];
-  const t0 = ctx.currentTime + 0.05;
+  const t0 = 0.02;
   const count = 7;
   const step = SHOW_MS / 1000 / count;
 
@@ -86,61 +91,97 @@ function startSound(ctx: AudioContext): () => void {
     for (const n of [voice, vibrato, noise]) {
       n.start(start);
       n.stop(start + len + 0.05);
-      nodes.push(n);
     }
   }
 
-  return () => {
-    master.gain.cancelScheduledValues(ctx.currentTime);
-    master.gain.value = 0;
-    for (const n of nodes) { try { n.stop(); } catch { /* already ended */ } }
-    void ctx.close();
-  };
+}
+
+/** A mono AudioBuffer as a 16-bit WAV file. */
+function toWav(buffer: AudioBuffer): Blob {
+  const samples = buffer.getChannelData(0);
+  const view = new DataView(new ArrayBuffer(44 + samples.length * 2));
+  const text = (at: number, t: string) => { for (let i = 0; i < t.length; i++) view.setUint8(at + i, t.charCodeAt(i)); };
+  text(0, "RIFF"); view.setUint32(4, 36 + samples.length * 2, true); text(8, "WAVE");
+  text(12, "fmt "); view.setUint32(16, 16, true); view.setUint16(20, 1, true); view.setUint16(22, 1, true);
+  view.setUint32(24, buffer.sampleRate, true); view.setUint32(28, buffer.sampleRate * 2, true);
+  view.setUint16(32, 2, true); view.setUint16(34, 16, true);
+  text(36, "data"); view.setUint32(40, samples.length * 2, true);
+  // Brought up to full scale and pushed past it into a soft clip: it is
+  // meant to be loud, and a phone speaker is small.
+  let peak = 0;
+  for (let i = 0; i < samples.length; i++) peak = Math.max(peak, Math.abs(samples[i]));
+  const scale = peak > 0 ? 0.98 / peak : 1;
+  for (let i = 0; i < samples.length; i++) view.setInt16(44 + i * 2, Math.round(Math.tanh(samples[i] * scale * 3) * 32767), true);
+  return new Blob([view], { type: "audio/wav" });
+}
+
+async function renderSoundUrl(): Promise<string | null> {
+  try {
+    const Offline = window.OfflineAudioContext
+      ?? (window as unknown as { webkitOfflineAudioContext?: typeof OfflineAudioContext }).webkitOfflineAudioContext;
+    if (!Offline) return null;
+    const rate = 44100;
+    const ctx = new Offline(1, Math.ceil(rate * (SHOW_MS / 1000 + 0.2)), rate);
+    drawSound(ctx);
+    return URL.createObjectURL(toWav(await ctx.startRendering()));
+  } catch {
+    return null;
+  }
 }
 
 export default function OneTimeGag({ seenKey }: { seenKey: string }) {
   const [phase, setPhase] = useState<"picture" | "verdict" | "gone">("picture");
-  const stopSound = useRef<(() => void) | null>(null);
 
   useEffect(() => {
     // Once means once: spent the moment it is shown, not when it ends.
     try { localStorage.setItem(seenKey, "1"); } catch { /* shown anyway */ }
 
+    let over = false;
     let counting = false;
     let endTimer: number | undefined;
-    const Ctx = window.AudioContext ?? (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
-    const ctx = Ctx ? new Ctx() : null;
+    let giveUp: number | undefined;
+    let url: string | null = null;
+    const audio = new Audio();
+    audio.preload = "auto";
+    audio.volume = 1;
+    const RELEASES = ["pointerup", "touchend", "click", "keydown"] as const;
 
-    const begin = (withSound: boolean) => {
-      if (counting) return;
+    const begin = () => {
+      if (counting || over) return;
       counting = true;
-      if (withSound && ctx) stopSound.current = startSound(ctx);
+      for (const e of RELEASES) window.removeEventListener(e, onTouch, true);
       endTimer = window.setTimeout(() => {
-        stopSound.current?.();
-        stopSound.current = null;
+        audio.pause();
         setPhase("verdict");
       }, SHOW_MS);
     };
 
-    const onTouch = () => {
-      if (!ctx) return begin(false);
-      void ctx.resume().then(() => begin(true), () => begin(false));
-    };
-
-    if (ctx?.state === "running") begin(true);
-    else {
-      window.addEventListener("pointerdown", onTouch, true);
-      window.addEventListener("keydown", onTouch, true);
+    // Inside the touch itself, with nothing awaited before play(): a browser
+    // only lets sound start from within the handler.
+    function onTouch() {
+      if (counting || over) return;
+      audio.play().then(begin, begin);
     }
-    const giveUp = window.setTimeout(() => begin(ctx?.state === "running"), WAIT_FOR_TOUCH_MS);
+
+    void renderSoundUrl().then((made) => {
+      if (over) { if (made) URL.revokeObjectURL(made); return; }
+      url = made;
+      if (!made) return begin();
+      audio.src = made;
+      // Allowed without a touch on some devices (an installed app, a desktop).
+      audio.play().then(begin, () => {
+        for (const e of RELEASES) window.addEventListener(e, onTouch, true);
+        giveUp = window.setTimeout(begin, WAIT_FOR_TOUCH_MS);
+      });
+    });
 
     return () => {
-      window.removeEventListener("pointerdown", onTouch, true);
-      window.removeEventListener("keydown", onTouch, true);
+      over = true;
+      for (const e of RELEASES) window.removeEventListener(e, onTouch, true);
       window.clearTimeout(giveUp);
       window.clearTimeout(endTimer);
-      stopSound.current?.();
-      if (!counting) void ctx?.close();
+      audio.pause();
+      if (url) URL.revokeObjectURL(url);
     };
   }, [seenKey]);
 
