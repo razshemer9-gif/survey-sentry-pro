@@ -406,10 +406,15 @@ const Index = () => {
                     disabled={creating}
                     aria-expanded={open}
                     onClick={() => setOpenCategory(open ? null : c.id)}
-                    className="flex w-full items-center gap-3 rounded-[22px] border px-4 py-3.5 text-right transition-colors hover:brightness-110 disabled:opacity-60"
+                    // A heavier outline in the app's blue (owner, 14.12.2026):
+                    // with the same hairline as the type rows, a category and
+                    // the types under it read as one kind of row.
+                    className="flex w-full items-center gap-3 rounded-[22px] border-2 px-4 py-3.5 text-right transition-colors hover:brightness-110 disabled:opacity-60"
                     style={{
                       background: "var(--home-surface)",
-                      borderColor: open ? "var(--home-cta-top)" : "var(--home-surface-border)",
+                      borderColor: open
+                        ? "var(--home-cta-top)"
+                        : "color-mix(in srgb, var(--home-cta-top) 55%, var(--home-surface-border))",
                     }}
                   >
                     <span className="text-[18px] font-extrabold">{c.label}</span>
