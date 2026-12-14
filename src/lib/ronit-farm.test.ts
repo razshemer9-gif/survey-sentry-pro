@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { RONIT_BLANK, addRonitElementPhotos, editRonitElementPhoto, removeRonitElementPhoto, ronitConsultant, ronitElementRows, ronitElements, setRonitElementPhotoNote, ronitIdentity, ronitText, ronitTopicChecked, ronitTopicPatch, ronitValidity } from "./ronit-farm";
+import { RONIT_BLANK, addRonitElementPhotos, editRonitElementPhoto, removeRonitElementPhoto, ronitConsultant, ronitElementRows, ronitElements, setRonitElementPhotoNote, ronitIdentity, ronitSegments, ronitText, ronitTopicChecked, ronitTopicPatch, ronitValidity } from "./ronit-farm";
 import { DEFAULT_SETTINGS, getSurveyType } from "./types";
 import { newReport } from "./storage";
 import { reportIdentitySync } from "./report-identity";
@@ -171,5 +171,26 @@ describe("פרטי יועץ בטיחות", () => {
     const r = { ...newReport("construction_ronit_farm"), ownerId: "writer" };
     expect(reportIdentitySync(r, settings, "writer")).toEqual({ elementInspectorName: "ישראל ישראלי", ronitConsultantId: "123456782" });
     expect(reportIdentitySync(r, settings, "someone-else")).toBeNull();
+  });
+});
+
+describe("ronitSegments", () => {
+  it("separates what was typed in from the form's wording, and knows a date", () => {
+    const t = ronitText({ ronitCapacity: "400", ronitValidDates: "15.12.2026" }, { visitDate: "14.12.2026" }, { mark: true });
+    expect(ronitSegments(t.topics[0].text)).toEqual([
+      { text: "תפוסת קהל – סך הכול כמות מבקרים מותרת ", entered: false, date: false },
+      { text: "400", entered: true, date: false },
+      { text: " איש.", entered: false, date: false },
+    ]);
+    expect(ronitSegments(t.execution[0]).find((s) => s.entered)).toEqual({ text: "14.12.2026", entered: true, date: true });
+    // A blank stays a plain line to fill in by hand.
+    expect(ronitSegments(t.notes[3]).some((s) => s.entered)).toBe(false);
+  });
+
+  it("leaves the text unmarked unless asked", () => {
+    const plain = ronitText({ ronitCapacity: "400" });
+    const marked = ronitText({ ronitCapacity: "400" }, {}, { mark: true });
+    expect(ronitSegments(plain.topics[0].text)).toHaveLength(1);
+    expect(ronitSegments(marked.closing[6]).map((s) => s.text).join("")).toBe(plain.closing[6]);
   });
 });

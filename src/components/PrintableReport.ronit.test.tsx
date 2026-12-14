@@ -100,4 +100,19 @@ describe("the printed קונסטרוקציה- חוות רונית", () => {
     expect(img?.getAttribute("src")).toBe("data:image/png;base64,STAMP");
     expect(dom(report()).querySelector('img[alt="חתימה וחותמת"]')).toBeNull();
   });
+
+  it("prints what was typed in bold, the dates underlined, and the topics one under the other", () => {
+    const c = dom(report());
+    const entered = [...c.querySelectorAll<HTMLElement>("[data-ronit-entered]")];
+    expect(entered.length).toBeGreaterThan(5);
+    for (const e of entered) expect(Number(e.style.fontWeight)).toBeGreaterThanOrEqual(600);
+    const dates = entered.filter((e) => e.dataset.ronitEntered === "date");
+    expect(dates.length).toBeGreaterThanOrEqual(2);
+    for (const d of dates) expect(d.style.textDecoration).toContain("underline");
+    // No marker character reaches the page.
+    expect(c.textContent).not.toMatch(/[\uE000-\uE002]/);
+    const topics = c.querySelectorAll<HTMLElement>("[data-ronit-topic]");
+    expect(topics).toHaveLength(12);
+    expect(topics[0].parentElement!.style.display).not.toBe("grid");
+  });
 });
