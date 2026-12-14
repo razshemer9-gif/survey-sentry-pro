@@ -19,7 +19,7 @@ import {
 import { ELEMENT_STABILITY_HEADER_BANNER_APPROVAL, ELEMENT_STABILITY_HEADER_BANNER_SURVEY } from "@/lib/element-stability-banner";
 import { PLAYGROUND_HEADER_BANNER } from "@/lib/playground-banner";
 import { PLAY_BLANK, PLAY_EDITION, PLAY_INSPECTOR_ROLE, PLAY_PARTS, PLAY_SEVERITY_LABELS, PLAY_STANDARD, playCertificateNumber, playDate, playDefectRows, playFacilityRows, playKind, playParts, playSpecification, playText } from "@/lib/playground";
-import { RONIT_BLANK, RONIT_PROFESSIONS, RONIT_REGISTRIES, RONIT_STABILITY_TITLE, RONIT_TITLE, RONIT_VENUE, ronitConsultant, ronitElementRows, ronitSegments, ronitText, ronitValidity } from "@/lib/ronit-farm";
+import { RONIT_BLANK, RONIT_PROFESSIONS, RONIT_REGISTRIES, RONIT_STABILITY_TITLE, RONIT_TITLE, RONIT_VENUE, ronitConsultant, ronitElementRows, ronitPhotoRows, ronitSegments, ronitText, ronitValidity } from "@/lib/ronit-farm";
 import { GENERAL_SAFETY_HEADER_BANNER_APPROVAL, GENERAL_SAFETY_HEADER_BANNER_SURVEY } from "@/lib/general-safety-banner";
 import { formatValidUntil, safetyClauses, safetyFencingNote, splitItems } from "@/lib/general-safety";
 import { printableHazards, RISK_SURVEY_DEFAULT_FENCING_NOTE, RISK_SURVEY_SUBTITLE, riskApprovals, riskDisclaimers } from "@/lib/risk-survey";
@@ -1506,12 +1506,12 @@ export const PrintableReport = forwardRef<HTMLDivElement, Props>(({ report: full
     const dateText = report.surveyDate ? formatHebrewDate(report.surveyDate) : "";
 
     const Heading = ({ children, first }: { children: React.ReactNode; first?: boolean }) => (
-      <h1 style={{ fontSize: 19, fontWeight: 800, color: accent, textAlign: "center", textDecoration: "underline", margin: first ? "0 0 12px" : "0 0 16px" }}>
+      <h1 style={{ fontSize: 19, fontWeight: 800, color: accent, textAlign: "center", textDecoration: "underline", margin: first ? "0 0 9px" : "0 0 8px" }}>
         {children}
       </h1>
     );
     const SubHeading = ({ children }: { children: React.ReactNode }) => (
-      <h3 data-pdf-keep-with-next="" style={{ fontSize: 14.5, fontWeight: 800, color: accent, textDecoration: "underline", margin: "14px 0 6px" }}>
+      <h3 data-pdf-keep-with-next="" style={{ fontSize: 14.5, fontWeight: 800, color: accent, textDecoration: "underline", margin: "10px 0 4px" }}>
         {children}
       </h3>
     );
@@ -1528,23 +1528,30 @@ export const PrintableReport = forwardRef<HTMLDivElement, Props>(({ report: full
       </>
     );
     const Line = ({ label, value, date }: { label: string; value?: string; date?: boolean }) => (
-      <div style={{ display: "flex", alignItems: "baseline", gap: 6, marginBottom: 5, fontSize: 13.5 }}>
+      <div style={{ display: "flex", alignItems: "baseline", gap: 6, marginBottom: 2, fontSize: 13.5, lineHeight: 1.5 }}>
         <span style={{ fontWeight: 700, flexShrink: 0 }}>{label}:</span>
         {value?.trim()
           ? <span data-ronit-entered={date ? "date" : "value"} style={{ ...(date ? dateStyle : enteredStyle), unicodeBidi: "plaintext" }}>{value.trim()}</span>
           : <span>{RONIT_BLANK}</span>}
       </div>
     );
-    const Clauses = ({ items }: { items: string[] }) => (
+    const Clauses = ({ items, from = 1 }: { items: string[]; from?: number }) => (
       <div>
         {items.map((t, i) => (
-          <div key={i} data-pdf-no-break="" style={{ display: "flex", alignItems: "flex-start", gap: 8, marginBottom: 4, fontSize: 13, lineHeight: 1.6 }}>
-            <span style={{ flexShrink: 0, fontWeight: 700, minWidth: 20, color: accent }}>{i + 1}.</span>
+          <div key={i} data-pdf-no-break="" style={{ display: "flex", alignItems: "flex-start", gap: 8, marginBottom: 2, fontSize: 13, lineHeight: 1.5 }}>
+            <span style={{ flexShrink: 0, fontWeight: 700, minWidth: 20, color: accent }}>{from + i}.</span>
             <span style={{ flex: 1, whiteSpace: "pre-wrap", unicodeBidi: "plaintext" }}><Rich text={t} /></span>
           </div>
         ))}
       </div>
     );
+    // An enlarged photograph is as wide as the page allows, up to a height
+    // that lets two of them, each with its note, share a sheet: at the full
+    // 600px every enlarged photograph took a sheet to itself and left a
+    // third of it empty.
+    const RONIT_LARGE_H = 370;
+    /** How many of the closing clauses stay on the stamp's page. */
+    const SIGNED = 3;
     const Tick = ({ checked }: { checked: boolean }) => (
       <span style={{ display: "inline-flex", alignItems: "center", justifyContent: "center", width: 14, height: 14, marginTop: 3, border: "1.5px solid #0f172a", borderRadius: 2, boxSizing: "border-box", flexShrink: 0 }}>
         {checked && (
@@ -1586,7 +1593,7 @@ export const PrintableReport = forwardRef<HTMLDivElement, Props>(({ report: full
               (owner, 14.12.2026). */}
           <div style={{ paddingRight: 28, marginTop: 2 }}>
             {text.topics.map((t, i) => (
-              <div key={i} data-pdf-no-break="" data-ronit-topic={t.checked ? "on" : "off"} style={{ display: "flex", alignItems: "flex-start", gap: 7, marginBottom: 1, fontSize: 13, lineHeight: 1.5 }}>
+              <div key={i} data-pdf-no-break="" data-ronit-topic={t.checked ? "on" : "off"} style={{ display: "flex", alignItems: "flex-start", gap: 7, fontSize: 13, lineHeight: 1.45 }}>
                 <Tick checked={t.checked} />
                 <span style={{ flexShrink: 0, minWidth: 22, fontWeight: 700 }}>{i + 1}.</span>
                 <span style={{ flex: 1, unicodeBidi: "plaintext" }}><Rich text={t.text} /></span>
@@ -1599,7 +1606,7 @@ export const PrintableReport = forwardRef<HTMLDivElement, Props>(({ report: full
             <Line label="שם ומשפחה" value={inspectorName} />
             <Line label="מספר תעודת זהות" value={report.ronitConsultantId} />
             <Line label="סלולארי" value={report.ronitConsultantPhone} />
-            <div style={{ fontSize: 13.5, marginBottom: 5 }}>
+            <div style={{ fontSize: 13.5, lineHeight: 1.5, marginBottom: 3 }}>
               <span style={{ fontWeight: 700 }}>מקצוע: </span>
               <Options options={RONIT_PROFESSIONS} chosen={consultant.profession} />
               {" / "}
@@ -1608,7 +1615,7 @@ export const PrintableReport = forwardRef<HTMLDivElement, Props>(({ report: full
                 ? <> <span style={enteredStyle}>{consultant.otherProfession}</span></>
                 : ` ${RONIT_BLANK}`)}
             </div>
-            <div style={{ fontSize: 13.5, marginBottom: 5 }}>
+            <div style={{ fontSize: 13.5, lineHeight: 1.5, marginBottom: 3 }}>
               <span style={{ fontWeight: 700 }}>הכשרה רלוונטית: </span>יועץ בטיחות.{" "}
               <span style={{ fontWeight: 700 }}>רשום בפנקס: </span>
               <Options options={RONIT_REGISTRIES} chosen={consultant.registry} />
@@ -1618,53 +1625,84 @@ export const PrintableReport = forwardRef<HTMLDivElement, Props>(({ report: full
             <Line label="תוקף האישור" value={validity.approval} date />
           </div>
 
-          {/* ── Page 2 onward: the element stability report ── */}
-          <div data-pdf-page-break="" />
+          {/* ── Page 2 onward: the element stability report ──
+              It opens a sheet of its own as long as the approval is the one
+              sheet it is meant to be. Should what was typed into the approval
+              make it run over, the report follows on the sheet the approval
+              ends on, rather than leaving a few lines alone on one. */}
+          <div data-pdf-page-break="soft" />
           <Heading>{RONIT_STABILITY_TITLE}</Heading>
           <Line label="שם המזמין" value={report.clientName} />
           <Line label="שם הבודק" value={inspectorName} />
           <Line label="מיקום" value={report.address} />
           <Line label="תאריך הבדיקה" value={dateText} date />
 
-          <div data-pdf-keep-with-next="" style={{ fontSize: 13.5, margin: "12px 0 6px" }}>
+          <div data-pdf-keep-with-next="" style={{ fontSize: 13.5, margin: "6px 0 4px" }}>
             נבדקה יציבותם של המבנים ההנדסיים והתוספות ע"פ הפירוט הבא:
           </div>
           {elements.length === 0 && <Clauses items={[RONIT_BLANK + RONIT_BLANK]} />}
           {/* An element, what was written about it, and its photographs two
               to a row, each with its note. A photograph is kept whole on a
               page with its note; the name stays with what follows it. */}
-          {elements.map((el, i) => (
-            <div key={i} data-ronit-element="" style={{ marginBottom: el.details || el.photos.length ? 10 : 4 }}>
-              <div data-pdf-no-break="" data-pdf-keep-with-next={el.photos.length ? "" : undefined} style={{ display: "flex", alignItems: "flex-start", gap: 8, fontSize: 13, lineHeight: 1.6 }}>
+          {elements.map((el, i) => {
+            const rows = ronitPhotoRows(el.photos);
+            const alone = el.photos.filter((p) => !p.large).length === 1;
+            const alt = (n: number) => `${el.text || "אלמנט"} ${n + 1}`;
+            const Note = ({ note, column }: { note: string; column?: number }) => (
+              <div data-ronit-entered="value" style={{ gridColumn: column, gridRow: column ? 2 : undefined, marginTop: 4, fontSize: 12.5, lineHeight: 1.5, fontWeight: 600, whiteSpace: "pre-wrap", unicodeBidi: "plaintext", textAlign: "center" }}>
+                {note}
+              </div>
+            );
+            return (
+            <div key={i} data-ronit-element="" style={{ marginBottom: el.details || el.photos.length ? 9 : 2 }}>
+              {/* The name stays with what follows it — the description, or
+                  the first photographs. The description is not one box: a
+                  long one runs over a page between two of its lines. An
+                  element without a name opens with its description. */}
+              <div data-pdf-no-break={el.text ? "" : undefined} data-pdf-keep-with-next={el.text && (el.details || el.photos.length) ? "" : undefined} style={{ display: "flex", alignItems: "flex-start", gap: 8, fontSize: 13, lineHeight: 1.5 }}>
                 <span style={{ flexShrink: 0, fontWeight: 700, minWidth: 20, color: accent }}>{i + 1}.</span>
-                <div style={{ flex: 1 }}>
-                  <div data-ronit-entered="value" style={{ ...enteredStyle, unicodeBidi: "plaintext" }}>{el.text}</div>
-                  {el.details && (
-                    <div data-ronit-entered="value" style={{ whiteSpace: "pre-wrap", unicodeBidi: "plaintext", fontWeight: 600 }}>{el.details}</div>
+                {el.text
+                  ? <div data-ronit-entered="value" data-ronit-name="" style={{ flex: 1, ...enteredStyle, unicodeBidi: "plaintext" }}>{el.text}</div>
+                  : <div data-ronit-entered="value" data-ronit-details="" style={{ flex: 1, whiteSpace: "pre-wrap", unicodeBidi: "plaintext", fontWeight: 600 }}>{el.details}</div>}
+              </div>
+              {el.text && el.details && (
+                <div data-ronit-entered="value" data-ronit-details="" style={{ paddingRight: 28, fontSize: 13, lineHeight: 1.5, whiteSpace: "pre-wrap", unicodeBidi: "plaintext", fontWeight: 600 }}>{el.details}</div>
+              )}
+              {/* The photographs: an enlarged one on a row of its own, the
+                  others two to a row — see ronitPhotoRows. A row is kept
+                  whole on a page with its notes; in a pair the pictures stand
+                  on one line, so each note sits right under its picture and
+                  the two notes start level.
+                  The space around a row is the row's own padding, not a
+                  margin: a page is cut at the edge of a row, rounded to a
+                  pixel, and with a picture right at that edge its border
+                  showed as a faint line at the foot of the page before, or
+                  lost part of itself at the foot of its own. */}
+              {rows.map((row, r) => (
+                <div key={r} data-pdf-no-break="" data-ronit-photo-row={row.kind} style={{ paddingTop: r ? 8 : 5, paddingBottom: 2, paddingRight: 28 }}>
+                  {row.kind === "pair" ? (
+                    <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", columnGap: 10 }}>
+                      {row.photos.map((p, c) => (
+                        <div key={c} data-ronit-photo="regular" style={{ gridColumn: c + 1, gridRow: 1, alignSelf: "end" }}>
+                          <LargePhoto src={p.src} alt={alt(p.index)} radius={6} maxHeight={230} />
+                        </div>
+                      ))}
+                      {row.photos.map((p, c) => p.note && <Note key={c} note={p.note} column={c + 1} />)}
+                    </div>
+                  ) : (
+                    // One picture on the row, centred: enlarged, the only
+                    // regular one of the element, or the odd one left over —
+                    // which stays the size of the pairs above it.
+                    <div data-ronit-photo={row.kind === "large" ? "large" : "regular"} style={row.kind === "single" && !alone ? { width: "calc(50% - 5px)", margin: "0 auto" } : undefined}>
+                      <LargePhoto src={row.photos[0].src} alt={alt(row.photos[0].index)} radius={6} maxHeight={row.kind === "large" ? RONIT_LARGE_H : alone ? 300 : 230} />
+                      {row.photos[0].note && <Note note={row.photos[0].note} />}
+                    </div>
                   )}
                 </div>
-              </div>
-              {el.photos.length > 0 && (() => {
-                // A photograph marked "הגדלה בדוח" takes the full width of a
-                // row of its own; the others share rows two by two.
-                const regular = el.photos.filter((p) => !p.large).length;
-                return (
-                <div style={{ display: "grid", gridTemplateColumns: regular === 1 ? "1fr" : "1fr 1fr", gap: 10, marginTop: 6, paddingRight: 28 }}>
-                  {el.photos.map((p, j) => (
-                    <div key={j} data-pdf-no-break="" data-ronit-photo={p.large ? "large" : "regular"} style={p.large ? { gridColumn: "1 / -1" } : undefined}>
-                      <LargePhoto src={p.src} alt={`${el.text || "אלמנט"} ${j + 1}`} radius={6} maxHeight={p.large ? undefined : regular === 1 ? 300 : 230} />
-                      {p.note && (
-                        <div data-ronit-entered="value" style={{ marginTop: 4, fontSize: 12.5, lineHeight: 1.5, fontWeight: 600, whiteSpace: "pre-wrap", unicodeBidi: "plaintext", textAlign: "center" }}>
-                          {p.note}
-                        </div>
-                      )}
-                    </div>
-                  ))}
-                </div>
-                );
-              })()}
+              ))}
             </div>
-          ))}
+            );
+          })}
 
           {/* Four short lines: kept on one page with their heading, rather
               than one at the foot of a page and three on the next. */}
@@ -1676,26 +1714,32 @@ export const PrintableReport = forwardRef<HTMLDivElement, Props>(({ report: full
           <SubHeading>הערות:</SubHeading>
           <Clauses items={text.notes} />
 
-          {/* The consultant's closing clauses stay on one page with the stamp
-              that signs them, rather than leaving two clauses and a stamp
-              alone on the last sheet. */}
-          <div data-pdf-no-break="">
+          {/* The consultant's closing clauses and the stamp that signs them
+              read best on one sheet, and are kept on one when that leaves
+              little room behind. When it would leave a page mostly empty —
+              which read as the clauses being missing (14.12.2026) — they
+              follow the notes instead and run over; the stamp then keeps the
+              last three clauses with it, so it never stands alone on a sheet. */}
+          <div data-pdf-no-break="soft" data-ronit-closing="">
           <SubHeading>{RONIT_TITLE}</SubHeading>
-          <Clauses items={text.closing} />
+          <Clauses items={text.closing.slice(0, -SIGNED)} />
+          <div data-pdf-no-break="" data-ronit-signed="">
+          <Clauses items={text.closing.slice(-SIGNED)} from={text.closing.length - SIGNED + 1} />
 
           {/* The stamp of whoever wrote the report, and the date, closing it. */}
-          <div style={{ marginTop: 28, display: "flex", justifyContent: "space-between", alignItems: "flex-end", fontSize: 13 }}>
+          <div style={{ marginTop: 6, display: "flex", justifyContent: "space-between", alignItems: "flex-end", fontSize: 13 }}>
             <div style={{ paddingBottom: 4 }}>
               <span style={{ fontWeight: 700 }}>תאריך: </span><span style={dateStyle}>{dateText}</span>
             </div>
             <div style={{ textAlign: "center", minWidth: 200 }}>
               {stamp
-                ? <img src={stamp} alt="חתימה וחותמת" crossOrigin="anonymous" style={{ maxHeight: 96, maxWidth: 240, height: "auto", display: "block", margin: "0 auto" }} />
+                ? <img src={stamp} alt="חתימה וחותמת" crossOrigin="anonymous" style={{ maxHeight: 80, maxWidth: 240, height: "auto", display: "block", margin: "0 auto" }} />
                 : <div style={{ height: 56 }} />}
               <div style={{ borderTop: "1px solid #0f172a", marginTop: 4, paddingTop: 4, fontSize: 12, color: "#64748b" }}>
                 חתימה וחותמת{inspectorName ? ` — ${inspectorName}` : ""}
               </div>
             </div>
+          </div>
           </div>
           </div>
         </section>

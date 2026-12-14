@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { RONIT_BLANK, addRonitElementPhotos, editRonitElementPhoto, removeRonitElementPhoto, ronitConsultant, ronitElementRows, ronitElements, setRonitElementPhotoNote, ronitIdentity, ronitSegments, ronitText, ronitTopicChecked, ronitTopicPatch, ronitValidity } from "./ronit-farm";
+import { RONIT_BLANK, addRonitElementPhotos, editRonitElementPhoto, removeRonitElementPhoto, ronitConsultant, ronitElementRows, ronitElements, setRonitElementPhotoNote, ronitIdentity, ronitPhotoRows, ronitSegments, ronitText, ronitTopicChecked, ronitTopicPatch, ronitValidity } from "./ronit-farm";
 import { DEFAULT_SETTINGS, getSurveyType } from "./types";
 import { newReport } from "./storage";
 import { reportIdentitySync } from "./report-identity";
@@ -192,5 +192,29 @@ describe("ronitSegments", () => {
     const marked = ronitText({ ronitCapacity: "400" }, {}, { mark: true });
     expect(ronitSegments(plain.topics[0].text)).toHaveLength(1);
     expect(ronitSegments(marked.closing[6]).map((s) => s.text).join("")).toBe(plain.closing[6]);
+  });
+});
+
+describe("ronitPhotoRows", () => {
+  const photo = (src: string, large = false) => ({ src, note: "", large });
+  const shape = (photos: ReturnType<typeof photo>[]) => ronitPhotoRows(photos).map((r) => `${r.kind}:${r.photos.map((p) => p.src).join("+")}`);
+
+  it("puts regular photographs two to a row, and the odd one on a row of its own", () => {
+    expect(shape([photo("a"), photo("b"), photo("c")])).toEqual(["pair:a+b", "single:c"]);
+    expect(shape([photo("a")])).toEqual(["single:a"]);
+    expect(shape([])).toEqual([]);
+  });
+
+  it("gives an enlarged photograph a row of its own", () => {
+    expect(shape([photo("a", true), photo("b", true)])).toEqual(["large:a", "large:b"]);
+  });
+
+  it("pairs two regular photographs across an enlarged one, rather than leaving each beside an empty half row", () => {
+    expect(shape([photo("a"), photo("b", true), photo("c")])).toEqual(["pair:a+c", "large:b"]);
+    expect(shape([photo("a", true), photo("b"), photo("c", true), photo("d"), photo("e")])).toEqual(["large:a", "pair:b+d", "large:c", "single:e"]);
+  });
+
+  it("remembers each photograph's place in the element", () => {
+    expect(ronitPhotoRows([photo("a"), photo("b", true), photo("c")]).flatMap((r) => r.photos.map((p) => p.index))).toEqual([0, 2, 1]);
   });
 });

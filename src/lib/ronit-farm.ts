@@ -236,6 +236,34 @@ export function ronitElementRows(report: Pick<SurveyReport, "ronitElements">): R
     .filter((e) => e.text || e.details || e.photos.length);
 }
 
+/** One printed row of an element's photographs. */
+export interface RonitPhotoRow {
+  /** An enlarged photograph, two regular ones side by side, or one regular one. */
+  kind: "large" | "pair" | "single";
+  /** Each with its place among the element's photographs. */
+  photos: (RonitElementRow["photos"][number] & { index: number })[];
+}
+
+/**
+ * How an element's photographs are laid out on the page.
+ *
+ * An enlarged photograph takes a row of its own; the others go two to a
+ * row. A regular photograph is paired with the next regular one even when
+ * an enlarged one was taken between them — otherwise each would stand
+ * alone beside half a row of empty paper — so the pair keeps the place of
+ * its first photograph and the enlarged one follows it.
+ */
+export function ronitPhotoRows(photos: RonitElementRow["photos"]): RonitPhotoRow[] {
+  const rows: RonitPhotoRow[] = [];
+  let open: RonitPhotoRow | undefined;
+  photos.forEach((p, index) => {
+    if (p.large) rows.push({ kind: "large", photos: [{ ...p, index }] });
+    else if (open) { open.kind = "pair"; open.photos.push({ ...p, index }); open = undefined; }
+    else rows.push(open = { kind: "single", photos: [{ ...p, index }] });
+  });
+  return rows;
+}
+
 // An element's photographs. The same photograph is never stored twice — it is
 // a data URL, and an unseen copy is real weight on a phone — and a photograph
 // that is taken off takes its note and its size with it.
