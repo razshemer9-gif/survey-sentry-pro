@@ -12,9 +12,54 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { AppShell } from "@/components/AppShell";
 import { Check, Hint, PageHeader, Section } from "@/components/ds";
-import { listPeople, rolloutStatus, setRollout, setRolloutUser, setUserPermissions, type Permissions, type RolloutMode } from "@/lib/projects/api";
+import { useEffect, useState } from "react";
+import { Input } from "@/components/ui/input";
+import {
+  listPeople, myProductMail, rolloutStatus, setMyProductMail, setRollout, setRolloutUser, setUserPermissions,
+  type Permissions, type RolloutMode,
+} from "@/lib/projects/api";
 import { cn } from "@/lib/utils";
-import { errorText, Problem, Spinner, useProjectsAccess } from "./shared";
+import { errorText, Problem, QUIET, Spinner, useProjectsAccess } from "./shared";
+
+/**
+ * "מייל לתוצרים" (owner, 12.12.2026): the business address the office PC sends each review version and each
+ * approved final to. Kept apart from the sign-in address. Empty = nothing is mailed.
+ */
+function ProductMail() {
+  const qc = useQueryClient();
+  const saved = useQuery({ queryKey: ["projects", "product_mail"], queryFn: myProductMail });
+  const [value, setValue] = useState("");
+  const [busy, setBusy] = useState(false);
+  useEffect(() => { setValue(saved.data ?? ""); }, [saved.data]);
+  const changed = value.trim().toLowerCase() !== (saved.data ?? "");
+
+  async function save() {
+    setBusy(true);
+    try {
+      const v = await setMyProductMail(value);
+      await qc.invalidateQueries({ queryKey: ["projects", "product_mail"] });
+      toast.success(v ? "נשמר. התוצרים יישלחו לכתובת הזו." : "הכתובת נמחקה. התוצרים לא יישלחו במייל.");
+    } catch (err) {
+      toast.error(errorText(err).includes("valid mail") ? "כתובת המייל לא תקינה." : errorText(err));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <Section title="מייל לתוצרים">
+      {saved.error && <Problem error={saved.error} />}
+      <Input
+        type="email" dir="ltr" inputMode="email" autoComplete="email" placeholder="name@company.co.il"
+        value={value} onChange={(e) => setValue(e.target.value)} aria-label="מייל לתוצרים" disabled={saved.isLoading}
+      />
+      <button type="button" className={cn(QUIET, "mt-2")} onClick={save} disabled={busy || !changed}>
+        {busy ? "שומר…" : "שמירה"}
+      </button>
+      <Hint>לכאן יישלחו כל טיוטה לבדיקה וכל תוכנית סופית מאושרת, כקובץ PDF. אפשר כתובת שונה מכתובת הכניסה לאפליקציה.</Hint>
+    </Section>
+  );
+}
 
 export default function ProjectPeople() {
   const navigate = useNavigate();
@@ -63,6 +108,7 @@ export default function ProjectPeople() {
         {data.isLoading && <Spinner />}
         {data.error && <Problem error={data.error} />}
         {rollout.error && <Problem error={rollout.error} />}
+        {isOwner && <ProductMail />}
         {mode && (
           <Section title="למי מודול הפרויקטים פתוח">
             <div className="flex flex-wrap gap-1.5" role="radiogroup" aria-label="למי המודול פתוח">

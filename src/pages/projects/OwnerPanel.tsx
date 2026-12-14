@@ -9,12 +9,12 @@
  */
 import { useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { Camera, ClipboardList, GitBranch, History, Lightbulb, Link2, Loader2, MessageCirclePlus, Paperclip, Plus, ShieldAlert, Wrench, X } from "lucide-react";
+import { Camera, ClipboardList, GitBranch, Mail, History, Lightbulb, Link2, Loader2, MessageCirclePlus, Paperclip, Plus, ShieldAlert, Wrench, X } from "lucide-react";
 import { toast } from "sonner";
 import { Check, Hint, Section } from "@/components/ds";
 import { Textarea } from "@/components/ui/textarea";
 import {
-  approveFinal, attachFileToCorrection, finalBlockers, listApprovals, listBuildFiles, listBuilds, listCorrectionFiles, listEvents, postMessage,
+  approveFinal, attachFileToCorrection, finalBlockers, listApprovals, listBuildFiles, listBuildMails, listBuilds, listCorrectionFiles, listEvents, postMessage,
   setMessageStatus, setStatus, type Approval, type Build,
   type AnswerType, type FileRole, type Project, type ProjectFile, type ProjectMessage,
 } from "@/lib/projects/api";
@@ -38,6 +38,7 @@ const EVENT_LABEL: Record<string, string> = {
   file_in_transit: "קובץ בדרך למשרד", permissions: "שינוי הרשאות", qualification: "הסמכה מקצועית",
   storage_mode: "שינוי שיטת שמירה", transit_deleted: "עותק זמני נמחק",
   approval: "אישור מקצועי של גרסה", approval_revoked: "האישור בוטל (נפתח מחדש)",
+  product_mail: "עדכון מייל לתוצרים", product_mail_sent: "נשלח למייל",
 };
 
 /** Moves the database refuses while a required detail is missing. */
@@ -61,6 +62,9 @@ export function OwnerPanel({ project, files, messages, missing, unsent, onChange
   });
   const approvals = useQuery({ queryKey: ["projects", "approvals", project.id, project.row_version], queryFn: () => listApprovals(project.id) });
   const events = useQuery({ queryKey: ["projects", "events", project.id, project.row_version], queryFn: () => listEvents(project.id) });
+  // Products by mail (owner, 12.12.2026): "נשלח למייל" with the date and the subject, next to each version.
+  const mails = useQuery({ queryKey: ["projects", "build_mails", project.id, project.row_version], queryFn: () => listBuildMails(project.id) });
+  const mailsOf = (b: Build) => (mails.data ?? []).filter((m) => m.build_id === b.id);
   const v2 = isV2(project.details);
   // Event form v2: everything that blocks the final approval now (missing data, open questions and findings, sync).
   const finalBlock = useQuery({
@@ -234,6 +238,13 @@ export function OwnerPanel({ project, files, messages, missing, unsent, onChange
               {b.kind === "final" && <FinalChip build={b} approval={approvalOf(b)} inForce={project.approved_build_id === b.id} />}
               <span className="text-xs text-muted-foreground">{shortDate(b.created_at)}</span>
             </div>
+            {mailsOf(b).map((m) => (
+              <div key={m.sent_at} className="mt-1 flex items-center gap-1.5 text-xs text-muted-foreground">
+                <Mail className="h-3.5 w-3.5 shrink-0" />
+                <span className="shrink-0">נשלח למייל {shortDate(m.sent_at)}</span>
+                <span className="min-w-0 flex-1 truncate" dir="auto" title={m.subject}>· {m.subject}</span>
+              </div>
+            ))}
             {b.kind === "final" && filesOf(b).length > 0 && (
               <ul className="mt-2 space-y-0.5 text-xs text-muted-foreground">
                 {filesOf(b).map((f) => (
