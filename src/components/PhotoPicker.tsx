@@ -31,6 +31,13 @@ interface Props {
   /** The editor offers to print the photo enlarged. Append mode only. */
   allowLarge?: boolean;
   /**
+   * A stamp or a signature rather than a photograph: kept larger and with
+   * far less JPEG loss. A photograph hides compression in its texture; the
+   * fine print of a stamp — a licence number, a date — is exactly where it
+   * shows, and the PDF now prints a stamp from these very pixels.
+   */
+  lineArt?: boolean;
+  /**
    * No empty frame while there is no photo: the two buttons alone. Inside a
    * finding the frame was a third of the card's height and did nothing the
    * buttons under it do not do.
@@ -39,7 +46,7 @@ interface Props {
 }
 
 export function PhotoPicker({
-  value, onChange, onAdd, className, label = "הוסף תמונה", aspect = "video", removable = true, editable, allowLarge, compact,
+  value, onChange, onAdd, className, label = "הוסף תמונה", aspect = "video", removable = true, editable, allowLarge, lineArt, compact,
 }: Props) {
   const camRef = useRef<HTMLInputElement>(null);
   const galRef = useRef<HTMLInputElement>(null);
@@ -58,7 +65,7 @@ export function PhotoPicker({
     const picked = Array.from(files ?? []);
     if (picked.length === 0) return;
     const urls: string[] = [];
-    for (const f of picked) urls.push(await fileToCompressedDataUrl(f));
+    for (const f of picked) urls.push(await (lineArt ? fileToCompressedDataUrl(f, 1800, 0.92) : fileToCompressedDataUrl(f)));
     // The photo editor opens on a photo just taken — but only a picker that
     // is still there can open it. One that has gone hands the photo over as
     // it is, so that a photo taken is never a photo lost.

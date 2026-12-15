@@ -11,6 +11,7 @@ import { useQuery } from "@tanstack/react-query";
 import { ChevronLeft, Plus, RefreshCw, Users } from "lucide-react";
 import { AppShell } from "@/components/AppShell";
 import { PageHeader, Section } from "@/components/ds";
+import { BridgeSwitch } from "./BridgeSwitch";
 import { listProjects, workerLabel, type Project } from "@/lib/projects/api";
 import { matchesFilter, OWNER_ATTENTION, OWNER_STATUS, shortDate, type OwnerFilter } from "@/lib/projects/labels";
 import { cn } from "@/lib/utils";
@@ -80,6 +81,7 @@ export default function ProjectsList() {
       />
 
       <div className="ds-stack px-4 pt-4 pb-8" dir="rtl">
+        {isOwner && <BridgeSwitch />}
         {access.data?.canCreate && (
           <Link to="/projects/new" className={CTA}>
             <Plus className="h-5 w-5" /> פרויקט חדש

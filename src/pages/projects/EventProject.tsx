@@ -33,6 +33,7 @@ import { CTA, errorText, QUIET } from "./shared";
 import { useNavigate } from "react-router-dom";
 import { savedStep, STEP_OF_SECTION, wizardSteps, wizardUrl, type StepId } from "@/lib/projects/wizard";
 import { cleanStorage, isStorage } from "@/lib/projects/storageForm";
+import { cleanBusiness, isBusiness } from "@/lib/projects/businessForm";
 
 // ── Saving ───────────────────────────────────────────────────
 
@@ -76,7 +77,7 @@ export function useAutosave(p: Project, form: FormValue, onSaved: () => void) {
     if (!base.title) { setState("no_title"); return; }
     const from = latest.current;
     // A storage project keeps its own form; an event project the event form.
-    const clean = isStorage(from) ? cleanStorage : cleanV2;
+    const clean = isStorage(from) ? cleanStorage : isBusiness(from) ? cleanBusiness : cleanV2;
     const event: EventDetails = { ...clean(f.event), instructions_text: from.details?.instructions_text };
     if (!event.instructions_text) delete event.instructions_text;
     const before = formOf(from);

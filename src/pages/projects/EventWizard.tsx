@@ -33,6 +33,7 @@ import { AddOther, draftKey, PartyRow, SaveBadge, StartWork, stable, useAutosave
 import { BaseSection, DocsSection, InstructionsSection, unsentCount, useAutoUpload } from "./FilesSection";
 import { CTA, errorText, Problem, QUIET, Spinner, useProjectsAccess } from "./shared";
 import { StorageFields, type StoragePart } from "./StorageForm";
+import { BusinessFields, type BusinessPart } from "./BusinessForm";
 
 /** The height of what is visible: on a phone it shrinks when the keyboard opens, so the buttons stay above it. */
 function useVisibleViewport() {
@@ -273,6 +274,9 @@ function StepBody({ step, p, form, setForm, isOwner, canSeeIds, files, parties, 
   if (id.startsWith("st_")) {
     return <div className="ds-fields"><StorageFields value={form} onChange={setForm} part={id.slice(3) as StoragePart} /></div>;
   }
+  if (id.startsWith("bl_")) {
+    return <div className="ds-fields"><BusinessFields value={form} onChange={setForm} part={id.slice(3) as BusinessPart} /></div>;
+  }
   const section = SECTION_OF[id] ?? (id.startsWith("el:") ? "elements" : undefined);
   if (section) {
     const part: EventPart | undefined =
@@ -342,6 +346,7 @@ function Summary({ p, steps, form, x, unsent, isOwner, onJump }: {
   const cats = categoriesOf(steps).filter((c) => c !== "summary");
   const d = form.event;
   const products = d.form === "storage" ? "תוכנית בטיחות למערכת אגירה"
+    : d.form === "business" ? "תוכנית בטיחות לרישוי עסקים"
     : [wantsPlan(d) && "תוכנית בטיחות", wantsBinder(d) && "אוגדן בטיחות"].filter(Boolean).join(" + ");
   return (
     <div className="space-y-3">
