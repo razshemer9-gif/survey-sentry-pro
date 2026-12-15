@@ -64,11 +64,11 @@ export function ownerActions(s: ProjectStatus, beforeHold: string | null): Owner
     case "ready_for_work": return [hold, cancel];
     case "in_work": return [hold, cancel];
     case "waiting_answers": return [
-      { to: "ready_for_work", label: "המשך עבודה עם התשובות", tone: "primary" }, hold, cancel];
+      { to: "ready_for_work", label: "המשך עבודה עם התשובות", tone: "primary", askNote: true }, hold, cancel];
     case "in_review": return [
       { to: "final_requested", label: "הגרסה תקינה: להפיק קבצים סופיים", tone: "primary" },
       // 5a: a draft went out with its questions; the owner answered (or the worker did) and the work goes on.
-      { to: "ready_for_work", label: "המשך עם התשובות", tone: "neutral" },
+      { to: "ready_for_work", label: "המשך עם התשובות", tone: "neutral", askNote: true },
       { to: "corrections", label: "שליחה לתיקון", tone: "neutral", askNote: true },
       hold, cancel];
     case "corrections": return [hold, cancel];
