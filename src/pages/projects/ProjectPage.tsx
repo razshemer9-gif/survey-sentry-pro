@@ -32,6 +32,8 @@ import { NotesSection, QuestionsSection } from "./MessagesSection";
 import { OwnerPanel } from "./OwnerPanel";
 import { StorageSummary } from "./StorageForm";
 import { isStorage } from "@/lib/projects/storageForm";
+import { BusinessSummary } from "./BusinessForm";
+import { isBusiness } from "@/lib/projects/businessForm";
 import { CTA, DANGER, errorText, Problem, QUIET, Spinner, StatusChip, useProjectsAccess } from "./shared";
 
 /** Before drawing starts, the list matters; after, it is history. */
@@ -96,11 +98,22 @@ export default function ProjectPage() {
               <StatusChip tone="neutral">{isOwner ? OWNER_STATUS[p.status] : label.data ?? "…"}</StatusChip>
             </div>
 
-            {!isV2(p.details) && !isStorage(p) && BEFORE_DRAWING.includes(p.status) && missingList && missingList.length > 0 && <MissingList items={missingList} />}
+            {!isV2(p.details) && !isStorage(p) && !isBusiness(p) && BEFORE_DRAWING.includes(p.status) && missingList && missingList.length > 0 && <MissingList items={missingList} />}
 
             <QuestionsSection project={p} messages={messages.data ?? []} files={fileList} isOwner={isOwner} onChanged={refresh} />
 
-            {isStorage(p) ? (
+            {isBusiness(p) ? (
+              <BusinessSummary
+                p={p}
+                files={fileList}
+                missing={BEFORE_DRAWING.includes(p.status) ? missingList : []}
+                canEdit={canEdit}
+                isOwner={isOwner}
+                unsent={unsentCount(fileList)}
+                onChanged={refresh}
+                startEditing={!isOwner && isRequester && p.status === "draft"}
+              />
+            ) : isStorage(p) ? (
               <StorageSummary
                 p={p}
                 files={fileList}

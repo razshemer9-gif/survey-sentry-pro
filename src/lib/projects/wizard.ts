@@ -22,20 +22,24 @@ export type Category =
   | "general" | "time" | "crowd" | "elements" | "activities" | "gates" | "power" | "services" | "surroundings" | "licensing"
   | "officials" | "files" | "notes" | "summary"
   // the storage form
-  | "site" | "client" | "system";
+  | "site" | "client" | "system"
+  // the business-licence form
+  | "business";
 
 export const CATEGORY_TITLE: Record<Category, string> = {
   general: "פרטים כלליים", time: "מועד ושעות", crowd: "קהל", elements: "מתקנים ואלמנטים", activities: "פעילויות ואלכוהול",
   gates: "כניסות, יציאות ומושבים", power: "חשמל ותאורה", services: "שירותים והגעה", surroundings: "השטח וסביבתו", licensing: "רישוי ותקנים",
   officials: "בעלי תפקידים", files: "קבצים והוראות", notes: "הערות", summary: "סיכום",
   site: "האתר", client: "הלקוח", system: "המערכת וברז הכיבוי",
+  business: "העסק ומערכות הבטיחות",
 };
 
 export type StepId =
   | "general" | "program" | "services" | "site_visit" | "dates" | "hours" | "audience" | "entry" | "facilities" | `el:${FacilityType}` | `el:${FacilityType}#${string}`
   | "activities" | "gates" | "power" | "surroundings" | "licensing" | "standards" | `party:${PartyRole}` | "party_other" | "base" | "instructions"
   | "placements" | "docs" | "notes" | "summary"
-  | "st_site" | "st_client" | "st_system" | "st_hydrant";
+  | "st_site" | "st_client" | "st_system" | "st_hydrant"
+  | "bl_site" | "bl_client" | "bl_business" | "bl_systems";
 
 export interface Step { id: StepId; cat: Category; title: string }
 
@@ -44,6 +48,7 @@ const S = (id: StepId, cat: Category, title: string): Step => ({ id, cat, title 
 /** The screens of this project, in order, from its current answers. */
 export function wizardSteps(d: EventDetails, attendance: number | null): Step[] {
   if (d.form === "storage") return storageSteps();
+  if (d.form === "business") return businessSteps();
   const plan = wantsPlan(d);
   const binder = wantsBinder(d);
   const s: Step[] = [
@@ -91,6 +96,23 @@ export function storageSteps(): Step[] {
     S("st_client", "client", "פרטי הלקוח"),
     S("st_system", "system", "המערכת"),
     S("st_hydrant", "system", "ברז כיבוי 3\""),
+    S("base", "files", "תוכנית בסיס"),
+    S("instructions", "files", "הוראות שרטוט"),
+    S("notes", "notes", "מלל חופשי"),
+    S("summary", "summary", "סיכום לפני שליחה"),
+  ];
+}
+
+/**
+ * The business-licence form (owner, 15.12.2026): the site, the client, the business, its safety
+ * systems, then the base plan, the drawing instructions, a free note and the summary.
+ */
+export function businessSteps(): Step[] {
+  return [
+    S("bl_site", "site", "שם ומיקום"),
+    S("bl_client", "client", "פרטי הלקוח"),
+    S("bl_business", "business", "העסק"),
+    S("bl_systems", "business", "מערכות בטיחות"),
     S("base", "files", "תוכנית בסיס"),
     S("instructions", "files", "הוראות שרטוט"),
     S("notes", "notes", "מלל חופשי"),
@@ -153,6 +175,10 @@ export function stepStatus(id: StepId, d: EventDetails, b: Base, x: Extra = {}):
     case "st_client": return fold([ans(d.client_name), ans(d.client_number), ans(d.client_address)]);
     case "st_system": return fold([ans(d.units), ans(d.kwh_per_unit), ans(d.location)]);
     case "st_hydrant": return fold([ans(d.hydrant)]);
+    case "bl_site": return fold([ans(b.title.trim()), ans(b.site_address), ans(d.gush), ans(d.helka)]);
+    case "bl_client": return fold([ans(d.client_name), ans(d.client_number), ans(d.client_address)]);
+    case "bl_business": return fold([ans(d.business_kind), ans(d.occupancy), ans(d.area_m2)]);
+    case "bl_systems": return fold([ans(d.sprinklers), ans(d.detectors), ans(d.pa_system), ans(d.em_lighting), ans(d.hydrant), ans(d.staging_area)]);
     case "dates": {
       const m = d.date_mode === "date" || !d.date_mode ? "single" : d.date_mode;
       if (m === "multi_year") return fold([]);

@@ -8,31 +8,32 @@
 import { useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { useQueryClient } from "@tanstack/react-query";
-import { BatteryCharging, Loader2, PartyPopper } from "lucide-react";
+import { BatteryCharging, Building2, Loader2, PartyPopper } from "lucide-react";
 import { toast } from "sonner";
 import { AppShell } from "@/components/AppShell";
 import { Check, Field, Hint, PageHeader, Section } from "@/components/ds";
 import { Input } from "@/components/ui/input";
-import { createProject, MASS_EVENT, setDetails, STORAGE } from "@/lib/projects/api";
+import { BUSINESS, createProject, MASS_EVENT, setDetails, STORAGE } from "@/lib/projects/api";
 import { uuid } from "@/lib/projects/files";
 import { cn } from "@/lib/utils";
 import { CTA, errorText, Problem, Spinner, useProjectsAccess } from "./shared";
 
 const DRAFT = "shemer-new-event";
 
-type Kind = typeof MASS_EVENT | typeof STORAGE;
+type Kind = typeof MASS_EVENT | typeof STORAGE | typeof BUSINESS;
 
 interface Draft { type: Kind; title: string; plan: boolean; binder: boolean; requestId: string }
 
 const KINDS: { type: Kind; label: string; icon: typeof PartyPopper }[] = [
   { type: MASS_EVENT, label: "אירוע המוני", icon: PartyPopper },
   { type: STORAGE, label: "מערכת אגירה", icon: BatteryCharging },
+  { type: BUSINESS, label: "רישוי עסקים", icon: Building2 },
 ];
 
 function loadDraft(): Draft {
   try {
     const d = JSON.parse(localStorage.getItem(DRAFT) ?? "") as Draft;
-    if (typeof d.title === "string" && d.requestId) return { ...d, type: d.type === STORAGE ? STORAGE : MASS_EVENT };
+    if (typeof d.title === "string" && d.requestId) return { ...d, type: d.type === STORAGE || d.type === BUSINESS ? d.type : MASS_EVENT };
   } catch { /* none */ }
   return { type: MASS_EVENT, title: "", plan: false, binder: false, requestId: uuid() };
 }
@@ -52,6 +53,9 @@ export default function NewProject() {
   }, [d]);
 
   const storage = d.type === STORAGE;
+  const business = d.type === BUSINESS;
+  /** a plan only, no binder question (storage and business licence) */
+  const planOnly = storage || business;
 
   /** Another type is another project: a new request id, so a retry never returns the other one. */
   function pickType(type: Kind) {
@@ -62,8 +66,8 @@ export default function NewProject() {
 
   async function create() {
     const title = d.title.trim();
-    if (!title) { toast.error(storage ? "צריך שם לאתר" : "צריך שם לאירוע"); return; }
-    if (!storage && !d.plan && !d.binder) { toast.error("צריך לבחור תוכנית, אוגדן או שניהם"); return; }
+    if (!title) { toast.error(planOnly ? "צריך שם לאתר" : "צריך שם לאירוע"); return; }
+    if (!planOnly && !d.plan && !d.binder) { toast.error("צריך לבחור תוכנית, אוגדן או שניהם"); return; }
     setBusy(true);
     try {
       let p = await createProject(requestId.current, d.type, {
@@ -72,6 +76,8 @@ export default function NewProject() {
       // A retry returns the same project; its details are set again, same values.
       if (storage) {
         if (p.details?.form !== "storage") p = await setDetails(p, { form: "storage" });
+      } else if (business) {
+        if (p.details?.form !== "business") p = await setDetails(p, { form: "business" });
       } else if (p.details?.form !== 2 || p.details.products?.plan !== d.plan || p.details.products?.binder !== d.binder) {
         p = await setDetails(p, { ...(p.details ?? {}), form: 2, products: { plan: d.plan, binder: d.binder } });
       }
@@ -96,7 +102,7 @@ export default function NewProject() {
         )}
         {access.data?.canCreate && (
           <>
-            <Section title="סוג הפרויקט" icon={storage ? BatteryCharging : PartyPopper}>
+            <Section title="סוג הפרויקט" icon={storage ? BatteryCharging : business ? Building2 : PartyPopper}>
               <div className="grid grid-cols-2 gap-2" role="radiogroup" aria-label="סוג הפרויקט">
                 {KINDS.map((k) => (
                   <button
@@ -116,12 +122,12 @@ export default function NewProject() {
               </div>
             </Section>
             <Section title="פתיחה">
-              <Field label={storage ? "שם האתר" : "שם האירוע"}>
+              <Field label={storage ? "שם האתר" : business ? "שם העסק" : "שם האירוע"}>
                 <Input value={d.title} maxLength={200} onChange={(e) => setD({ ...d, title: e.target.value })}
-                  placeholder={storage ? 'למשל: מתנ"ס נינה, הרצליה' : "למשל: פסטיבל קיץ בפארק"} />
+                  placeholder={storage ? 'למשל: מתנ"ס נינה, הרצליה' : business ? "למשל: היכל התרבות קריית משה, רחובות" : "למשל: פסטיבל קיץ בפארק"} />
               </Field>
-              {storage ? (
-                <Hint>מזמינים תוכנית בטיחות למערכת אגירה.</Hint>
+              {planOnly ? (
+                <Hint>{storage ? "מזמינים תוכנית בטיחות למערכת אגירה." : "מזמינים תוכנית בטיחות לרישוי עסקים."}</Hint>
               ) : (
                 <Field label="מה מזמינים?" hint="אפשר את שניהם. אז התוכנית והאוגדן נבדקים יחד.">
                   <div className="grid grid-cols-2 gap-2">

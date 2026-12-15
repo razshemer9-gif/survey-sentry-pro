@@ -11,6 +11,7 @@ import type { EventDetails, Project } from "@/lib/projects/api";
 const api = vi.hoisted(() => ({
   MASS_EVENT: "mass_event",
   STORAGE: "storage",
+  BUSINESS: "business_license",
   createProject: vi.fn(),
   getProject: vi.fn(),
   listFiles: vi.fn(async () => []),
@@ -101,5 +102,32 @@ describe("storage project", () => {
     expect(api.setDetails.mock.calls.at(-1)![1]).toEqual({ form: "storage", location: "roof" });
     expect((await screen.findAllByText(/ברז כיבוי 3"/)).length).toBeGreaterThan(0);
     expect(screen.getByRole("radio", { name: "המשרד ימצא" })).toBeTruthy();
+  });
+});
+
+describe("business-licence project (15.12.2026)", () => {
+  const bl = (details: EventDetails) => ({ ...storageProject(details), id: "b1", code: "BL-1", type_code: "business_license" } as Project);
+
+  it("opens as a business-licence project with its own form, no plan/binder choice", async () => {
+    api.createProject.mockImplementation(async () => bl({}));
+    at("/projects/new", <NewProject />);
+    fireEvent.click(screen.getByRole("radio", { name: /רישוי עסקים/ }));
+    expect(screen.queryByText("מה מזמינים?")).toBeNull();
+    fireEvent.change(screen.getByPlaceholderText(/היכל התרבות/), { target: { value: "TEST עסק" } });
+    fireEvent.click(screen.getByRole("button", { name: /פתיחת הפרויקט/ }));
+    await waitFor(() => expect(api.setDetails).toHaveBeenCalled());
+    expect(api.createProject.mock.calls[0][1]).toBe("business_license");
+    expect(api.setDetails.mock.calls[0][1]).toEqual({ form: "business" });
+  });
+
+  it("the wizard shows the safety-systems screen and saves as form business", async () => {
+    api.getProject.mockResolvedValue(bl({ form: "business" }));
+    at("/projects/b1/form?step=bl_systems", <EventWizard />);
+    expect(await screen.findByText("מתזים (ספרינקלרים)")).toBeTruthy();
+    expect(screen.getByText("רחבת היערכות לכבאות")).toBeTruthy();
+    fireEvent.click(screen.getAllByRole("radio", { name: "יש" })[0]);
+    fireEvent.click(screen.getByRole("button", { name: /הבא/ }));
+    await waitFor(() => expect(api.setDetails).toHaveBeenCalled());
+    expect(api.setDetails.mock.calls.at(-1)![1]).toEqual({ form: "business", sprinklers: "yes" });
   });
 });

@@ -81,8 +81,8 @@ export interface EventElement {
  * without it is a legacy project and keeps the old fields and checks.
  */
 export interface EventDetails {
-  /** 2 = the event form; "storage" = the storage-system form (a storage project only, storageForm.ts). */
-  form?: 2 | "storage";
+  /** 2 = the event form; "storage" = the storage-system form (storageForm.ts); "business" = the business-licence form (businessForm.ts). */
+  form?: 2 | "storage" | "business";
   products?: { plan?: boolean; binder?: boolean };
   date_mode?: "date" | "single" | "range" | "multi" | "multi_year";
   date_to?: string;
@@ -160,6 +160,20 @@ export interface EventDetails {
   location?: Maybe<"outdoor_near" | "outdoor_far" | "roof" | "indoor">;
   /** The 3" hydrant: marked in the drawing instructions, or the office finds one. */
   hydrant?: Maybe<"marked" | "you_place">;
+  // Business-licence form (owner, 15.12.2026): a project of type "business_license" only (+ gush … client_*, hydrant above).
+  /** What the business is: hall, restaurant, shop… */
+  business_kind?: string;
+  /** The licensing items as the worker knows them (e.g. 7.7א); the office checks them. */
+  licensing_items?: string;
+  occupancy?: Maybe<number>;
+  area_m2?: Maybe<number>;
+  floors?: Maybe<number>;
+  sprinklers?: Maybe<"yes" | "no">;
+  detectors?: Maybe<"yes" | "no">;
+  pa_system?: Maybe<"yes" | "no">;
+  em_lighting?: Maybe<"yes" | "no">;
+  /** The fire-engine staging area: marked in the drawing instructions, or the office places it. */
+  staging_area?: Maybe<"marked" | "you_place">;
 }
 
 export type FileRole =
@@ -273,6 +287,7 @@ export interface Person {
 /** The mass event is the first type the app opens (stage 4). */
 export const MASS_EVENT = "mass_event";
 export const STORAGE = "storage";
+export const BUSINESS = "business_license";
 
 const db = () => supabase.schema("projects");
 
