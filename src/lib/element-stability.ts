@@ -174,8 +174,10 @@ export function resolveStabilityTermList(
 // "בתאריך ה-<date>, ערכתי סיור ב<place>, בוצעה בדיקת קונסטרוקציה ב<what>".
 // The date and the place come from the report; the inspector types only what
 // was inspected. Typing over the whole sentence (elementIntroText) replaces
-// it. With neither, nothing prints — which is also what keeps a report
-// written before this from growing an opening it never had.
+// it. Until what was inspected is typed, the sentence ends at "בדיקת
+// קונסטרוקציה." — and it prints all the same: the editor shows it as the
+// opening of the report, and an approval came out without the opening it
+// showed (owner, 15.12.2026).
 export function composeElementIntro(report: {
   surveyDate?: string;
   placeName?: string;
@@ -186,7 +188,7 @@ export function composeElementIntro(report: {
   const place = [report.placeName, report.address].map((s) => s?.trim()).filter(Boolean);
   const where = place.length === 2 && place[0] === place[1] ? place[0] : place.join(", ");
   const detail = report.elementIntroDetail?.trim() || "";
-  return `בתאריך ה-${date}, ערכתי סיור ב${where || "__________"}, בוצעה בדיקת קונסטרוקציה ב${detail}`;
+  return `בתאריך ה-${date}, ערכתי סיור ב${where || "__________"}, בוצעה בדיקת קונסטרוקציה${detail ? ` ב${detail}` : "."}`;
 }
 
 export function resolveElementIntro(report: {
@@ -197,6 +199,5 @@ export function resolveElementIntro(report: {
   address?: string;
 }): string {
   if (report.elementIntroText?.trim()) return report.elementIntroText;
-  if (report.elementIntroDetail?.trim()) return composeElementIntro(report);
-  return "";
+  return composeElementIntro(report);
 }

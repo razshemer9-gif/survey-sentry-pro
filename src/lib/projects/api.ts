@@ -361,6 +361,40 @@ export async function listBuilds(projectId: string): Promise<Build[]> {
   return (data ?? []) as Build[];
 }
 
+/** A version that the office PC sent by mail to the managers' "מייל לתוצרים" (owner, 12.12.2026). */
+export interface BuildMail {
+  build_id: string;
+  status: "review" | "approved_final";
+  subject: string;
+  sent_at: string;
+}
+
+/** Owner and the PC only: the mails sent for this project's versions. */
+export async function listBuildMails(projectId: string): Promise<BuildMail[]> {
+  const { data, error } = await db().from("build_mails").select("build_id,status,subject,sent_at")
+    .eq("project_id", projectId).order("sent_at");
+  if (error) fail(error);
+  return (data ?? []) as BuildMail[];
+}
+
+/** The owner's own "מייל לתוצרים" (null = not set). */
+export async function myProductMail(): Promise<string | null> {
+  return rpc<string | null>("my_product_mail", {});
+}
+/** Sets (or clears, with an empty value) the owner's own "מייל לתוצרים"; returns what was saved. */
+export async function setMyProductMail(email: string): Promise<string | null> {
+  return rpc<string | null>("set_my_product_mail", { p_email: email });
+}
+
+/** Owner only: every "מייל לתוצרים" (a worker gets only the approved finals of his own projects, owner 14.12.2026). */
+export async function productMailList(): Promise<{ user_id: string; email: string }[]> {
+  return (await rpc<{ user_id: string; email: string }[]>("product_mail_list", {})) ?? [];
+}
+/** Owner only: sets (or clears, with an empty value) one person's "מייל לתוצרים". */
+export async function setProductMail(userId: string, email: string): Promise<string | null> {
+  return rpc<string | null>("set_product_mail", { p_user: userId, p_email: email });
+}
+
 /** Owner and the PC only: the files of the final versions. */
 export async function listBuildFiles(buildIds: string[]): Promise<BuildFile[]> {
   if (!buildIds.length) return [];
@@ -629,4 +663,14 @@ export async function finalBlockers(projectId: string): Promise<Blocker[]> {
 
 export async function addMember(projectId: string, userId: string, role: "requester" | "field"): Promise<void> {
   await rpc<null>("add_member", { p_project: projectId, p_user: userId, p_role: role });
+}
+
+// ── The SHEMER Bridge switch (owner, 15.12.2026) ──
+export type BridgeStatus = { on: boolean; changed_at: string | null; seen_at: string | null };
+/** Owner only: is the office PC allowed to start drawing by itself, and when it was last seen. */
+export async function bridgeStatus(): Promise<BridgeStatus> {
+  return rpc<BridgeStatus>("bridge_status", {});
+}
+export async function setBridgeLaunch(on: boolean): Promise<void> {
+  await rpc<boolean>("set_bridge_launch", { p_on: on });
 }

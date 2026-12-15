@@ -9,12 +9,12 @@
  */
 import { useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { Camera, ClipboardList, GitBranch, History, Lightbulb, Link2, Loader2, MessageCirclePlus, Paperclip, Plus, ShieldAlert, Wrench, X } from "lucide-react";
+import { Camera, ClipboardList, GitBranch, Mail, History, Lightbulb, Link2, Loader2, MessageCirclePlus, Paperclip, Plus, ShieldAlert, Wrench, X } from "lucide-react";
 import { toast } from "sonner";
 import { Check, Hint, Section } from "@/components/ds";
 import { Textarea } from "@/components/ui/textarea";
 import {
-  approveFinal, attachFileToCorrection, finalBlockers, listApprovals, listBuildFiles, listBuilds, listCorrectionFiles, listEvents, postMessage,
+  approveFinal, attachFileToCorrection, finalBlockers, listApprovals, listBuildFiles, listBuildMails, listBuilds, listCorrectionFiles, listEvents, postMessage,
   setMessageStatus, setStatus, type Approval, type Build,
   type AnswerType, type FileRole, type Project, type ProjectFile, type ProjectMessage,
 } from "@/lib/projects/api";
@@ -38,6 +38,7 @@ const EVENT_LABEL: Record<string, string> = {
   file_in_transit: "קובץ בדרך למשרד", permissions: "שינוי הרשאות", qualification: "הסמכה מקצועית",
   storage_mode: "שינוי שיטת שמירה", transit_deleted: "עותק זמני נמחק",
   approval: "אישור מקצועי של גרסה", approval_revoked: "האישור בוטל (נפתח מחדש)",
+  product_mail: "עדכון מייל לתוצרים", product_mail_sent: "נשלח למייל",
 };
 
 /** Moves the database refuses while a required detail is missing. */
@@ -61,6 +62,9 @@ export function OwnerPanel({ project, files, messages, missing, unsent, onChange
   });
   const approvals = useQuery({ queryKey: ["projects", "approvals", project.id, project.row_version], queryFn: () => listApprovals(project.id) });
   const events = useQuery({ queryKey: ["projects", "events", project.id, project.row_version], queryFn: () => listEvents(project.id) });
+  // Products by mail (owner, 12.12.2026): "נשלח למייל" with the date and the subject, next to each version.
+  const mails = useQuery({ queryKey: ["projects", "build_mails", project.id, project.row_version], queryFn: () => listBuildMails(project.id) });
+  const mailsOf = (b: Build) => (mails.data ?? []).filter((m) => m.build_id === b.id);
   const v2 = isV2(project.details);
   // Event form v2: everything that blocks the final approval now (missing data, open questions and findings, sync).
   const finalBlock = useQuery({
@@ -121,8 +125,9 @@ export function OwnerPanel({ project, files, messages, missing, unsent, onChange
       // The move first: going to corrections opens the new round, and each
       // correction must belong to that round (the PC reads it from there).
       await setStatus(project, a.to, note);
-      if (a.to === "corrections" && items) {
+      if ((a.to === "corrections" || a.to === "ready_for_work") && items) {
         // Each correction with its own photos, sent together (owner, 12.12.2026): the text, then its files.
+        // Also with "continue with the answers": free corrections the owner noticed on the way (owner, 15.12.2026).
         let n = corrections.length, failed = 0;
         for (const it of items) {
           n += 1;
@@ -201,11 +206,11 @@ export function OwnerPanel({ project, files, messages, missing, unsent, onChange
             {" "}ענה עליהן או העבר אותן לעובד, ואז "המשך עם התשובות".
           </Hint>
         )}
-        {noteFor && noteFor.to === "corrections" && (
-          <CorrectionsBox action={noteFor} busy={busy} onCancel={() => setNoteFor(null)}
-            onSend={(items) => move(noteFor, items.map((it) => it.text.trim()).join("\n"), items)} />
+        {noteFor && (noteFor.to === "corrections" || noteFor.to === "ready_for_work") && (
+          <CorrectionsBox action={noteFor} busy={busy} optional={noteFor.to === "ready_for_work"} onCancel={() => setNoteFor(null)}
+            onSend={(items) => move(noteFor, items.map((it) => it.text.trim()).join("\n") || undefined, items)} />
         )}
-        {noteFor && noteFor.to !== "corrections" && <NoteBox action={noteFor} busy={busy} onCancel={() => setNoteFor(null)} onSend={(t) => move(noteFor, t)} />}
+        {noteFor && noteFor.to !== "corrections" && noteFor.to !== "ready_for_work" && <NoteBox action={noteFor} busy={busy} onCancel={() => setNoteFor(null)} onSend={(t) => move(noteFor, t)} />}
         {v2 && (finalBlock.data ?? []).length > 0 && (
           <div className="rounded-2xl border border-border/70 p-3">
             <p className="flex items-center gap-1.5 text-sm font-bold"><ShieldAlert className="h-4 w-4" /> חוסם אישור סופי:</p>
@@ -234,6 +239,13 @@ export function OwnerPanel({ project, files, messages, missing, unsent, onChange
               {b.kind === "final" && <FinalChip build={b} approval={approvalOf(b)} inForce={project.approved_build_id === b.id} />}
               <span className="text-xs text-muted-foreground">{shortDate(b.created_at)}</span>
             </div>
+            {mailsOf(b).map((m) => (
+              <div key={m.sent_at} className="mt-1 flex items-center gap-1.5 text-xs text-muted-foreground">
+                <Mail className="h-3.5 w-3.5 shrink-0" />
+                <span className="shrink-0">נשלח למייל {shortDate(m.sent_at)}</span>
+                <span className="min-w-0 flex-1 truncate" dir="auto" title={m.subject}>· {m.subject}</span>
+              </div>
+            ))}
             {b.kind === "final" && filesOf(b).length > 0 && (
               <ul className="mt-2 space-y-0.5 text-xs text-muted-foreground">
                 {filesOf(b).map((f) => (
@@ -332,8 +344,8 @@ type CorrItem = { key: string; text: string; files: File[] };
  * Corrections, each one with its own text and photos in one place (owner, 12.12.2026: "יחד, לא זה ואז זה").
  * Nothing is sent until "שליחה": then the corrections go out with their photos attached.
  */
-function CorrectionsBox({ action, busy, onCancel, onSend }: {
-  action: OwnerAction; busy: boolean; onCancel: () => void; onSend: (items: CorrItem[]) => void;
+function CorrectionsBox({ action, busy, optional = false, onCancel, onSend }: {
+  action: OwnerAction; busy: boolean; optional?: boolean; onCancel: () => void; onSend: (items: CorrItem[]) => void;
 }) {
   const blank = (): CorrItem => ({ key: uuid(), text: "", files: [] });
   const [items, setItems] = useState<CorrItem[]>([blank()]);
@@ -355,6 +367,7 @@ function CorrectionsBox({ action, busy, onCancel, onSend }: {
   return (
     <div className="space-y-2 rounded-2xl bg-muted/50 p-3">
       <p className="text-sm font-bold">{action.label}</p>
+      {optional && <Hint>ראית עוד משהו לתקן, גם אם לא נשאלת עליו? כתוב אותו כאן (לא חובה). אם אין, לחץ "המשך".</Hint>}
       <input ref={input} type="file" accept="image/*,application/pdf" multiple hidden onChange={(e) => onPicked(e.target.files)} />
       {items.map((it, i) => (
         <div key={it.key} className="space-y-2 rounded-xl border border-border/70 bg-background p-2">
@@ -392,8 +405,8 @@ function CorrectionsBox({ action, busy, onCancel, onSend }: {
       </button>
       {photoWithoutText && <Hint>לכל תמונה צריך לכתוב מה לתקן.</Hint>}
       <div className="grid grid-cols-2 gap-2">
-        <button className={QUIET} disabled={busy || filled.length === 0 || photoWithoutText} onClick={() => onSend(filled)}>
-          {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : null} שליחה
+        <button className={QUIET} disabled={busy || (!optional && filled.length === 0) || photoWithoutText} onClick={() => onSend(filled)}>
+          {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : null} {optional ? (filled.length ? "המשך עם התיקונים" : "המשך") : "שליחה"}
         </button>
         <button className={QUIET} onClick={onCancel}>ביטול</button>
       </div>

@@ -58,6 +58,28 @@ export interface SliceInput {
   /** Offsets where a new page is forced to start ([data-pdf-page-break]). */
   pageBreaks: number[];
   /**
+   * Offsets where a new page starts only if what stands before the marker —
+   * since the start of the report or the forced break before it — fitted one
+   * page ([data-pdf-page-break="soft"]).
+   *
+   * For a form whose first part is meant to be exactly one sheet: when it is,
+   * the next part opens a sheet of its own. When what was typed into it made
+   * it run over, a forced break would leave the few lines that ran over alone
+   * on a sheet; the next part follows them on the same sheet instead.
+   */
+  softPageBreaks?: number[];
+  /**
+   * Blocks that are kept whole when that costs little, and are allowed to run
+   * over the break when it would cost much ([data-pdf-no-break="soft"]).
+   *
+   * A block of several clauses closed by a signature reads best on one sheet.
+   * But when it starts high on a page and does not fit, moving all of it on
+   * leaves that page mostly empty. So it is moved only when the room it
+   * leaves behind is at most SOFT_MAX_GAP of a page; otherwise the break
+   * falls inside it, between the boxes of `noBreaks`.
+   */
+  softNoBreaks?: NoBreakCard[];
+  /**
    * Leave out a short slice that holds none of the boxes in `noBreaks`.
    *
    * Only for a caller whose boxes cover everything that is drawn — every row,
@@ -88,6 +110,9 @@ const EDGE = 0.5;
  */
 const BLANK_MAX = 0.25;
 
+/** See SliceInput.softNoBreaks. */
+const SOFT_MAX_GAP = 0.3;
+
 export function computeSlices(input: SliceInput): Slice[] {
   const { pageH, noBreaks } = input;
 
@@ -103,7 +128,13 @@ export function computeSlices(input: SliceInput): Slice[] {
   // A forced marker has to be rounded like the boundary it produces. At 932.03
   // it was not: the page ended at 932, the marker still sat ahead of the
   // cursor, and it was honoured a second time as a page one pixel tall.
-  const marks = input.pageBreaks.map((p) => Math.round(p)).filter((p) => p > 0 && p < contentEnd);
+  const inside = (p: number) => p > 0 && p < contentEnd;
+  const soft = new Set((input.softPageBreaks ?? []).map((p) => Math.round(p)).filter(inside));
+  const marks = [...input.pageBreaks.map((p) => Math.round(p)).filter(inside), ...soft].sort((a, b) => a - b);
+  const softCards = input.softNoBreaks ?? [];
+  // Where the part of the report now being cut began: the top, or the last
+  // marker that was honoured.
+  let partStart = 0;
 
   const slices: Slice[] = [];
   let cursor = 0;
@@ -119,6 +150,8 @@ export function computeSlices(input: SliceInput): Slice[] {
     // Break at the first forced marker inside this slice.
     for (const pb of marks) {
       if (pb > cursor && pb < end) {
+        // A soft marker counts only while its part is still on its first page.
+        if (soft.has(pb) && cursor !== partStart) continue;
         end = pb;
         break;
       }
@@ -127,10 +160,23 @@ export function computeSlices(input: SliceInput): Slice[] {
     // Pull the break earlier while it lands inside a card that must not split.
     // This repeats because moving the break up to one card's top can drop it
     // inside the card above, and doing it once left that card cut in half.
-    for (let guard = 0; guard <= noBreaks.length; guard++) {
-      const straddled = noBreaks.find((nb) => nb.top < end - EDGE && nb.bottom > end + EDGE);
-      if (!straddled) break;
-      end = straddled.top;
+    const settle = () => {
+      for (let guard = 0; guard <= noBreaks.length; guard++) {
+        const straddled = noBreaks.find((nb) => nb.top < end - EDGE && nb.bottom > end + EDGE);
+        if (!straddled) break;
+        end = straddled.top;
+      }
+    };
+    settle();
+
+    // A block that is kept whole only when that is cheap: it goes to the next
+    // page if it fits one and leaves little room behind it here.
+    const softCard = softCards.find((c) => c.top < end - EDGE && c.bottom > end + EDGE);
+    if (softCard && softCard.top > cursor + EDGE
+      && softCard.bottom - softCard.top <= pageH
+      && cursor + pageH - softCard.top <= pageH * SOFT_MAX_GAP) {
+      end = softCard.top;
+      settle();
     }
 
     // A card taller than a whole slice has to overflow its page rather than be
@@ -156,6 +202,7 @@ export function computeSlices(input: SliceInput): Slice[] {
       && !noBreaks.some((nb) => nb.top < end - EDGE && nb.bottom > cursor + EDGE);
     if (!blank) slices.push({ top: cursor, height: end - cursor });
     cursor = end;
+    if (marks.includes(end)) partStart = end;
   }
 
   // A document of nothing but margins still has to come out as one page.

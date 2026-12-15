@@ -40,4 +40,12 @@ describe("the printed טופס 8ב", () => {
     expect(t).toContain("השלמת מעקה בכבש");
     expect(t).not.toContain("אין הערות");
   });
+
+  it("prints the מורשה's stamp at the owner's signature too, unless the owner signed", () => {
+    const settings = { ...DEFAULT_SETTINGS, reportFormats: { accessibility: { surveyType: "accessibility", signatureImage: "data:,S" } } } as never;
+    const stamps = (r: SurveyReport) =>
+      render(<PrintableReport report={r} settings={settings} />).container.querySelectorAll('img[alt="חותמת המורשה"]').length;
+    expect(stamps(report())).toBe(2);
+    expect(stamps(report({ form8OwnerSignature: "data:,O" }))).toBe(1);
+  });
 });

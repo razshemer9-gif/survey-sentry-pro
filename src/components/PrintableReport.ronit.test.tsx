@@ -85,10 +85,21 @@ describe("the printed קונסטרוקציה- חוות רונית", () => {
     const c = dom(report({ ronitElements: [
       { id: "a", text: "במה", photos: ["data:image/png;base64,AAA", "data:image/png;base64,BBB", "data:image/png;base64,CCC"], photoLarge: [false, true] },
     ] }));
-    const photos = Array.from(c.querySelectorAll<HTMLElement>("[data-ronit-photo]"));
-    expect(photos.map((p) => p.dataset.ronitPhoto)).toEqual(["regular", "large", "regular"]);
-    expect(photos[1].style.gridColumn).toBe("1 / -1");
-    expect(photos[0].style.gridColumn).toBe("");
+    // The two regular ones share a row; the enlarged one follows on its own.
+    const rows = Array.from(c.querySelectorAll<HTMLElement>("[data-ronit-photo-row]"));
+    expect(rows.map((r) => r.dataset.ronitPhotoRow)).toEqual(["pair", "large"]);
+    expect(Array.from(rows[0].querySelectorAll("img")).map((i) => i.getAttribute("src")))
+      .toEqual(["data:image/png;base64,AAA", "data:image/png;base64,CCC"]);
+    expect(rows[1].querySelector("img")!.getAttribute("src")).toBe("data:image/png;base64,BBB");
+    // Each row is kept whole on a page.
+    for (const r of rows) expect(r.hasAttribute("data-pdf-no-break")).toBe(true);
+  });
+
+  it("opens an element that has no name with its description", () => {
+    const c = dom(report({ ronitElements: [{ id: "a", text: "", details: "הוצב על קרקע מפולסת" }] }));
+    const el = c.querySelector("[data-ronit-element]")!;
+    expect(el.querySelector("[data-ronit-name]")).toBeNull();
+    expect(el.textContent).toBe("1.הוצב על קרקע מפולסת");
   });
 
   it("closes with the stamp set for this type in the writer's settings", () => {
@@ -99,5 +110,52 @@ describe("the printed קונסטרוקציה- חוות רונית", () => {
     const img = dom(report(), settings).querySelector('img[alt="חתימה וחותמת"]');
     expect(img?.getAttribute("src")).toBe("data:image/png;base64,STAMP");
     expect(dom(report()).querySelector('img[alt="חתימה וחותמת"]')).toBeNull();
+  });
+
+  it("prints what was typed in bold, the dates underlined, and the topics one under the other", () => {
+    const c = dom(report());
+    const entered = [...c.querySelectorAll<HTMLElement>("[data-ronit-entered]")];
+    expect(entered.length).toBeGreaterThan(5);
+    for (const e of entered) expect(Number(e.style.fontWeight)).toBeGreaterThanOrEqual(600);
+    const dates = entered.filter((e) => e.dataset.ronitEntered === "date");
+    expect(dates.length).toBeGreaterThanOrEqual(2);
+    for (const d of dates) expect(d.style.textDecoration).toContain("underline");
+    // No marker character reaches the page.
+    expect(c.textContent).not.toMatch(/[\uE000-\uE002]/);
+    const topics = c.querySelectorAll<HTMLElement>("[data-ronit-topic]");
+    expect(topics).toHaveLength(12);
+    expect(topics[0].parentElement!.style.display).not.toBe("grid");
+  });
+
+  it("keeps the four things that were checked on one page with their heading", () => {
+    const block = dom(report()).querySelector<HTMLElement>("[data-ronit-checked]")!;
+    expect(block.hasAttribute("data-pdf-no-break")).toBe(true);
+    expect(block.textContent).toContain("נבדקו:");
+    expect(block.textContent).toContain("4.תקינות משטחי הדריכה.");
+  });
+
+  it("keeps the closing clauses whole only when that is cheap, and the stamp with the last three", () => {
+    const c = dom(report());
+    const closing = c.querySelector<HTMLElement>("[data-ronit-closing]")!;
+    expect(closing.getAttribute("data-pdf-no-break")).toBe("soft");
+    expect(closing.textContent).toContain("1.המקום נבדק באזורים המיועדים לקהל.");
+    const signed = closing.querySelector<HTMLElement>("[data-ronit-signed]")!;
+    expect(signed.getAttribute("data-pdf-no-break")).toBe("");
+    expect(signed.textContent).toContain("5.ככל שיהיה שינוי");
+    expect(signed.textContent).toContain("7.תפוסת קהל במקום הינה 350 איש.");
+    expect(signed.textContent).toContain("חתימה וחותמת");
+    expect(signed.textContent).not.toContain("4.האישור מתייחס");
+  });
+
+  it("opens the stability report on a page of its own only while the approval fits one", () => {
+    const marks = dom(report()).querySelectorAll("[data-pdf-page-break]");
+    expect(marks).toHaveLength(1);
+    expect(marks[0].getAttribute("data-pdf-page-break")).toBe("soft");
+  });
+
+  it("lets a long description run over a page instead of holding it as one box", () => {
+    const c = dom(report({ ronitElements: [{ id: "1", text: "במה", details: "שורה\n".repeat(80) }] }));
+    const details = c.querySelector<HTMLElement>("[data-ronit-details]")!;
+    expect(details.closest('[data-pdf-no-break]:not([data-pdf-no-break="soft"])')).toBeNull();
   });
 });

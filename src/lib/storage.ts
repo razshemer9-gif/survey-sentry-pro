@@ -325,7 +325,9 @@ export function newReport(
     ? [{
         id: uuid(),
         title: "",
-        status: "non_compliant" as const,
+        // Most elements inspected are sound, so an element starts as תקין and
+        // the inspector marks only the faulty ones (owner, 14.12.2026).
+        status: surveyType === "element_stability" ? "compliant" as const : "non_compliant" as const,
         notes: "",
         estimatedCost: 0,
       }]

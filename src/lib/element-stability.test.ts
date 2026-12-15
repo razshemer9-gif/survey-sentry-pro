@@ -84,8 +84,9 @@ describe("element stability — opening sentence", () => {
       .toBe("בתאריך ה-13.12.2026, ערכתי סיור ברוקח 80, בוצעה בדיקת קונסטרוקציה בבמה");
   });
 
-  it("prints nothing until the inspector says what was inspected", () => {
-    expect(resolveElementIntro(base)).toBe("");
+  it("prints the opening before what was inspected is typed, as a whole sentence", () => {
+    expect(resolveElementIntro(base))
+      .toBe("בתאריך ה-13.12.2026, ערכתי סיור בפארק הירקון, רוקח 80, תל אביב, בוצעה בדיקת קונסטרוקציה.");
   });
 
   it("a sentence typed by hand wins, and an old free-text opening is kept", () => {

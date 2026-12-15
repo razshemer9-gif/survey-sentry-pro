@@ -51,6 +51,9 @@ function withDeadline<T>(work: Promise<T>, ms: number, what: string): Promise<T>
  *  - a paragraph too long to be treated as one box may still run over the
  *    break, but only between two of its lines, never through one.
  */
+/** What the layout marks as a box no break may cut ("soft" ones aside). */
+const STRICT_NO_BREAK = '[data-pdf-no-break]:not([data-pdf-no-break="soft"])';
+
 function unmarkedBoxes(root: HTMLElement, pageH: number, rel: (r: DOMRect) => NoBreakCard): NoBreakCard[] {
   const small = pageH / 2;
   const out: NoBreakCard[] = [];
@@ -71,7 +74,7 @@ function unmarkedBoxes(root: HTMLElement, pageH: number, rel: (r: DOMRect) => No
     const isImg = el.tagName === "IMG";
     const texts = isImg ? [] : Array.from(el.childNodes).filter((c) => c.nodeType === Node.TEXT_NODE && c.textContent?.trim());
     if (!isImg && texts.length === 0) continue;
-    if (el.closest("[data-pdf-no-break]")) continue; // the layout already keeps it whole
+    if (el.closest(STRICT_NO_BREAK)) continue; // the layout already keeps it whole
     const h = el.getBoundingClientRect().height;
     if (h <= 0.5) continue; // not drawn: the running header and footer, taken out of the flow
 
@@ -119,6 +122,28 @@ export interface PdfOptions {
   download?: boolean;
 }
 
+/**
+ * html2canvas finds where a font's baseline sits by measuring a 1×1 image it
+ * puts beside a word, in a hidden box of its own at the end of the page. The
+ * app's base stylesheet makes every image a block, which pushes that image
+ * onto a line of its own and the measured baseline several pixels down — so
+ * all text was drawn lower than the box it belongs to. Inside a page that only
+ * looks slightly off (a tick box sits above its line); at a page break the
+ * last line was cut through, because the break is placed by the boxes.
+ *
+ * Only that measuring image is put back inline: the report's own images, and
+ * every image in the app, keep their layout.
+ */
+function fixTextBaseline() {
+  const ID = "pdf-text-baseline-fix";
+  if (document.getElementById(ID)) return;
+  const style = document.createElement("style");
+  style.id = ID;
+  style.textContent =
+    'body > div > img[width="1"][height="1"] { display: inline !important; }';
+  document.head.appendChild(style);
+}
+
 export async function generateReportPdf(
   element: HTMLElement | null,
   fileName: string,
@@ -132,6 +157,8 @@ export async function generateReportPdf(
     console.error("[PDF] printRef.innerHTML is empty");
     throw new Error("PDF element is empty");
   }
+
+  fixTextBaseline();
 
   const container = element.parentElement;
   if (!container) throw new Error("PDF element has no parent container");
@@ -268,7 +295,11 @@ export async function generateReportPdf(
   const elTop = element.getBoundingClientRect().top;
   const rel   = (r: DOMRect): NoBreakCard => ({ top: r.top - elTop, bottom: r.bottom - elTop });
   // What the layout marks itself…
-  const marked = Array.from(element.querySelectorAll<HTMLElement>("[data-pdf-no-break]"))
+  // (a block marked "soft" is kept whole only when that is cheap, and what
+  // is inside it is collected like anything else — see ./pdf-slices)
+  const marked = Array.from(element.querySelectorAll<HTMLElement>(STRICT_NO_BREAK))
+    .map((el) => rel(el.getBoundingClientRect()));
+  const softNoBreaks = Array.from(element.querySelectorAll<HTMLElement>('[data-pdf-no-break="soft"]'))
     .map((el) => rel(el.getBoundingClientRect()));
   // …every other row, picture and line of text…
   const unmarked = unmarkedBoxes(element, PAGE_H, rel);
@@ -305,11 +336,13 @@ export async function generateReportPdf(
   }
 
   // Positions of [data-pdf-page-break] elements — force a new page to start here.
-  const pageBreaks = Array.from(
-    element.querySelectorAll<HTMLElement>("[data-pdf-page-break]"),
-  ).map((el) => el.getBoundingClientRect().top - elTop);
+  // A marker set to "soft" starts a page only if the part before it fitted one.
+  const breakTops = (selector: string) => Array.from(element.querySelectorAll<HTMLElement>(selector))
+    .map((el) => el.getBoundingClientRect().top - elTop);
+  const pageBreaks     = breakTops('[data-pdf-page-break]:not([data-pdf-page-break="soft"])');
+  const softPageBreaks = breakTops('[data-pdf-page-break="soft"]');
 
-  const slices = computeSlices({ contentHeight, pageH: PAGE_H, noBreaks, pageBreaks, dropBlank: true });
+  const slices = computeSlices({ contentHeight, pageH: PAGE_H, noBreaks, pageBreaks, softPageBreaks, softNoBreaks, dropBlank: true });
 
   console.log(`[PDF] scale=${scale}, PAGE_H=${PAGE_H}px, slices=${slices.length}, total=${contentHeight}px, header=${headerHpx}px, footer=${footerHpx}px`);
 

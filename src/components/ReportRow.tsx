@@ -48,8 +48,12 @@ export function ReportRow({
         <span className="block truncate text-[15px] font-bold leading-snug">
           {reportDisplayNameOr(report, "דוח ללא שם")}
         </span>
-        <span className="mt-1 block truncate text-[11px] text-[var(--home-muted)] tabular-nums">
-          נוצר {dayMonth(report.createdAt)} · עודכן {shortDate(report.updatedAt)}
+        {/* Date and hour for both (owner, 14.12.2026). Two pieces that sit on
+            one line where there is room and fall onto two on a phone, rather
+            than one line cut short with the hour of the update lost. */}
+        <span className="mt-1 flex flex-wrap gap-x-3 gap-y-0.5 text-[11px] text-[var(--home-muted)] tabular-nums">
+          <span className="whitespace-nowrap">נוצר {dayMonth(report.createdAt)}{hourMinute(report.createdAt)}</span>
+          <span className="whitespace-nowrap">עודכן {shortDate(report.updatedAt)}{hourMinute(report.updatedAt)}</span>
         </span>
         {(authorName || pendingSync) && (
           <span className="mt-1 flex items-center gap-2 text-[11px] text-[var(--home-muted)]">
@@ -238,4 +242,11 @@ function shortDate(ms?: number): string {
   return new Date(ms).toLocaleDateString("he-IL", {
     day: "2-digit", month: "2-digit", year: "2-digit",
   });
+}
+
+/** ", 16:05" — the hour, ready to follow a date; nothing where there is no date. */
+function hourMinute(ms?: number): string {
+  if (!ms) return "";
+  const time = new Date(ms).toLocaleTimeString("he-IL", { hour: "2-digit", minute: "2-digit", hour12: false });
+  return `, ${time}`;
 }

@@ -382,7 +382,7 @@ export default function ReportEditor() {
             items: [
               ...r.items,
               r.surveyType === "bus_stop_accessibility" ? busStopExtraItem() : {
-                    id: uuid(), title: r.surveyType === "element_stability" || r.surveyType === "risk_survey" ? "" : "ממצא חדש", status: "non_compliant" as const, notes: "", estimatedCost: 0,
+                    id: uuid(), title: r.surveyType === "element_stability" || r.surveyType === "risk_survey" ? "" : "ממצא חדש", status: r.surveyType === "element_stability" ? "compliant" as const : "non_compliant" as const, notes: "", estimatedCost: 0,
                     // A finding added by hand to an accessibility survey is one
                     // the consultant wants in the report, so it starts switched on.
                     ...(usesFindingSelection(r.surveyType) && { included: true }),
@@ -2646,7 +2646,7 @@ export default function ReportEditor() {
                         ? "הנוסח נערך ידנית ולכן אינו מתעדכן עוד מפרטי הדוח."
                         : report.elementIntroDetail?.trim()
                           ? "מתעדכן אוטומטית מתאריך הבדיקה, שם הסקר והמיקום. אפשר לערוך את המשפט כולו."
-                          : "ההקדמה תופיע בדוח אחרי שימולא מה נבדק. אפשר גם לערוך את המשפט כולו."}
+                          : "מתעדכן אוטומטית מתאריך הבדיקה, שם הסקר והמיקום. כדאי להוסיף מה נבדק; אפשר גם לערוך את המשפט כולו."}
                     </Hint>
                     {introOverridden && (
                       <button type="button" onClick={() => update({ elementIntroText: undefined })} className="text-xs font-semibold text-primary hover:underline">
