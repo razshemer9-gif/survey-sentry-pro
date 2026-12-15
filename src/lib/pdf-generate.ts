@@ -5,6 +5,7 @@ import jsPDF from "jspdf";
 import html2canvas from "html2canvas";
 import { isMobileDevice } from "./pdf";
 import { A4_H_MM, A4_W_MM, a4ContentHeightPx, computeSlices, keepWithNext, openFrames, type FrameBox, type NoBreakCard } from "./pdf-slices";
+import { containRect, embeddable, withinSlice } from "./pdf-crisp";
 
 /**
  * How long one step of drawing may take before the report is given up on.
@@ -346,6 +347,32 @@ export async function generateReportPdf(
 
   console.log(`[PDF] scale=${scale}, PAGE_H=${PAGE_H}px, slices=${slices.length}, total=${contentHeight}px, header=${headerHpx}px, footer=${footerHpx}px`);
 
+  // Stamps and signatures, laid into the PDF from their own pixels rather
+  // than through the page's picture (see ./pdf-crisp). Measured here, with
+  // the header and footer already out of the flow and before the page is
+  // slid about, against the same top as the breaks above. One in the header
+  // or footer stays in that band's picture.
+  const crisp = Array.from(element.querySelectorAll<HTMLImageElement>("img[data-pdf-crisp]"))
+    .filter((img) => !img.closest("[data-pdf-page-header], [data-pdf-page-footer]"))
+    .flatMap((img, n) => {
+      const src = embeddable(img);
+      if (!src) return [];
+      const r = img.getBoundingClientRect();
+      const cs = getComputedStyle(img);
+      const px = (v: string) => parseFloat(v) || 0;
+      const left = px(cs.borderLeftWidth) + px(cs.paddingLeft);
+      const top = px(cs.borderTopWidth) + px(cs.paddingTop);
+      const right = px(cs.borderRightWidth) + px(cs.paddingRight);
+      const bottom = px(cs.borderBottomWidth) + px(cs.paddingBottom);
+      const box = containRect(
+        { x: r.left - elLeft + left, y: r.top - elTop + top, w: r.width - left - right, h: r.height - top - bottom },
+        img.naturalWidth, img.naturalHeight,
+      );
+      const id = String(n);
+      img.setAttribute("data-pdf-crisp-id", id);
+      return [{ img, id, box, ...src }];
+    });
+
   // ── Capture each slice via the "marginTop slide" technique ───────────────
   // The container (#pdf-print-mount) is position:fixed; top:100vh — always
   // at a known viewport position.  For each slice we:
@@ -373,6 +400,11 @@ export async function generateReportPdf(
         requestAnimationFrame(() => requestAnimationFrame(() => r())),
       );
 
+      // The stamps wholly on this page are left out of its picture — only
+      // in html2canvas's copy of it, never on screen — and laid in below.
+      const crispHere = crisp.filter((c) => withinSlice(c.box, pageTop, pageH));
+      const hide = new Set(crispHere.map((c) => c.id));
+
       const canvas = await withDeadline(html2canvas(container, {
         scale,
         backgroundColor: "#ffffff",
@@ -380,6 +412,11 @@ export async function generateReportPdf(
         windowWidth:     elWidth,
         width:           elWidth,
         height:          pageH,
+        onclone: (doc) => {
+          doc.querySelectorAll<HTMLElement>("img[data-pdf-crisp-id]").forEach((el) => {
+            if (hide.has(el.getAttribute("data-pdf-crisp-id") ?? "")) el.style.visibility = "hidden";
+          });
+        },
       }), CAPTURE_TIMEOUT_MS, `page ${i + 1} capture`);
 
       // ── Lay the sheet out ────────────────────────────────────────────────
@@ -410,7 +447,8 @@ export async function generateReportPdf(
       const drawW  = canvas.width * fit;
       const drawH  = canvas.height * fit;
       const headPx = headerEl || i > 0 ? headerBandPx : 0; // see MARGIN_PX
-      ctx.drawImage(canvas, (sheet.width - drawW) / 2, headPx * k, drawW, drawH);
+      const offX = (sheet.width - drawW) / 2;
+      ctx.drawImage(canvas, offX, headPx * k, drawW, drawH);
 
       // Close what this sheet cuts through, and open what it continues.
       const open = openFrames(frames, pageTop, pageTop + pageH);
@@ -424,7 +462,26 @@ export async function generateReportPdf(
       open.bottom.forEach((f) => rule(f, true));
 
       const imgData = sheet.toDataURL("image/jpeg", 0.95);
-      pages.push(imgData);
+
+      // Where each stamp of this page falls on the sheet, in sheet pixels:
+      // the slice is drawn at `fit`, from (offX, headPx).
+      const placed = crispHere.map((c) => ({
+        c,
+        x: offX + c.box.x * k * fit,
+        y: headPx * k + (c.box.y - pageTop) * k * fit,
+        w: c.box.w * k * fit,
+        h: c.box.h * k * fit,
+      }));
+      // The in-app preview is this same sheet, so it gets the stamps drawn
+      // back in — at the sheet's resolution, which is all it shows.
+      if (placed.length) {
+        ctx.imageSmoothingQuality = "high";
+        for (const p of placed) ctx.drawImage(p.c.img, p.x, p.y, p.w, p.h);
+        pages.push(sheet.toDataURL("image/jpeg", 0.95));
+      } else {
+        pages.push(imgData);
+      }
+      const mmPerSheetPx = A4_W_MM / sheet.width;
 
       // Hand the pixels back at once. iOS Safari counts every live canvas
       // against one budget for the tab, and a long report would otherwise
@@ -449,6 +506,14 @@ export async function generateReportPdf(
 
       pdf.addImage(imgData, "JPEG", 0, 0, A4_W_MM, A4_H_MM, undefined, "FAST");
 
+      for (const p of placed) {
+        pdf.addImage(
+          p.c.data, p.c.format,
+          p.x * mmPerSheetPx, p.y * mmPerSheetPx, p.w * mmPerSheetPx, p.h * mmPerSheetPx,
+          `crisp-${p.c.id}`, "FAST",
+        );
+      }
+
       // Digits-only page indicator (see comment above showPageNumbers). It
       // sits at the foot of the sheet, the same place on every page: in the
       // bottom margin, or, on a report that has a footer, at the head of
@@ -470,6 +535,7 @@ export async function generateReportPdf(
     element.style.marginTop  = savedMarginTop;
     if (headerEl) headerEl.style.display = "";
     if (footerEl) footerEl.style.display = "";
+    for (const c of crisp) c.img.removeAttribute("data-pdf-crisp-id");
   }
 
   // ── Deliver ──────────────────────────────────────────────────────────────
