@@ -30,10 +30,16 @@ interface Props {
   editable?: boolean;
   /** The editor offers to print the photo enlarged. Append mode only. */
   allowLarge?: boolean;
+  /**
+   * No empty frame while there is no photo: the two buttons alone. Inside a
+   * finding the frame was a third of the card's height and did nothing the
+   * buttons under it do not do.
+   */
+  compact?: boolean;
 }
 
 export function PhotoPicker({
-  value, onChange, onAdd, className, label = "הוסף תמונה", aspect = "video", removable = true, editable, allowLarge,
+  value, onChange, onAdd, className, label = "הוסף תמונה", aspect = "video", removable = true, editable, allowLarge, compact,
 }: Props) {
   const camRef = useRef<HTMLInputElement>(null);
   const galRef = useRef<HTMLInputElement>(null);
@@ -81,7 +87,7 @@ export function PhotoPicker({
             </button>
           )}
         </div>
-      ) : (
+      ) : compact ? null : (
         <div className={cn("grid w-full place-items-center rounded-2xl border-2 border-dashed border-border bg-primary-soft/40 text-muted-foreground", aspect === "video" ? "aspect-video" : "aspect-square")}>
           <span className="text-sm">{label}</span>
         </div>

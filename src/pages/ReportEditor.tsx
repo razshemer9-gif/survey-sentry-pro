@@ -2,7 +2,7 @@ import { reportDisplayNameOr } from "@/lib/report-name";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal, flushSync } from "react-dom";
 import { useNavigate, useParams } from "react-router-dom";
-import { AlertTriangle, ArrowRight, Check, Download, RotateCcw, Eye, FileDown, Images, Loader2, Plus, RotateCw, Save, Search, Share2, Trash2, X } from "lucide-react";
+import { AlertTriangle, ArrowRight, Camera, Check, ChevronDown, Download, RotateCcw, Eye, FileDown, Images, Loader2, Plus, RotateCw, Save, Search, Share2, Trash2, X } from "lucide-react";
 import { v4 as uuid } from "uuid";
 import { toast } from "sonner";
 
@@ -127,6 +127,20 @@ export default function ReportEditor() {
   // Search over the findings of an accessibility survey, which runs to dozens
   // of them. It only hides cards on screen; the report itself is untouched.
   const [findingQuery, setFindingQuery] = useState("");
+  /**
+   * The findings standing open. A finding is a row until it is tapped: open,
+   * each one fills most of a phone screen, and a report of thirty was thirty
+   * screens to scroll through to find one. Held here and not in the report —
+   * it is how this screen is being looked at, not something the report says.
+   */
+  const [openItems, setOpenItems] = useState<ReadonlySet<string>>(() => new Set());
+  const setItemOpen = (id: string, open: boolean) =>
+    setOpenItems((prev) => {
+      if (prev.has(id) === open) return prev;
+      const next = new Set(prev);
+      if (open) next.add(id); else next.delete(id);
+      return next;
+    });
   // The PDF the consultant last produced, kept so it can be sent without
   // rendering it again. Cleared on any edit — once the report changes, the
   // file on hand is not the report any more.
@@ -374,7 +388,10 @@ export default function ReportEditor() {
     });
   };
 
-  const addItem = () =>
+  const addItem = () => {
+    // A finding just added is the one being written, so it starts open.
+    const id = uuid();
+    setItemOpen(id, true);
     editReport((r) =>
       r
         ? {
@@ -382,7 +399,7 @@ export default function ReportEditor() {
             items: [
               ...r.items,
               r.surveyType === "bus_stop_accessibility" ? busStopExtraItem() : {
-                    id: uuid(), title: r.surveyType === "element_stability" || r.surveyType === "risk_survey" ? "" : "ממצא חדש", status: r.surveyType === "element_stability" ? "compliant" as const : "non_compliant" as const, notes: "", estimatedCost: 0,
+                    id, title: r.surveyType === "element_stability" || r.surveyType === "risk_survey" ? "" : "ממצא חדש", status: r.surveyType === "element_stability" ? "compliant" as const : "non_compliant" as const, notes: "", estimatedCost: 0,
                     // A finding added by hand to an accessibility survey is one
                     // the consultant wants in the report, so it starts switched on.
                     ...(usesFindingSelection(r.surveyType) && { included: true }),
@@ -391,6 +408,7 @@ export default function ReportEditor() {
           }
         : r,
     );
+  };
 
   /**
    * Adds photos to the ones an element already carries. It reads the list off
@@ -661,9 +679,15 @@ export default function ReportEditor() {
     ? report.items.filter((it) => findingMatches(it, findingTerms)).length
     : report.items.length;
 
+  // The report types whose findings are the folding cards (the generic
+  // finding card below), and which of their findings fold.
+  const usesFoldingFindings = !["bus_stop_accessibility", "risk_survey", "element_stability", "safety_controller"].includes(report.surveyType ?? "");
+  const foldable = isAccessibilityReport ? report.items.filter(isIncluded) : report.items;
+  const allFoldableOpen = foldable.length > 0 && foldable.every((it) => openItems.has(it.id));
+
   return (
     <>
-    <AppShell>
+    <AppShell hideNav>
       {/* Header */}
       {/* A pinned toolbar: back, save and the save state stay in reach
           while scrolling a long report. */}
@@ -1301,6 +1325,18 @@ export default function ReportEditor() {
             </div>
           )}
 
+          {usesFoldingFindings && foldable.length > 1 && (
+            <div className="flex justify-end">
+              <button
+                type="button"
+                onClick={() => setOpenItems(allFoldableOpen ? new Set() : new Set(foldable.map((it) => it.id)))}
+                className="min-h-[36px] rounded-md px-2 text-xs font-semibold text-primary hover:underline"
+              >
+                {allFoldableOpen ? "סגור את כל הממצאים" : "פתח את כל הממצאים"}
+              </button>
+            </div>
+          )}
+
           {(() => {
           // rowCount: how many rows the row's own group has — the report's,
           // or in a bus-stop survey its stop's — for the ▲▼ at either end.
@@ -1601,6 +1637,13 @@ export default function ReportEditor() {
             const printedNumber = selectable
               ? report.items.slice(0, idx + 1).filter(isIncluded).length
               : idx + 1;
+            // A finding that is part of the report folds down to a row: its
+            // number, its title and what has been filled in so far. One not
+            // switched on in an accessibility survey stays as it was — the
+            // template's wording is what is read when choosing it.
+            const collapsible = !selectable || included;
+            const open = !collapsible || openItems.has(item.id);
+            const summary = item.fieldNotes?.trim() || (fieldPhotos.length ? "" : "טרם מולא");
             return (
               <div key={item.id} data-item-id={item.id} className={cn(
                 "rounded-2xl border border-border border-r-4 bg-card shadow-soft animate-fade-in overflow-hidden",
@@ -1608,13 +1651,18 @@ export default function ReportEditor() {
               )}>
 
                 {/* ── Template data: the finding as the template words it ── */}
-                <div className="px-4 pt-3 pb-3 bg-muted/30 border-b border-border/60">
+                <div className={cn("px-4 pt-3 pb-3 bg-muted/30", open && "border-b border-border/60")}>
+                  <div className="mb-1 flex items-center gap-2">
                   {selectable ? (
-                    <label className="mb-1 flex min-h-[44px] cursor-pointer select-none items-center gap-2.5">
+                    <label className="flex min-h-[44px] min-w-0 flex-1 cursor-pointer select-none items-center gap-2.5">
                       <input
                         type="checkbox"
                         checked={included}
-                        onChange={(e) => updateItem(item.id, { included: e.target.checked })}
+                        onChange={(e) => {
+                          updateItem(item.id, { included: e.target.checked });
+                          // Switched on to be filled in, so it opens.
+                          if (e.target.checked) setItemOpen(item.id, true);
+                        }}
                         className="h-5 w-5 shrink-0 accent-primary"
                         aria-label={`כלול בדוח: ${item.title || "ממצא ללא כותרת"}`}
                       />
@@ -1623,14 +1671,41 @@ export default function ReportEditor() {
                       </span>
                     </label>
                   ) : (
-                  <div className="flex items-start justify-between gap-2 mb-1">
-                    <span className="text-xs font-semibold text-muted-foreground">ממצא {idx + 1}</span>
-                    <button onClick={() => removeItem(item.id)} className="text-muted-foreground hover:text-destructive -mt-0.5" aria-label="מחק">
+                    <>
+                    <span className="min-w-0 flex-1 text-xs font-semibold text-muted-foreground">ממצא {idx + 1}</span>
+                    <button onClick={() => removeItem(item.id)} className="grid h-9 w-9 shrink-0 place-items-center text-muted-foreground hover:text-destructive" aria-label="מחק">
                       <Trash2 className="h-4 w-4" />
                     </button>
-                  </div>
+                    </>
                   )}
-                  {!item.notes ? (
+                  {collapsible && (
+                    <button
+                      type="button"
+                      onClick={() => setItemOpen(item.id, !open)}
+                      aria-expanded={open}
+                      aria-label={open ? "סגור ממצא" : "פתח ממצא"}
+                      className="-me-2 grid h-11 w-11 shrink-0 place-items-center rounded-full text-muted-foreground hover:text-foreground"
+                    >
+                      <ChevronDown className={cn("h-5 w-5 transition-transform", open && "rotate-180")} />
+                    </button>
+                  )}
+                  </div>
+                  {!open ? (
+                    <button type="button" onClick={() => setItemOpen(item.id, true)} className="block w-full text-start">
+                      <span className="block font-bold text-sm text-foreground leading-snug">{item.title || "ממצא ללא כותרת"}</span>
+                      {(summary || fieldPhotos.length > 0) && (
+                        <span className="mt-1 flex items-center gap-3 text-xs text-muted-foreground">
+                          {fieldPhotos.length > 0 && (
+                            <span className="inline-flex shrink-0 items-center gap-1 tabular-nums">
+                              <Camera className="h-3.5 w-3.5" aria-hidden />
+                              <span className="sr-only">תמונות: </span>{fieldPhotos.length}
+                            </span>
+                          )}
+                          {summary && <span className="min-w-0 truncate">{summary}</span>}
+                        </span>
+                      )}
+                    </button>
+                  ) : !item.notes ? (
                     <input
                       value={item.title}
                       onChange={(e) => updateItem(item.id, { title: e.target.value })}
@@ -1640,7 +1715,7 @@ export default function ReportEditor() {
                   ) : (
                     <p className="font-bold text-sm text-foreground leading-snug">{item.title || "ממצא ללא כותרת"}</p>
                   )}
-                  {item.notes && (
+                  {open && item.notes && (
                     <div className="mt-2 rounded-lg bg-background/70 px-2.5 py-1.5 text-xs text-foreground/80 leading-relaxed">
                       <span className="font-semibold text-foreground">ממצא: </span>{item.notes}
                     </div>
@@ -1648,6 +1723,7 @@ export default function ReportEditor() {
                   {/* The solution arrives from the template, but it is what
                       the client reads and acts on, so it is edited here —
                       in place, in the box it is printed in. */}
+                  {open && (
                   <div className="mt-1.5 rounded-lg bg-primary/5 border border-primary/15 px-2.5 py-1.5">
                     <FieldLabel className="mb-0.5 text-primary">פתרון</FieldLabel>
                     <AutoTextarea
@@ -1658,7 +1734,8 @@ export default function ReportEditor() {
                       className="min-h-0 border-0 bg-transparent p-0 text-xs leading-relaxed text-foreground/80 shadow-none focus-visible:ring-0 focus-visible:ring-offset-0"
                     />
                   </div>
-                  {refPhotos.length > 0 && (
+                  )}
+                  {open && refPhotos.length > 0 && (
                     <div className={cn("mt-2", refPhotos.length > 1 ? "grid grid-cols-2 gap-1.5" : "")}>
                       {refPhotos.map((p, i) => (
                         <img
@@ -1676,7 +1753,7 @@ export default function ReportEditor() {
                 {/* A finding not switched on has nothing to fill in yet. What
                     was already filled in is kept, and shown again once it is
                     switched back on. */}
-                {(!selectable || included) && (
+                {collapsible && open && (
                 <div className="px-4 py-3 space-y-3">
                   {/* A finding can carry as many photos as the consultant
                       took of it. Append mode: each one joins the others. */}
@@ -1713,6 +1790,7 @@ export default function ReportEditor() {
                       <PhotoPicker
                         editable
                         allowLarge
+                        compact
                         onAdd={(urls, large) => addItemPhotos(item.id, urls, large)}
                         label={fieldPhotos.length ? "הוסף עוד תמונה לממצא זה" : "צרף תמונה מהשטח"}
                       />
@@ -3184,11 +3262,12 @@ export default function ReportEditor() {
         </div>
       </div>
 
-      {/* Bottom action bar — above the bottom navigation, not under it.
-          It sat 3.5rem up while the navigation stands 85px tall, so the nav
-          covered half of "הפק PDF" and "תצוגה" on every screen size. 5.5rem
-          is the room AppShell already keeps for the navigation. */}
-      <div className="editor-actionbar fixed inset-x-0 z-30 mx-auto max-w-lg px-4" style={{ bottom: 'calc(5.5rem + env(safe-area-inset-bottom, 0px))' }}>
+      {/* Bottom action bar — at the foot of the screen. The editor shows no
+          bottom navigation (AppShell hideNav): the two bars stacked took a
+          sixth of a phone screen from the form, and the arrow in the toolbar
+          already leads back. The room AppShell keeps at the bottom is what
+          stops this bar from covering the end of the form. */}
+      <div className="editor-actionbar fixed inset-x-0 z-30 mx-auto max-w-lg px-4" style={{ bottom: 'calc(0.75rem + env(safe-area-inset-bottom, 0px))' }}>
         <div className={cn(
           "grid gap-2 rounded-2xl bg-card/95 p-2 shadow-pop backdrop-blur-md border border-border",
           CAN_SHARE_FILES && madePdf ? "grid-cols-3" : "grid-cols-2",
