@@ -72,7 +72,9 @@ export function ownerActions(s: ProjectStatus, beforeHold: string | null): Owner
       { to: "corrections", label: "שליחה לתיקון", tone: "neutral", askNote: true },
       hold, cancel];
     case "corrections": return [hold, cancel];
-    case "final_requested": return [hold, cancel];
+    // The plan still needs a change after "final" was pressed: back to corrections, a new version for review (owner, 15.12.2026).
+    case "final_requested": return [
+      { to: "corrections", label: "החזרה לתיקון", tone: "neutral", askNote: true }, hold, cancel];
     case "awaiting_signoff": return [
       // The confirmation lists the exact files of the version (OwnerPanel); the approval is locked to them.
       { to: "approved", label: "אישור הגרסה הסופית", tone: "primary" },
