@@ -59,13 +59,22 @@ export interface GoLiveState {
   note: GoNote | null;
 }
 
-/** Brings a finding GO just wrote into view, and marks it for a moment. */
-function flash(ids: string[]) {
+/**
+ * Brings a finding GO just wrote into view, and marks it for a moment.
+ *
+ * The editor shows one step at a time, so the findings may not be on screen
+ * when one is written: the editor is told (see `onFindings`) and turns to
+ * them, and this looks again for a moment until they are there.
+ */
+function flash(ids: string[], tries = 8) {
   setTimeout(() => {
     const els = ids
       .map((id) => document.querySelector<HTMLElement>(`[data-item-id="${CSS.escape(id)}"]`))
       .filter((el): el is HTMLElement => !!el);
-    if (!els.length) return;
+    if (!els.length) {
+      if (ids.length && tries > 1) flash(ids, tries - 1);
+      return;
+    }
     els[els.length - 1].scrollIntoView({ behavior: "smooth", block: "center" });
     for (const el of els) {
       el.classList.remove("go-flash");
@@ -97,7 +106,12 @@ interface Written {
  * back. Without a connection, she says so and goes on just listening; what
  * was said goes in when the connection returns.
  */
-export function useGo(report: SurveyReport, editReport: (fn: (r: SurveyReport) => SurveyReport) => void) {
+export function useGo(
+  report: SurveyReport,
+  editReport: (fn: (r: SurveyReport) => SurveyReport) => void,
+  /** The findings GO has just written or is asking about, for the editor to put on screen. */
+  onFindings?: (ids: string[]) => void,
+) {
   const [state, setState] = useState<GoLiveState>({
     mode: "idle", phase: "idle", question: null, startedAt: 0, level: 0, speaking: false, pending: 0, note: null,
   });
@@ -110,6 +124,14 @@ export function useGo(report: SurveyReport, editReport: (fn: (r: SurveyReport) =
   // restart because of it, so it is read from here.
   const editRef = useRef(editReport);
   editRef.current = editReport;
+  const showRef = useRef(onFindings);
+  showRef.current = onFindings;
+  /** Puts the findings on screen and marks them. */
+  const show = useCallback((ids: string[]) => {
+    if (!ids.length) return;
+    showRef.current?.(ids);
+    flash(ids);
+  }, []);
   const nounRef = useRef("ממצא");
   nounRef.current = itemsSectionFor(report.surveyType)?.noun ?? "ממצא";
   const mounted = useRef(true);
@@ -159,7 +181,7 @@ export function useGo(report: SurveyReport, editReport: (fn: (r: SurveyReport) =
 
     const beforeIds = new Set(before.items.map((it) => it.id));
     const added = outcome.report.items.filter((it) => !beforeIds.has(it.id)).map((it) => it.id);
-    flash([...added, ...p.findings.filter((f) => f.include && f.op === "update" && f.targetId).map((f) => f.targetId!)]);
+    show([...added, ...p.findings.filter((f) => f.include && f.op === "update" && f.targetId).map((f) => f.targetId!)]);
 
     let undone = false;
     patch({
@@ -180,7 +202,7 @@ export function useGo(report: SurveyReport, editReport: (fn: (r: SurveyReport) =
       statusSaid: p.findings.some((f) => f.include && f.values.status !== ""),
       questions,
     };
-  }, []);
+  }, [show]);
 
   /** Runs one piece through, in order behind the ones before it (free listening, and leftovers). */
   const enqueue = useCallback((id: string) => {
@@ -467,7 +489,7 @@ export function useGo(report: SurveyReport, editReport: (fn: (r: SurveyReport) =
         await updateDraft(ans.id, (x) => ({ ...x, status: "applied", appliedAt: Date.now() }));
         editRef.current((r) => writeLocal(r, q.itemId, a.field, a.value));
         latest.current = after;
-        flash([q.itemId]);
+        show([q.itemId]);
         st.answered.add(q.key);
         const undoFn = makeUndo(before, after);
         let undone = false;

@@ -1,5 +1,5 @@
 import { reportDisplayNameOr } from "@/lib/report-name";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal, flushSync } from "react-dom";
 import { useNavigate, useParams } from "react-router-dom";
 import { AlertTriangle, ArrowRight, Camera, Check, ChevronDown, ChevronLeft, Download, RotateCcw, Eye, FileDown, Images, Loader2, Plus, RotateCw, Save, Search, Share2, Trash2, X } from "lucide-react";
@@ -15,6 +15,7 @@ import { GoAssistant } from "@/components/GoAssistant";
 import { PdfPageStack } from "@/components/PdfPageStack";
 import { PrintableReport } from "@/components/PrintableReport";
 import { isIncluded, usesFindingSelection } from "@/lib/finding-selection";
+import { EditorStep, closingStepOf, editorSteps, openingStep, stepNames } from "@/lib/editor-steps";
 import { ReferencePhotoPicker } from "@/components/ReferencePhotoPicker";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -56,6 +57,7 @@ import { buildPdfFileName, canShareFiles, isMobileDevice, sanitizeFileNamePart }
 import { cropImageDataUrl, fileToCompressedDataUrl, formatCurrency, rotateImageDataUrl } from "@/lib/image";
 import { appendItemPhotosPatch, itemPhotoLarge, itemPhotoLargePatch, itemPhotoNotePatch, itemPhotoNotes, itemPhotos, removeItemPhotoPatch, replaceItemPhotoPatch } from "@/lib/item-photos";
 import { allowPinchZoom } from "@/lib/pinch-zoom";
+import { surveyColor } from "@/lib/survey-colors";
 import { AutoTextarea } from "@/components/AutoTextarea";
 import { BUS_STOP_STATUS, BUS_STOP_TYPES, BusStopPatch, addBusStop, addBusStopRow, busStopExtraItem, busStops, isBusStopTemplateRow, removeBusStop, updateBusStop } from "@/lib/bus-stop";
 import { SAFETY_CONTROLLER_SIGNATORIES, SAFETY_CONTROLLER_STATUS, safetyControllerExtraItem, safetyControllerExtras, safetyControllerGroups, safetyControllerStatus } from "@/lib/safety-controller";
@@ -97,25 +99,6 @@ function findingMatches(item: ChecklistItem, terms: string[]): boolean {
 }
 
 /** The standing clauses, folded: how many there are, and the way in. */
-/** The parts of the editor, shown one at a time. */
-type EditorStep = "details" | "findings" | "closing";
-
-/** What each report type calls the part after its findings; a type that is
- *  not here has no such part. */
-const CLOSING_STEP_LABEL: Record<string, string> = {
-  accessibility: "סיכום",
-  general_safety: "אישורים וסיכום",
-  risk_survey: "אישורים",
-  element_stability: "תוצאה",
-  education_safety: "סיכום",
-  welfare_inspection: "אישורים וסיכום",
-  safety_controller: "חתימות",
-  accessibility_form_8: "חוות הדעת",
-  accessibility_form_8b: "חוות הדעת",
-  construction_ronit_farm: "הבדיקה",
-  playground_1498: "הבדיקה",
-};
-
 function ClausesFold({ count, onOpen }: { count: number; onOpen: () => void }) {
   return (
     <button
@@ -139,6 +122,14 @@ export default function ReportEditor() {
   const mayEditClauses = canEditClauses(role);
   // Small print can be pinched larger here, and only here: see lib/pinch-zoom.
   useEffect(() => allowPinchZoom(), []);
+  // The editor has surfaces of its own — page, section, box to type in, each
+  // a clear step from the next (index.css, "The report editor's surfaces").
+  // The page's background is one of them, so the page itself is marked.
+  useEffect(() => {
+    const root = document.documentElement;
+    root.classList.add("editor-surface");
+    return () => root.classList.remove("editor-surface");
+  }, []);
   // The new design (preview users only): a pinned toolbar, and number
   // fields that select their value on focus.
   const selectOnFocus = (e: React.FocusEvent<HTMLInputElement>) => e.currentTarget.select();
@@ -180,6 +171,16 @@ export default function ReportEditor() {
    */
   const [stepPick, setStepPick] = useState<{ id: string; step: EditorStep } | null>(null);
   const stepDefault = useRef<{ id: string; step: EditorStep } | null>(null);
+  // Each step keeps its place: back from a look at the details, the findings
+  // are where they were left. `scrollNext` is where the screen goes once the
+  // step just chosen is on it.
+  const stepScroll = useRef<{ id: string; at: Partial<Record<EditorStep, number>> }>({ id: "", at: {} });
+  const scrollNext = useRef<number | null>(null);
+  useLayoutEffect(() => {
+    if (scrollNext.current === null) return;
+    window.scrollTo({ top: scrollNext.current });
+    scrollNext.current = null;
+  }, [stepPick]);
   const setItemOpen = (id: string, open: boolean) =>
     setOpenItems((prev) => {
       if (prev.has(id) === open) return prev;
@@ -731,38 +732,52 @@ export default function ReportEditor() {
   const foldable = isAccessibilityReport ? report.items.filter(isIncluded) : report.items;
   const allFoldableOpen = foldable.length > 0 && foldable.every((it) => openItems.has(it.id));
 
-  // ── The steps of this report's type ──
-  const st = report.surveyType ?? "accessibility";
-  const hasFindings = !["accessibility_form_8", "accessibility_form_8_event", "accessibility_form_8b", "construction_ronit_farm", "playground_1498"].includes(st);
-  const hasClosing = CLOSING_STEP_LABEL[st] !== undefined;
-  const named = reportDisplayNameOr(report, "") !== "";
-  const steps: { id: EditorStep; label: string; done?: boolean; count?: number }[] = [
-    { id: "details", label: "פרטים", done: named },
-    ...(hasFindings ? [{
-      id: "findings" as const,
-      label: st === "element_stability" ? "אלמנטים" : st === "risk_survey" ? "מפגעים" : st === "bus_stop_accessibility" ? "תחנות" : st === "safety_controller" ? "בדיקה" : "ממצאים",
-      count: st === "safety_controller" ? undefined
-        : st === "bus_stop_accessibility" ? busStops(report).length
-        : isAccessibilityReport ? report.items.filter(isIncluded).length : report.items.length,
-    }] : []),
-    ...(hasClosing ? [{ id: "closing" as const, label: CLOSING_STEP_LABEL[st] }] : []),
-  ];
+  // ── The steps of this report's type (lib/editor-steps) ──
+  const steps = editorSteps(report);
   const stepping = steps.length > 1;
-  // Where a report opens: on its details while it has no name yet, and on
-  // the work itself once it has. Decided once per report, so typing the
-  // name does not move the screen from under the keyboard.
+  const hasFindings = stepNames(report.surveyType).findings !== null;
+  const closingStep = closingStepOf(report.surveyType);
+  // Where a report opens is decided once per report, so typing its name
+  // does not move the screen from under the keyboard.
   if (stepDefault.current?.id !== report.id) {
-    stepDefault.current = { id: report.id, step: named && stepping ? steps[1].id : "details" };
+    stepDefault.current = { id: report.id, step: openingStep(steps) };
   }
-  const step: EditorStep = stepPick?.id === report.id ? stepPick.step : stepDefault.current.step;
-  const stepIndex = steps.findIndex((s) => s.id === step);
-  const nextStep = stepping ? steps[stepIndex + 1] : undefined;
-  const lastStep = !stepping || stepIndex === steps.length - 1;
-  const goStep = (to: EditorStep) => {
+  const pickedStep = stepPick?.id === report.id ? stepPick.step : stepDefault.current.step;
+  const step: EditorStep = steps.some((s) => s.id === pickedStep) ? pickedStep : "details";
+  const nextStep = stepping ? steps[steps.findIndex((s) => s.id === step) + 1] : undefined;
+  /** Whether a part of the editor is on screen. Only the step being worked
+   *  on is rendered at all: a text box measures itself when it appears, and
+   *  one that appeared out of sight would come back with its text cut off. */
+  const showStep = (s: EditorStep) => !stepping || step === s;
+  const goStep = (to: EditorStep, at: "kept" | "top" = "kept") => {
+    // The step already on screen: its tab takes the screen back to the top.
+    if (to === step) { window.scrollTo({ top: 0, behavior: "smooth" }); return; }
+    if (stepScroll.current.id !== report.id) stepScroll.current = { id: report.id, at: {} };
+    stepScroll.current.at[step] = window.scrollY;
+    scrollNext.current = at === "top" ? 0 : stepScroll.current.at[to] ?? 0;
     setStepPick({ id: report.id, step: to });
-    window.scrollTo({ top: 0 });
   };
-  const stepClass = (s: EditorStep) => (!stepping || step === s ? "ds-stack" : "hidden");
+  // The line under the title that says whether it is safe to leave. The
+  // wording is the owner's and is not to be shortened: "ניתן לצאת בבטחה" is
+  // the whole point of it.
+  const saveLine: { state: "pending" | "saving" | "saved" | "local" | "error"; text: string } | null =
+    saveStatus === "pending" ? { state: "pending", text: "ממתין לשמירה..." }
+    : saveStatus === "saving" ? { state: "saving", text: "שומר..." }
+    : saveStatus === "saved" ? (pendingSync
+      ? { state: "local", text: "נשמר במכשיר — ממתין לסנכרון לענן, ניתן לצאת בבטחה" }
+      : { state: "saved", text: "נשמר בענן — ניתן לצאת בבטחה" })
+    : saveStatus === "error" ? { state: "error", text: "שגיאה בשמירה — אל תצא עדיין" }
+    : null;
+
+  /** GO wrote these findings: they are opened, and brought on screen. */
+  const showFindings = (ids: string[]) => {
+    setOpenItems((prev) => (ids.every((id) => prev.has(id)) ? prev : new Set([...prev, ...ids])));
+    // Not from under a window standing open, though. A photo just taken is
+    // being marked up in the step it was taken on, and turning the editor
+    // away would take that photo with it. The findings wait in their step.
+    if (document.querySelector('[role="dialog"]')) return;
+    if (hasFindings && step !== "findings") goStep("findings", "top");
+  };
 
   return (
     <>
@@ -770,11 +785,11 @@ export default function ReportEditor() {
       {/* Header */}
       {/* A pinned toolbar: back, save and the save state stay in reach
           while scrolling a long report. */}
-      <header className="brand-gradient editor-toolbar sticky top-0 z-20 px-3 pb-2.5 pt-2.5 text-white safe-top shadow-elev">
-        <div className="flex items-center justify-between gap-2">
+      <header className="brand-gradient editor-toolbar sticky top-0 z-20 text-white">
+        <div className="flex items-center gap-2">
           <button
             onClick={handleExit}
-            className="toolbar-action grid h-10 w-10 shrink-0 place-items-center rounded-full transition-colors"
+            className="toolbar-action toolbar-action-quiet grid h-10 w-10 shrink-0 place-items-center rounded-full transition-colors"
             aria-label="חזור"
           >
             <ArrowRight className="h-5 w-5" />
@@ -782,22 +797,16 @@ export default function ReportEditor() {
           <div className="min-w-0 flex-1">
             {/* Which type of report this is, on every editor. People opened
                 the wrong type from the list and only found out pages in. */}
-            <p className="truncate text-[13px] font-semibold leading-tight opacity-90" data-testid="editor-report-type">
-              {getSurveyType(report.surveyType).label}
+            <p className="editor-type" data-testid="editor-report-type">
+              <span className="editor-type-mark" style={{ background: surveyColor(report.surveyType, true) }} aria-hidden />
+              <span className="truncate">{getSurveyType(report.surveyType).label}</span>
             </p>
-          <div className="flex min-w-0 items-center gap-1.5">
-            <h1 className="ds-page-title truncate">{reportDisplayNameOr(report, "סקר ללא שם")}</h1>
-            {saveStatus === "pending" && <span className="h-1.5 w-1.5 rounded-full bg-white/60" aria-label="ממתין לשמירה" />}
-            {saveStatus === "saving" && <Loader2 className="h-3.5 w-3.5 animate-spin" aria-label="שומר..." />}
-            {saveStatus === "saved" && !pendingSync && <Check className="h-3.5 w-3.5 text-emerald-300" aria-label="נשמר בענן" />}
-            {saveStatus === "saved" && pendingSync && <Check className="h-3.5 w-3.5 text-amber-300" aria-label="נשמר במכשיר — ממתין לסנכרון" />}
-            {saveStatus === "error" && <AlertTriangle className="h-3.5 w-3.5 text-red-300" aria-label="שגיאת שמירה" />}
-          </div>
+            <h1 className="editor-name truncate">{reportDisplayNameOr(report, "סקר ללא שם")}</h1>
           </div>
           {/* GO: tap and talk — the report fills in while you speak, with
               the guided questions as a fallback. Every type but the
               accessibility survey; it renders nothing for that one. */}
-          <GoAssistant report={report} editReport={(fn) => editReport((r) => (r ? fn(r) : r))} />
+          <GoAssistant report={report} editReport={(fn) => editReport((r) => (r ? fn(r) : r))} onFindings={showFindings} />
           <button
             onClick={handleSave}
             className="toolbar-action toolbar-action-primary grid h-10 w-10 shrink-0 place-items-center rounded-full transition-colors active:scale-95"
@@ -806,15 +815,24 @@ export default function ReportEditor() {
             <Save className="h-5 w-5" />
           </button>
         </div>
-        {saveStatus === "pending" && <p className="mt-1 ps-11 text-[11px] opacity-70">ממתין לשמירה...</p>}
-        {saveStatus === "saving" && <p className="mt-1 ps-11 text-[11px] opacity-80">שומר...</p>}
-        {saveStatus === "saved" && !pendingSync && <p className="mt-1 ps-11 text-[11px] opacity-80">✓ נשמר בענן — ניתן לצאת בבטחה</p>}
-        {saveStatus === "saved" && pendingSync && <p className="mt-1 ps-11 text-[11px] text-amber-200">✓ נשמר במכשיר — ממתין לסנכרון לענן, ניתן לצאת בבטחה</p>}
-        {saveStatus === "error" && <p className="mt-1 ps-11 text-[11px] text-red-200 font-semibold">⚠ שגיאה בשמירה — אל תצא עדיין</p>}
+        {/* Whether it is safe to leave, in words, always in this line — which
+            keeps its place while there is nothing to say (idle), so the first
+            edit does not push the report down under the finger. */}
+        <p className="editor-save-state" data-state={saveLine?.state} role="status">
+          {saveLine && (
+            <>
+              {saveLine.state === "pending" && <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-white/60" aria-hidden />}
+              {saveLine.state === "saving" && <Loader2 className="animate-spin" aria-hidden />}
+              {(saveLine.state === "saved" || saveLine.state === "local") && <Check aria-hidden />}
+              {saveLine.state === "error" && <AlertTriangle aria-hidden />}
+              <span>{saveLine.text}</span>
+            </>
+          )}
+        </p>
         {/* The steps, pinned with the toolbar: where you are, what is
             already filled in, and one tap to any other part. */}
         {stepping && (
-          <nav className="mt-2 flex gap-1.5" aria-label="שלבי הדוח">
+          <nav className="editor-steps" aria-label="שלבי הדוח">
             {steps.map((s) => (
               <button
                 key={s.id}
@@ -822,24 +840,22 @@ export default function ReportEditor() {
                 onClick={() => goStep(s.id)}
                 aria-current={step === s.id ? "step" : undefined}
                 data-testid={`editor-step-${s.id}`}
-                className={cn(
-                  "editor-step flex min-h-10 min-w-0 flex-1 items-center justify-center gap-1.5 rounded-lg px-2 text-[13px] font-bold transition-colors",
-                  step === s.id ? "editor-step-active" : "",
-                )}
+                className={cn("editor-step", step === s.id && "editor-step-active")}
               >
-                <span className="truncate">{s.label}</span>
-                {s.done && <Check className="h-3.5 w-3.5 shrink-0" aria-label="מולא" />}
-                {s.count !== undefined && <span className="editor-step-count shrink-0 rounded-full px-1.5 text-[11px] tabular-nums">{s.count}</span>}
+                <span>{s.label}</span>
+                {s.named && <Check className="h-3.5 w-3.5 shrink-0" aria-label="יש שם לדוח" />}
+                {s.count !== undefined && <span className="editor-step-count shrink-0">{s.count}</span>}
               </button>
             ))}
           </nav>
         )}
       </header>
 
-      <div className={cn("px-4 pt-4", !stepping && "ds-stack")}>
+      <div className="ds-stack px-4 pt-4">
 
         {/* COVER SECTION */}
-        <div className={stepClass("details")}>
+        {showStep("details") && (
+        <div className="ds-stack editor-step-body">
           {(() => {
             const isEdu = report.surveyType === "education_safety";
             const isWelfare = report.surveyType === "welfare_inspection";
@@ -1359,16 +1375,16 @@ export default function ReportEditor() {
             );
           })()}
         </div>
+        )}
 
         {/* CHECKLIST SECTION */}
-        <div className={cn("pb-4", !stepping && "ds-stack")}>
-          {hasFindings && (
-          <div className={stepClass("findings")}>
-          {/* Form 8 doesn't use the generic findings/items list at all — its
-              content lives in form8Requirements (Part D), rendered further
-              below as its own dedicated section. */}
-          {report.surveyType !== "accessibility_form_8" && report.surveyType !== "accessibility_form_8_event" && report.surveyType !== "accessibility_form_8b" && report.surveyType !== "construction_ronit_farm" && report.surveyType !== "playground_1498" && (
-          <>
+        <div className="ds-stack pb-4">
+          {/* The findings. The forms (טופס 8 and its kin, חוות רונית, מתקן
+              משחקים) have no such list: their content is the form's own
+              parts, further below. Which types those are is said in one
+              place — lib/editor-steps. */}
+          {hasFindings && showStep("findings") && (
+          <div className="ds-stack editor-step-body">
           {report.surveyType !== "bus_stop_accessibility" && report.surveyType !== "safety_controller" && (
           <SectionHeading count={isAccessibilityReport ? report.items.filter(isIncluded).length : report.items.length} className="pt-2">
             {report.surveyType === "element_stability" ? "אלמנטים"
@@ -2230,13 +2246,13 @@ export default function ReportEditor() {
             </div>
           </div>
           )}
-          </>
-          )}
           </div>
           )}
 
-          {hasClosing && (
-          <div className={stepClass("closing")}>
+          {/* The closing part of the report — and, for a type with no step
+              of its own for it, the foot of its last step. */}
+          {showStep(closingStep) && (
+          <div className="ds-stack editor-step-body">
           {/* Form 8 — חלק ג' (חוות הדעת), חלק ד' (14 דרישות), חלק ה' (אישור בעל העסק) */}
           {report.surveyType === "accessibility_form_8" && (() => {
             const requirements = report.form8Requirements?.length
@@ -3419,27 +3435,24 @@ export default function ReportEditor() {
             </Section>
           )}
 
+          <Button
+            variant="outline"
+            onClick={handleDownloadPhotos}
+            disabled={zipping}
+            className="w-full gap-2 rounded-2xl text-xs text-muted-foreground"
+          >
+            {zipping ? <Loader2 className="h-4 w-4 animate-spin" /> : <Images className="h-4 w-4" />}
+            {zipping ? "יוצר קובץ..." : "שמור את כל התמונות למכשיר"}
+          </Button>
           </div>
           )}
 
           {/* On to the next step, at the foot of each one but the last. */}
           {nextStep && (
-            <Button onClick={() => goStep(nextStep.id)} className="mt-6 w-full gap-2 rounded-xl font-bold" data-testid="editor-next-step">
+            <Button onClick={() => goStep(nextStep.id, "top")} className="w-full gap-2 rounded-xl font-bold" data-testid="editor-next-step">
               המשך: {nextStep.label}
               <ChevronLeft className="h-4 w-4" />
             </Button>
-          )}
-
-          {lastStep && (
-          <Button
-            variant="outline"
-            onClick={handleDownloadPhotos}
-            disabled={zipping}
-            className={cn("w-full gap-2 rounded-2xl text-xs text-muted-foreground", stepping && "mt-6")}
-          >
-            {zipping ? <Loader2 className="h-4 w-4 animate-spin" /> : <Images className="h-4 w-4" />}
-            {zipping ? "יוצר קובץ..." : "שמור את כל התמונות למכשיר"}
-          </Button>
           )}
         </div>
       </div>

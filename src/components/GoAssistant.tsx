@@ -13,6 +13,8 @@ interface Props {
   report: SurveyReport;
   /** The editor's own change function, so what GO writes is saved like anything typed. */
   editReport: (fn: (r: SurveyReport) => SurveyReport) => void;
+  /** The findings GO has just written, so the editor can bring them on screen. */
+  onFindings?: (ids: string[]) => void;
 }
 
 /** Asked once per session: whether the server side is set up. Null: could not ask (offline). */
@@ -40,8 +42,8 @@ const NOTE_MS = 8000;
  * Where the AI cannot run (no recording in this browser, not set up on the
  * server), the tap starts the older guided questions instead.
  */
-export function GoAssistant({ report, editReport }: Props) {
-  const go = useGo(report, editReport);
+export function GoAssistant({ report, editReport, onFindings }: Props) {
+  const go = useGo(report, editReport, onFindings);
   const guidedStart = useRef<(() => void) | null>(null);
   const [ready, setReady] = useState<boolean | null>(null);
   const [now, setNow] = useState(Date.now());

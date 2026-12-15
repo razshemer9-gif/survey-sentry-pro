@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Camera, Maximize2, Upload, X } from "lucide-react";
 import { fileToCompressedDataUrl } from "@/lib/image";
 import { Button } from "@/components/ui/button";
@@ -45,13 +45,24 @@ export function PhotoPicker({
   const galRef = useRef<HTMLInputElement>(null);
   /** A photo in the editor: one just picked, or the one already here. */
   const [editing, setEditing] = useState<{ src: string; fresh: boolean } | null>(null);
+  // Whether this picker is still on screen. A photo takes a moment to be
+  // made smaller, and in that moment its card can be folded or the editor
+  // turned to another step.
+  const onScreen = useRef(true);
+  useEffect(() => {
+    onScreen.current = true;
+    return () => { onScreen.current = false; };
+  }, []);
 
   async function handle(files?: FileList | null) {
     const picked = Array.from(files ?? []);
     if (picked.length === 0) return;
     const urls: string[] = [];
     for (const f of picked) urls.push(await fileToCompressedDataUrl(f));
-    if (editable && urls.length === 1) {
+    // The photo editor opens on a photo just taken — but only a picker that
+    // is still there can open it. One that has gone hands the photo over as
+    // it is, so that a photo taken is never a photo lost.
+    if (editable && urls.length === 1 && onScreen.current) {
       setEditing({ src: urls[0], fresh: true });
       return;
     }
