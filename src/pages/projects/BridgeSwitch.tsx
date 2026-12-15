@@ -1,5 +1,5 @@
 /**
- * The SHEMER Bridge switch (owner, 15.12.2026: "שאראה שזה כפתור שמוריד את השלטר של Shemer bridge").
+ * Shemer CAD on/off (owner, 15.12.2026: named "Shemer CAD", a plain on/off button).
  * On: after "אישור התחלת עבודה" the office PC starts drawing by itself. Off: it starts nothing new by itself;
  * the work waits until the switch is on again. Owner only (the database checks it too).
  */
@@ -29,11 +29,11 @@ export function BridgeSwitch() {
   const on = st.data.on;
 
   async function flip() {
-    if (on && !window.confirm("להוריד את השלטר של SHEMER Bridge?\n\nהמחשב במשרד לא יתחיל לשרטט לבד. עבודות יחכו עד שתעלה את השלטר שוב.")) return;
+    if (on && !window.confirm("לכבות את Shemer CAD?\n\nהמחשב במשרד לא יתחיל לשרטט לבד. עבודות יחכו עד שתדליק שוב.")) return;
     setBusy(true);
     try {
       await setBridgeLaunch(!on);
-      toast.success(on ? "השלטר של SHEMER Bridge ירד" : "השלטר של SHEMER Bridge עלה");
+      toast.success(on ? "Shemer CAD כבוי" : "Shemer CAD פועל");
       await qc.invalidateQueries({ queryKey: ["projects", "bridge_status"] });
     } catch (err) {
       toast.error(errorText(err));
@@ -49,13 +49,14 @@ export function BridgeSwitch() {
         disabled={busy}
         role="switch"
         aria-checked={on}
-        aria-label="השלטר של SHEMER Bridge"
-        className={cn("grid h-12 w-12 shrink-0 place-items-center rounded-full text-white", on ? "bg-emerald-600" : "bg-red-600")}
+        aria-label={on ? "כיבוי Shemer CAD" : "הדלקה Shemer CAD"}
+        className={cn("flex h-11 shrink-0 items-center gap-1.5 rounded-full px-4 text-sm font-bold text-white", on ? "bg-red-600" : "bg-emerald-600")}
       >
-        {busy ? <Loader2 className="h-5 w-5 animate-spin" /> : <Power className="h-6 w-6" />}
+        {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Power className="h-4 w-4" />}
+        {on ? "כיבוי" : "הדלקה"}
       </button>
       <div className="min-w-0 flex-1">
-        <p className="text-sm font-bold">השלטר של SHEMER Bridge: {on ? "למעלה (פועל)" : "למטה (כבוי)"}</p>
+        <p className="text-sm font-bold">Shemer CAD: {on ? "פועל" : "כבוי"}</p>
         <p className="text-xs text-muted-foreground">
           {on ? "אחרי אישור התחלת עבודה, המחשב במשרד מתחיל לשרטט לבד." : "המחשב במשרד לא מתחיל עבודה לבד. העבודות מחכות."}
           {" · "}{seenText(st.data.seen_at)}

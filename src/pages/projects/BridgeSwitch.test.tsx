@@ -17,9 +17,9 @@ describe("the SHEMER Bridge switch", () => {
   it("says plainly it is the bridge's switch, and turns it off after a confirm", async () => {
     vi.spyOn(window, "confirm").mockReturnValue(true);
     show();
-    expect(await screen.findByText(/השלטר של SHEMER Bridge: למעלה/)).toBeTruthy();
+    expect(await screen.findByText(/Shemer CAD: פועל/)).toBeTruthy();
     expect(screen.getByText(/מחובר עכשיו/)).toBeTruthy();
-    fireEvent.click(screen.getByRole("switch", { name: "השלטר של SHEMER Bridge" }));
+    fireEvent.click(screen.getByRole("switch", { name: "כיבוי Shemer CAD" }));
     await waitFor(() => expect(api.setBridgeLaunch).toHaveBeenCalledWith(false));
   });
   it("does nothing when the confirm is cancelled", async () => {
