@@ -4,7 +4,7 @@
 import jsPDF from "jspdf";
 import html2canvas from "html2canvas";
 import { isMobileDevice } from "./pdf";
-import { A4_H_MM, A4_W_MM, a4ContentHeightPx, computeSlices, keepWithNext, type NoBreakCard } from "./pdf-slices";
+import { A4_H_MM, A4_W_MM, a4ContentHeightPx, computeSlices, keepWithNext, openFrames, type FrameBox, type NoBreakCard } from "./pdf-slices";
 import { containRect, embeddable, withinSlice } from "./pdf-crisp";
 
 /**
@@ -312,6 +312,30 @@ export async function generateReportPdf(
     .filter((b) => b.bottom - b.top > 0.5);
   const noBreaks = keepWithNext([...marked, ...unmarked], keepers, PAGE_H);
 
+  // Framed boxes — tables, and bordered panels — which a page break closes
+  // and reopens: see openFrames in ./pdf-slices.
+  const elLeft = element.getBoundingClientRect().left;
+  const frames: FrameBox[] = [];
+  for (const el of Array.from(element.querySelectorAll<HTMLElement>("div, section, table, td, th"))) {
+    const r = el.getBoundingClientRect();
+    if (r.height < 8 || r.width < 40) continue;
+    const cs = getComputedStyle(el);
+    let rule: { color: string; width: number } | null = null;
+    const lw = parseFloat(cs.borderLeftWidth) || 0;
+    const rw = parseFloat(cs.borderRightWidth) || 0;
+    if (lw > 0 && rw > 0 && cs.borderLeftStyle !== "none" && cs.borderRightStyle !== "none") {
+      rule = { color: cs.borderLeftColor, width: lw };
+    } else if (el.tagName === "TABLE") {
+      // A table drawn by its cells' borders rather than its own.
+      const cell = el.querySelector<HTMLElement>("td, th");
+      const ccs = cell ? getComputedStyle(cell) : null;
+      const cw = ccs ? parseFloat(ccs.borderBottomWidth) || parseFloat(ccs.borderTopWidth) || 0 : 0;
+      if (ccs && cw > 0) rule = { color: parseFloat(ccs.borderBottomWidth) ? ccs.borderBottomColor : ccs.borderTopColor, width: cw };
+    }
+    if (!rule || /rgba\([^)]*,\s*0\)|transparent/.test(rule.color)) continue;
+    frames.push({ top: r.top - elTop, bottom: r.bottom - elTop, left: r.left - elLeft, right: r.right - elLeft, ...rule });
+  }
+
   // Positions of [data-pdf-page-break] elements — force a new page to start here.
   // A marker set to "soft" starts a page only if the part before it fitted one.
   const breakTops = (selector: string) => Array.from(element.querySelectorAll<HTMLElement>(selector))
@@ -328,7 +352,6 @@ export async function generateReportPdf(
   // the header and footer already out of the flow and before the page is
   // slid about, against the same top as the breaks above. One in the header
   // or footer stays in that band's picture.
-  const elLeft = element.getBoundingClientRect().left;
   const crisp = Array.from(element.querySelectorAll<HTMLImageElement>("img[data-pdf-crisp]"))
     .filter((img) => !img.closest("[data-pdf-page-header], [data-pdf-page-footer]"))
     .flatMap((img, n) => {
@@ -426,6 +449,17 @@ export async function generateReportPdf(
       const headPx = headerEl || i > 0 ? headerBandPx : 0; // see MARGIN_PX
       const offX = (sheet.width - drawW) / 2;
       ctx.drawImage(canvas, offX, headPx * k, drawW, drawH);
+
+      // Close what this sheet cuts through, and open what it continues.
+      const open = openFrames(frames, pageTop, pageTop + pageH);
+      const x0 = (sheet.width - drawW) / 2;
+      const rule = (f: FrameBox, atFoot: boolean) => {
+        const t = Math.max(1, Math.round(f.width * k * fit));
+        ctx.fillStyle = f.color;
+        ctx.fillRect(x0 + f.left * k * fit, atFoot ? headPx * k + drawH - t : headPx * k, (f.right - f.left) * k * fit, t);
+      };
+      open.top.forEach((f) => rule(f, false));
+      open.bottom.forEach((f) => rule(f, true));
 
       const imgData = sheet.toDataURL("image/jpeg", 0.95);
 
