@@ -664,3 +664,13 @@ export async function finalBlockers(projectId: string): Promise<Blocker[]> {
 export async function addMember(projectId: string, userId: string, role: "requester" | "field"): Promise<void> {
   await rpc<null>("add_member", { p_project: projectId, p_user: userId, p_role: role });
 }
+
+// ── The SHEMER Bridge switch (owner, 15.12.2026) ──
+export type BridgeStatus = { on: boolean; changed_at: string | null; seen_at: string | null };
+/** Owner only: is the office PC allowed to start drawing by itself, and when it was last seen. */
+export async function bridgeStatus(): Promise<BridgeStatus> {
+  return rpc<BridgeStatus>("bridge_status", {});
+}
+export async function setBridgeLaunch(on: boolean): Promise<void> {
+  await rpc<boolean>("set_bridge_launch", { p_on: on });
+}
