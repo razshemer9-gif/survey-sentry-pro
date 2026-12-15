@@ -122,6 +122,28 @@ export interface PdfOptions {
   download?: boolean;
 }
 
+/**
+ * html2canvas finds where a font's baseline sits by measuring a 1×1 image it
+ * puts beside a word, in a hidden box of its own at the end of the page. The
+ * app's base stylesheet makes every image a block, which pushes that image
+ * onto a line of its own and the measured baseline several pixels down — so
+ * all text was drawn lower than the box it belongs to. Inside a page that only
+ * looks slightly off (a tick box sits above its line); at a page break the
+ * last line was cut through, because the break is placed by the boxes.
+ *
+ * Only that measuring image is put back inline: the report's own images, and
+ * every image in the app, keep their layout.
+ */
+function fixTextBaseline() {
+  const ID = "pdf-text-baseline-fix";
+  if (document.getElementById(ID)) return;
+  const style = document.createElement("style");
+  style.id = ID;
+  style.textContent =
+    'body > div > img[width="1"][height="1"] { display: inline !important; }';
+  document.head.appendChild(style);
+}
+
 export async function generateReportPdf(
   element: HTMLElement | null,
   fileName: string,
@@ -135,6 +157,8 @@ export async function generateReportPdf(
     console.error("[PDF] printRef.innerHTML is empty");
     throw new Error("PDF element is empty");
   }
+
+  fixTextBaseline();
 
   const container = element.parentElement;
   if (!container) throw new Error("PDF element has no parent container");
