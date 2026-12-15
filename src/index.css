@@ -865,6 +865,45 @@ html.eng-ui:not(.dark) {
 .toolbar-action-primary:hover {
   background: hsl(0 0% 94%);
 }
+/* The editor's steps, under the toolbar. The step on screen is the filled
+   one — the same white as Save — and the others are outlines, so where you
+   are reads before any of the labels do. */
+.editor-step {
+  border: 1px solid hsl(0 0% 100% / 0.35);
+  background: hsl(0 0% 100% / 0.08);
+  color: hsl(0 0% 100% / 0.9);
+}
+.editor-step:hover {
+  background: hsl(0 0% 100% / 0.18);
+}
+.editor-step-active,
+.editor-step-active:hover {
+  border-color: #fff;
+  background: #fff;
+  color: hsl(214 70% 18%);
+  box-shadow: 0 1px 6px hsl(0 0% 0% / 0.25);
+}
+.editor-step-count {
+  background: hsl(0 0% 100% / 0.22);
+}
+.editor-step-active .editor-step-count {
+  background: hsl(214 70% 18% / 0.12);
+}
+/* A finding's number: the one thing that tells one finding's card from the
+   next, so it is a mark and not a caption. */
+.finding-number {
+  display: inline-grid;
+  place-items: center;
+  min-width: 1.75rem;
+  height: 1.75rem;
+  padding: 0 0.375rem;
+  border-radius: 0.5rem;
+  background: hsl(var(--destructive) / 0.12);
+  color: hsl(var(--destructive));
+  font-size: 0.875rem;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+}
 /* GO, the voice assistant, between the title and Save. Green, because it is
    the one button in the bar that sets something going. */
 .toolbar-go {

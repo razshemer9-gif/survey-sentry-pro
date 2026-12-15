@@ -2,7 +2,7 @@ import { reportDisplayNameOr } from "@/lib/report-name";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal, flushSync } from "react-dom";
 import { useNavigate, useParams } from "react-router-dom";
-import { AlertTriangle, ArrowRight, Camera, Check, ChevronDown, Download, RotateCcw, Eye, FileDown, Images, Loader2, Plus, RotateCw, Save, Search, Share2, Trash2, X } from "lucide-react";
+import { AlertTriangle, ArrowRight, Camera, Check, ChevronDown, ChevronLeft, Download, RotateCcw, Eye, FileDown, Images, Loader2, Plus, RotateCw, Save, Search, Share2, Trash2, X } from "lucide-react";
 import { v4 as uuid } from "uuid";
 import { toast } from "sonner";
 
@@ -97,6 +97,25 @@ function findingMatches(item: ChecklistItem, terms: string[]): boolean {
 }
 
 /** The standing clauses, folded: how many there are, and the way in. */
+/** The parts of the editor, shown one at a time. */
+type EditorStep = "details" | "findings" | "closing";
+
+/** What each report type calls the part after its findings; a type that is
+ *  not here has no such part. */
+const CLOSING_STEP_LABEL: Record<string, string> = {
+  accessibility: "סיכום",
+  general_safety: "אישורים וסיכום",
+  risk_survey: "אישורים",
+  element_stability: "תוצאה",
+  education_safety: "סיכום",
+  welfare_inspection: "אישורים וסיכום",
+  safety_controller: "חתימות",
+  accessibility_form_8: "חוות הדעת",
+  accessibility_form_8b: "חוות הדעת",
+  construction_ronit_farm: "הבדיקה",
+  playground_1498: "הבדיקה",
+};
+
 function ClausesFold({ count, onOpen }: { count: number; onOpen: () => void }) {
   return (
     <button
@@ -153,6 +172,14 @@ export default function ReportEditor() {
    * it is how this screen is being looked at, not something the report says.
    */
   const [openItems, setOpenItems] = useState<ReadonlySet<string>>(() => new Set());
+  /**
+   * The editor shows one step at a time — the details, the findings, the
+   * closing part — and not one long page of boxes that all look alike. The
+   * step chosen is held with the report it was chosen on, so opening another
+   * report starts from that report's own first step.
+   */
+  const [stepPick, setStepPick] = useState<{ id: string; step: EditorStep } | null>(null);
+  const stepDefault = useRef<{ id: string; step: EditorStep } | null>(null);
   const setItemOpen = (id: string, open: boolean) =>
     setOpenItems((prev) => {
       if (prev.has(id) === open) return prev;
@@ -704,6 +731,39 @@ export default function ReportEditor() {
   const foldable = isAccessibilityReport ? report.items.filter(isIncluded) : report.items;
   const allFoldableOpen = foldable.length > 0 && foldable.every((it) => openItems.has(it.id));
 
+  // ── The steps of this report's type ──
+  const st = report.surveyType ?? "accessibility";
+  const hasFindings = !["accessibility_form_8", "accessibility_form_8_event", "accessibility_form_8b", "construction_ronit_farm", "playground_1498"].includes(st);
+  const hasClosing = CLOSING_STEP_LABEL[st] !== undefined;
+  const named = reportDisplayNameOr(report, "") !== "";
+  const steps: { id: EditorStep; label: string; done?: boolean; count?: number }[] = [
+    { id: "details", label: "פרטים", done: named },
+    ...(hasFindings ? [{
+      id: "findings" as const,
+      label: st === "element_stability" ? "אלמנטים" : st === "risk_survey" ? "מפגעים" : st === "bus_stop_accessibility" ? "תחנות" : st === "safety_controller" ? "בדיקה" : "ממצאים",
+      count: st === "safety_controller" ? undefined
+        : st === "bus_stop_accessibility" ? busStops(report).length
+        : isAccessibilityReport ? report.items.filter(isIncluded).length : report.items.length,
+    }] : []),
+    ...(hasClosing ? [{ id: "closing" as const, label: CLOSING_STEP_LABEL[st] }] : []),
+  ];
+  const stepping = steps.length > 1;
+  // Where a report opens: on its details while it has no name yet, and on
+  // the work itself once it has. Decided once per report, so typing the
+  // name does not move the screen from under the keyboard.
+  if (stepDefault.current?.id !== report.id) {
+    stepDefault.current = { id: report.id, step: named && stepping ? steps[1].id : "details" };
+  }
+  const step: EditorStep = stepPick?.id === report.id ? stepPick.step : stepDefault.current.step;
+  const stepIndex = steps.findIndex((s) => s.id === step);
+  const nextStep = stepping ? steps[stepIndex + 1] : undefined;
+  const lastStep = !stepping || stepIndex === steps.length - 1;
+  const goStep = (to: EditorStep) => {
+    setStepPick({ id: report.id, step: to });
+    window.scrollTo({ top: 0 });
+  };
+  const stepClass = (s: EditorStep) => (!stepping || step === s ? "ds-stack" : "hidden");
+
   return (
     <>
     <AppShell hideNav>
@@ -751,12 +811,35 @@ export default function ReportEditor() {
         {saveStatus === "saved" && !pendingSync && <p className="mt-1 ps-11 text-[11px] opacity-80">✓ נשמר בענן — ניתן לצאת בבטחה</p>}
         {saveStatus === "saved" && pendingSync && <p className="mt-1 ps-11 text-[11px] text-amber-200">✓ נשמר במכשיר — ממתין לסנכרון לענן, ניתן לצאת בבטחה</p>}
         {saveStatus === "error" && <p className="mt-1 ps-11 text-[11px] text-red-200 font-semibold">⚠ שגיאה בשמירה — אל תצא עדיין</p>}
+        {/* The steps, pinned with the toolbar: where you are, what is
+            already filled in, and one tap to any other part. */}
+        {stepping && (
+          <nav className="mt-2 flex gap-1.5" aria-label="שלבי הדוח">
+            {steps.map((s) => (
+              <button
+                key={s.id}
+                type="button"
+                onClick={() => goStep(s.id)}
+                aria-current={step === s.id ? "step" : undefined}
+                data-testid={`editor-step-${s.id}`}
+                className={cn(
+                  "editor-step flex min-h-10 min-w-0 flex-1 items-center justify-center gap-1.5 rounded-lg px-2 text-[13px] font-bold transition-colors",
+                  step === s.id ? "editor-step-active" : "",
+                )}
+              >
+                <span className="truncate">{s.label}</span>
+                {s.done && <Check className="h-3.5 w-3.5 shrink-0" aria-label="מולא" />}
+                {s.count !== undefined && <span className="editor-step-count shrink-0 rounded-full px-1.5 text-[11px] tabular-nums">{s.count}</span>}
+              </button>
+            ))}
+          </nav>
+        )}
       </header>
 
-      <div className="ds-stack px-4 pt-4">
+      <div className={cn("px-4 pt-4", !stepping && "ds-stack")}>
 
         {/* COVER SECTION */}
-        <div className="ds-stack">
+        <div className={stepClass("details")}>
           {(() => {
             const isEdu = report.surveyType === "education_safety";
             const isWelfare = report.surveyType === "welfare_inspection";
@@ -1278,7 +1361,9 @@ export default function ReportEditor() {
         </div>
 
         {/* CHECKLIST SECTION */}
-        <div className="ds-stack pb-4">
+        <div className={cn("pb-4", !stepping && "ds-stack")}>
+          {hasFindings && (
+          <div className={stepClass("findings")}>
           {/* Form 8 doesn't use the generic findings/items list at all — its
               content lives in form8Requirements (Part D), rendered further
               below as its own dedicated section. */}
@@ -1512,7 +1597,7 @@ export default function ReportEditor() {
               return (
                 <div key={item.id} data-item-id={item.id} className="rounded-2xl border border-border border-r-4 border-r-[#c2410c] bg-card shadow-soft animate-fade-in overflow-hidden">
                   <div className="px-4 pt-3 pb-2 bg-muted/30 border-b border-border/60 flex items-center justify-between gap-2">
-                    <span className="text-xs font-semibold text-muted-foreground">מפגע {idx + 1}</span>
+                    <span className="min-w-0 flex-1"><span className="finding-number"><span className="sr-only">מפגע </span>{idx + 1}</span></span>
                     <div className="flex items-center gap-1.5">
                       <button onClick={() => moveItem(item.id, -1)} disabled={idx === 0} className="text-muted-foreground hover:text-foreground disabled:opacity-30 text-sm px-1" aria-label="הזז למעלה">▲</button>
                       <button onClick={() => moveItem(item.id, 1)} disabled={idx === report.items.length - 1} className="text-muted-foreground hover:text-foreground disabled:opacity-30 text-sm px-1" aria-label="הזז למטה">▼</button>
@@ -1727,14 +1812,14 @@ export default function ReportEditor() {
                           box. "לא נכלל בדוח" on every one of a template's
                           rows said the same thing the empty box does. */}
                       {included ? (
-                        <span className="text-xs font-semibold text-muted-foreground">ממצא {printedNumber}</span>
+                        <span className="finding-number"><span className="sr-only">ממצא </span>{printedNumber}</span>
                       ) : (
                         <span className="min-w-0 py-1 text-sm font-bold leading-snug text-foreground">{item.title || "ממצא ללא כותרת"}</span>
                       )}
                     </label>
                   ) : (
                     <>
-                    <span className="min-w-0 flex-1 text-xs font-semibold text-muted-foreground">ממצא {idx + 1}</span>
+                    <span className="min-w-0 flex-1"><span className="finding-number"><span className="sr-only">ממצא </span>{idx + 1}</span></span>
                     <button onClick={() => removeItem(item.id)} className="grid h-9 w-9 shrink-0 place-items-center text-muted-foreground hover:text-destructive" aria-label="מחק">
                       <Trash2 className="h-4 w-4" />
                     </button>
@@ -2147,7 +2232,11 @@ export default function ReportEditor() {
           )}
           </>
           )}
+          </div>
+          )}
 
+          {hasClosing && (
+          <div className={stepClass("closing")}>
           {/* Form 8 — חלק ג' (חוות הדעת), חלק ד' (14 דרישות), חלק ה' (אישור בעל העסק) */}
           {report.surveyType === "accessibility_form_8" && (() => {
             const requirements = report.form8Requirements?.length
@@ -3330,15 +3419,28 @@ export default function ReportEditor() {
             </Section>
           )}
 
+          </div>
+          )}
+
+          {/* On to the next step, at the foot of each one but the last. */}
+          {nextStep && (
+            <Button onClick={() => goStep(nextStep.id)} className="mt-6 w-full gap-2 rounded-xl font-bold" data-testid="editor-next-step">
+              המשך: {nextStep.label}
+              <ChevronLeft className="h-4 w-4" />
+            </Button>
+          )}
+
+          {lastStep && (
           <Button
             variant="outline"
             onClick={handleDownloadPhotos}
             disabled={zipping}
-            className="w-full gap-2 rounded-2xl text-xs text-muted-foreground"
+            className={cn("w-full gap-2 rounded-2xl text-xs text-muted-foreground", stepping && "mt-6")}
           >
             {zipping ? <Loader2 className="h-4 w-4 animate-spin" /> : <Images className="h-4 w-4" />}
             {zipping ? "יוצר קובץ..." : "שמור את כל התמונות למכשיר"}
           </Button>
+          )}
         </div>
       </div>
 
