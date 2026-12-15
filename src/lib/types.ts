@@ -1,7 +1,7 @@
 export type ComplianceStatus = "compliant" | "non_compliant" | "not_applicable" | "pending";
 
 // ── Survey types registry ──────────────────────────────────────────────────
-export type SurveyType = "accessibility" | "education_safety" | "general_safety" | "welfare_inspection" | "element_stability" | "risk_survey" | "accessibility_form_8" | "accessibility_form_8_event" | "bus_stop_accessibility" | "safety_controller";
+export type SurveyType = "accessibility" | "education_safety" | "general_safety" | "welfare_inspection" | "element_stability" | "construction_ronit_farm" | "risk_survey" | "accessibility_form_8" | "accessibility_form_8_event" | "accessibility_form_8b" | "bus_stop_accessibility" | "safety_controller" | "playground_1498";
 
 export interface SurveyTypeConfig {
   id: SurveyType;
@@ -54,6 +54,16 @@ export const SURVEY_TYPES: SurveyTypeConfig[] = [
     color: "#0f766e",
   },
   {
+    id: "construction_ronit_farm",
+    // The venue's own form (owner, 14.12.2026): the safety consultant's
+    // approval and the element stability report, in its wording.
+    label: "קונסטרוקציה- חוות רונית",
+    shortLabel: "קונסטרוקציה- חוות רונית",
+    pdfTitle: "אישור בטיחות ויציבות אלמנטים – חוות רונית",
+    filePrefix: "קונסטרוקציה-חוות-רונית",
+    color: "#0e7490",
+  },
+  {
     id: "risk_survey",
     label: "סקר סיכונים",
     shortLabel: "סיכונים",
@@ -63,8 +73,10 @@ export const SURVEY_TYPES: SurveyTypeConfig[] = [
   },
   {
     id: "accessibility_form_8",
-    label: 'טופס 8 – חוות דעת מורשה נגישות',
-    shortLabel: "טופס 8",
+    // Renamed at the owner's call (13.12.2026). Only the name on screen: the
+    // id, the PDF title and the file name are what filed reports carry.
+    label: "חוות דעת מורשה נגישות לאירוע המוני",
+    shortLabel: "מורשה נגישות — אירוע המוני",
     pdfTitle: "חוות דעת מורשה נגישות",
     filePrefix: "טופס-8-חוות-דעת-נגישות",
     color: "#7c3aed",
@@ -76,6 +88,16 @@ export const SURVEY_TYPES: SurveyTypeConfig[] = [
     pdfTitle: "חוות דעת מורשה נגישות — אירוע המוני",
     filePrefix: "טופס-8-אירוע-המוני",
     color: "#9333ea",
+  },
+  {
+    id: "accessibility_form_8b",
+    // טופס 8ב as the רשות רישוי עסקים gives it (owner, 13.12.2026): the
+    // business form, without the event rows accessibility_form_8 grew into.
+    label: "טופס 8 ב - אישור נגישות לרישוי עסקים",
+    shortLabel: "טופס 8ב — רישוי עסקים",
+    pdfTitle: "חוות דעת מורשה נגישות – רישוי עסקים",
+    filePrefix: "טופס-8ב-רישוי-עסקים",
+    color: "#6d28d9",
   },
   {
     id: "bus_stop_accessibility",
@@ -92,6 +114,16 @@ export const SURVEY_TYPES: SurveyTypeConfig[] = [
     pdfTitle: "טופס מנחה לבקר",
     filePrefix: "בקר-בטיחות",
     color: "#b91c1c",
+  },
+  {
+    id: "playground_1498",
+    // The certified inspector's certificate for playground equipment (owner,
+    // 14.12.2026). See lib/playground.
+    label: "מתקן משחקים- ת״י 1498",
+    shortLabel: "מתקן משחקים",
+    pdfTitle: "תעודת בדיקה – מתקני משחקים ת״י 1498",
+    filePrefix: "מתקן-משחקים-תי-1498",
+    color: "#be185d",
   },
 ];
 
@@ -150,6 +182,10 @@ export interface ChecklistItem {
   /** בקר בטיחות: the form's נושא the row stands under (title is its תת
    *  נושא). See lib/safety-controller. */
   topic?: string;
+  /** סקר נגישות מתו"ס ושירות: whether the finding was switched on for this
+   *  report. Only `false` leaves it out of the printed report; unset — every
+   *  finding written before the checkbox — is in. See lib/finding-selection. */
+  included?: boolean;
 }
 
 export interface ChecklistTemplate {
@@ -213,8 +249,10 @@ export interface SurveyReport {
   // clauses. Superseded by safetyClauses below, and kept because reports
   // written before the list could be edited still print from it.
   selectedClauses?: number[];
-  /** general_safety: the closing clauses as this report prints them, once
-   *  the consultant has edited the list. See lib/general-safety. */
+  /** general_safety: the closing clauses as this report prints them. Every
+   *  report started since 13.12.2026 carries its own copy from the moment it
+   *  is created; an older one has none and prints the legacy wording. Only
+   *  the owner changes it: see lib/clause-lock. */
   safetyClauses?: string[];
   /** general_safety: how long the approval holds — "YYYY-MM-DD" or
    *  "YYYY-MM-DDTHH:mm". An approval for one evening is as common as one
@@ -253,12 +291,38 @@ export interface SurveyReport {
   welfareInspectorPhone?: string;
   welfareInspectorEmail?: string;
   welfareInspectorYearsExperience?: string;
+  // ── קונסטרוקציה- חוות רונית (construction_ronit_farm) — see lib/ronit-farm.
+  // The inspector's name is elementInspectorName; the visit and inspection
+  // date is surveyDate; שם המזמין and מיקום are clientName and address.
+  ronitConsultantId?: string;       // ת"ז of the consultant, from their הגדרות
+  ronitConsultantPhone?: string;    // סלולארי, from their הגדרות
+  ronitPoliceTermsDate?: string;    // the day the police's terms were set
+  ronitCapacity?: string;           // תפוסת קהל מותרת — printed in two places
+  ronitTopicsOff?: number[];        // topics (0-based) that are NOT ticked; the two approvals follow their status instead
+  ronitBusinessNumber?: string;     // מספר העסק in אישור תוכניות; usually left empty (prints the form's dash)
+  // The two approvals: not relevant (the default), not received yet, or a number.
+  ronitElectricianStatus?: "not_relevant" | "pending" | "number";
+  ronitElectricianApproval?: string; // מס' אישור חשמלאי מוסמך / מהנדס חשמל
+  ronitGasStatus?: "not_relevant" | "pending" | "number";
+  ronitGasApproval?: string;        // מס' אישור טכנאי גז
+  // The structures and additions inspected. Each may carry a description and
+  // photographs; photoNotes and photoLarge ("הגדלה בדוח") run alongside
+  // photos (the note and the flag at a place belong to the photo there).
+  ronitElements?: { id: string; text: string; details?: string; photos?: string[]; photoNotes?: string[]; photoLarge?: boolean[] }[];
+  ronitStageCapacity?: string;      // תפוסת קהל על הבמה
+  ronitValidDates?: string;         // תוקף הבדיקה: the dates, as typed
+  ronitValidUntilHour?: string;     // ...and the hour it runs to ("HH:mm")
   // ── Element stability inspection (דוח בדיקת יציבות אלמנטים) ───────────────
   elementInspectorName?: string;   // שם הבודק
-  elementIntroText?: string;       // "בתאריך:" free text intro
+  elementIntroText?: string;       // the whole opening, typed by hand — replaces the automatic sentence
+  elementIntroDetail?: string;     // what was inspected: the end of the automatic opening (see composeElementIntro)
   elementNotes?: string;           // הערות (free text below the table)
   elementStabilityStatus?: "stable" | "unstable"; // המתקנים נמצאו יציבים/לא יציבים
   elementValidUntil?: string;      // date filled into the last default clause
+  // How long the approval holds: ticked "24 שעות" / "שנה מעת הבדיקה", or a
+  // date typed by hand. Unset on reports written before 13.12.2026, which
+  // print as they always did (see resolveElementValidity).
+  elementValidityMode?: "24h" | "year" | "date";
   // Editable list of fixed terms shown below the result (per-report override).
   // undefined ⇒ use ELEMENT_STABILITY_DEFAULT_TERMS.
   stabilityTerms?: string[];
@@ -266,6 +330,9 @@ export interface SurveyReport {
   // Findings themselves are the existing report.items — each uses only
   // photo (the hazard image) and fieldNotes (its short description).
   riskInspectorName?: string;        // שם עורך הדו"ח
+  // The fencing note is shared with general_safety since the risk survey
+  // stopped being offered. There it prints only when Enabled is true (off by
+  // default); in a risk survey it prints unless Enabled is false.
   riskFencingNote?: string;          // הנחיה בנושא גידור — free text, editable
   riskFencingNoteEnabled?: boolean;  // allows hiding the note entirely
   /**
@@ -276,6 +343,10 @@ export interface SurveyReport {
    * that reorders and removes them is the one people already know.
    */
   riskDisclaimers?: string[];
+  /** The report this one was duplicated from. Set by שכפול and read by the
+   *  database, which lets a copy keep its original's clauses and nothing
+   *  else: see supabase/clauses-lock. */
+  copiedFromId?: string;
   // ── Form 8 — חוות דעת מורשה נגישות (טופס 8) ────────────────────────────────
   // חלק א' — פרטי העסק (report-specific; never taken from the sample DOCX)
   form8LocalAuthority?: string;      // אל: רשות רישוי עסקים __
@@ -293,6 +364,10 @@ export interface SurveyReport {
   form8EventPhone?: string;          // טלפון
   form8EventCompanyId?: string;      // ח.פ
   form8Attendance?: string;          // מספר משתתפים / תפוסה
+  // "האירוע כולל מושבים". Unset reads as true — what every report written
+  // before the choice assumed. False leaves the adapted seats (row 6) out of
+  // the rows calculated from the audience figure (lib/form8-derived).
+  form8HasSeats?: boolean;
   form8LicenseItemNumber?: string;   // מס' פריט רישוי
   form8BusinessAddress?: string;     // כתובת העסק
   form8BusinessOwnerName?: string;   // בעל/ת העסק
@@ -311,6 +386,9 @@ export interface SurveyReport {
   form8OwnerDeclarationName?: string; // ברירת מחדל מ-form8BusinessOwnerName, ניתן לעריכה
   form8OwnerSignature?: string;       // dataURL, אופציונלי
   form8OwnerSignatureDate?: string;
+  // טופס 8ב (accessibility_form_8b) — חלק ד': התאמות נגישות לפי התקנות שאינן
+  // באחריות בעל העסק. Free rows, written by the מורשה; none prints "אין הערות".
+  form8bAdjustments?: { id: string; description: string; clause: string }[];
   // חלק ב' — פרטי מורשה נגישות: SNAPSHOT שהועתק מהגדרות היועץ (reportFormats.
   // accessibility_form_8) בעת יצירת הדוח — לעולם לא נקרא מחדש מההגדרות
   // החיות, כדי שדוחות ישנים לא ישתנו רטרואקטיבית אם היועץ יעדכן את פרטיו.
@@ -326,6 +404,7 @@ export interface SurveyReport {
   form8ServiceRegistrationNumber?: string;  // מס' רישום בפנקס — שירות
   form8ServiceRegistryName?: string;        // שם הפנקס — שירות
   form8ExpertSignature?: string;            // dataURL, snapshot
+  form8MatosSignature?: string;             // dataURL, snapshot — the מתו"ס stamp, when one is set
   // ── סקר נגישות תחנות אוטובוס — one or more stops. The rows checked are
   // report.items (see lib/bus-stop); address is the first stop's כתובת
   // התחנה, surveyDate the date signed beside the stamp, generalNotes the
@@ -358,6 +437,28 @@ export interface SurveyReport {
   /** The logo printed at the top: copied from this type's settings when
    *  the report is created, changeable at the bottom of the editor. */
   safetyControllerLogo?: string;            // dataURL
+  // ── מתקן משחקים- ת"י 1498 — see lib/playground. clientName is שם המזמין,
+  // address is מענו, placeName is where the facilities are installed (and
+  // the report's name), surveyDate the date of the inspection. ──
+  playCertificateSerial?: string;           // the serial after the date in "תעודת בדיקה מס'"
+  playInspectionKind?: string;              // unset: "בדיקת תחזוקה שנתית"
+  playManufacturer?: string;                // מתוצרת
+  playParts?: number[];                     // the parts of the standard tested (1..8); unset: 1, 7, 8
+  /** Unset follows the defects table — see playCompliant. */
+  playCompliance?: "compliant" | "non_compliant";
+  playAgeGroups?: string[];                 // of PLAY_AGE_GROUPS
+  playSurfaces?: string[];                  // of PLAY_SURFACES
+  playSurfaceSupplier?: string;             // ספק כיסוי השטח
+  /** True leaves out the note that the owner must keep the facility out of
+   *  use until it is repaired (clause 7.2 of part 7). */
+  playStopNoteOff?: boolean;
+  /** The facilities: "מתקן מס' N" is a row's place in the list. Photographs
+   *  as on ronitElements. */
+  playFacilities?: { id: string; text: string; details?: string; photos?: string[]; photoNotes?: string[]; photoLarge?: boolean[] }[];
+  /** The defects table. `text` is the defect, `facility` the number of the
+   *  facility it was found on, `clause` the clause of the standard. */
+  playDefects?: { id: string; text: string; facility?: string; clause?: string; severity?: "critical" | "severe" | "light"; details?: string; photos?: string[]; photoNotes?: string[]; photoLarge?: boolean[] }[];
+  playInspectorName?: string;               // from הגדרות, never typed: lib/report-identity
 }
 
 /** One stop of a bus-stop survey after the first — see lib/bus-stop. */
@@ -387,6 +488,9 @@ export interface SurveyReportFormat {
   licenseNumber?: string;
   certificationText?: string;
   signatureImage?: string; // dataURL — signature and/or stamp, combined into one image
+  /** נגישות and טופס 8: the מתו"ס stamp, printed when the report covers מתו"ס.
+   *  signatureImage is then the שירות stamp. */
+  matosSignatureImage?: string; // dataURL
   companyLogo?: string; // dataURL — overrides global logo for this survey type
   closingText?: string;
   legalNotes?: string;
@@ -401,6 +505,11 @@ export interface SurveyReportFormat {
   resultUnstableText?: string;       // override "המתקנים נמצאו לא יציבים"
   showFooter?: boolean;              // default true
   showSignature?: boolean;           // default true
+  // ── קונסטרוקציה- חוות רונית: what "פרטי יועץ בטיחות" adds to the person's
+  // own details. Unset prints the form's defaults — see lib/ronit-farm.
+  ronitProfession?: string;          // מקצוע; one of the form's five, or free text ("אחר")
+  ronitRegistry?: string;            // רשום בפנקס: הנדסאים / מהנדסים ואדריכלים
+  ronitRegistered?: boolean;         // כן / לא; default כן
   // ── Welfare inspection (מבדק משרד הרווחה) — what is particular to this
   // ministry's form and to nothing else. The inspector's name, identity
   // number, telephone, e-mail and years of experience are not here: they

@@ -1,21 +1,27 @@
 import { ConsultantSettings, getSurveyType, SurveyReport, SurveyReportFormat } from "@/lib/types";
+import { usesCredentials } from "@/lib/settings-types";
 import { formatCurrency, formatHebrewDate } from "@/lib/pdf";
-import { accessibilityBanner, accessibilityScopeLabel, accessibilityScopeOf, accessibilityTitle } from "@/lib/accessibility-scope";
+import { accessibilityBanner, accessibilityScopeLabel, accessibilityScopeOf, accessibilityTitle, scopeChecks } from "@/lib/accessibility-scope";
 import { EDU_INSPECTION_TABLE } from "@/lib/edu-inspection-table";
 import { FORM8_REQUIREMENTS } from "@/lib/form8-data";
 import { itemPhotoLarge, itemPhotoNotes, itemPhotos } from "@/lib/item-photos";
-import { anySignature } from "@/lib/report-signature";
+import { anySignature, matosSignature, stampsForScope } from "@/lib/report-signature";
+import { printedReport } from "@/lib/finding-selection";
 import { ISRAEL_STATE_EMBLEM, MOLSA_HEADER_LOGO } from "@/lib/welfare-logos";
 import {
   ELEMENT_STABILITY_FOOTER,
   ELEMENT_STABILITY_RESULT_STABLE,
   ELEMENT_STABILITY_RESULT_UNSTABLE,
-  ELEMENT_STABILITY_STABLE_ONLY_INDICES,
-  resolveStabilityTerms,
+  resolveElementIntro,
+  resolveElementValidity,
+  resolveStabilityTermList,
 } from "@/lib/element-stability";
 import { ELEMENT_STABILITY_HEADER_BANNER_APPROVAL, ELEMENT_STABILITY_HEADER_BANNER_SURVEY } from "@/lib/element-stability-banner";
+import { PLAYGROUND_HEADER_BANNER } from "@/lib/playground-banner";
+import { PLAY_BLANK, PLAY_EDITION, PLAY_INSPECTOR_ROLE, PLAY_PARTS, PLAY_SEVERITY_LABELS, PLAY_STANDARD, playCertificateNumber, playDate, playDefectRows, playFacilityRows, playKind, playParts, playSpecification, playText } from "@/lib/playground";
+import { RONIT_BLANK, RONIT_PROFESSIONS, RONIT_REGISTRIES, RONIT_STABILITY_TITLE, RONIT_TITLE, RONIT_VENUE, ronitConsultant, ronitElementRows, ronitPhotoRows, ronitSegments, ronitText, ronitValidity } from "@/lib/ronit-farm";
 import { GENERAL_SAFETY_HEADER_BANNER_APPROVAL, GENERAL_SAFETY_HEADER_BANNER_SURVEY } from "@/lib/general-safety-banner";
-import { formatValidUntil, safetyClauses, splitItems } from "@/lib/general-safety";
+import { formatValidUntil, safetyClauses, safetyFencingNote, splitItems } from "@/lib/general-safety";
 import { printableHazards, RISK_SURVEY_DEFAULT_FENCING_NOTE, RISK_SURVEY_SUBTITLE, riskApprovals, riskDisclaimers } from "@/lib/risk-survey";
 import { RISK_SURVEY_HEADER_BANNER } from "@/lib/risk-survey-banner";
 import { BUS_STOP_DIAGRAM, BUS_STOP_HEADER_BANNER } from "@/lib/bus-stop-assets";
@@ -134,13 +140,17 @@ function splitLarge(item: Parameters<typeof itemPhotos>[0] & { photoLarge?: bool
   return { regular: all.filter((p) => !p.large), enlarged: all.filter((p) => p.large) };
 }
 
+// data-pdf-page-header: the banner runs across the top of every sheet of the
+// PDF, not only the first — see lib/pdf-generate.
 const HeaderBanner = ({ src, alt = "" }: { src: string; alt?: string }) => (
-  <div style={{ width: "100%", height: BANNER_H, overflow: "hidden", display: "flex", alignItems: "center" }}>
+  <div data-pdf-page-header="" style={{ width: "100%", height: BANNER_H, overflow: "hidden", display: "flex", alignItems: "center" }}>
     <img src={src} alt={alt} crossOrigin="anonymous" style={{ width: "100%", display: "block" }} />
   </div>
 );
 
-export const PrintableReport = forwardRef<HTMLDivElement, Props>(({ report, settings }, ref) => {
+export const PrintableReport = forwardRef<HTMLDivElement, Props>(({ report: fullReport, settings }, ref) => {
+  // An accessibility survey prints only the findings switched on for it.
+  const report = printedReport(fullReport);
   const surveyConfig = getSurveyType(report.surveyType);
   const fmt = getFormat(settings, report);
   // The stamp this report signs with. A stamp set for this report type, or
@@ -158,9 +168,25 @@ export const PrintableReport = forwardRef<HTMLDivElement, Props>(({ report, sett
    * comes first.
    */
   const form8Stamp = report.form8ExpertSignature || settingsSignature;
+  /** The stamps a טופס 8 prints: the מתו"ס stamp when the building is
+   *  ticked, the שירות stamp when the service is, both for both — see
+   *  lib/report-signature. Ticked neither, the one stamp prints as before. */
+  const form8Stamps = stampsForScope(
+    { matos: !!report.form8BuildingApproved, service: !!report.form8ServiceApproved || !report.form8BuildingApproved },
+    form8Stamp,
+    report.form8MatosSignature || matosSignature(settings, "accessibility_form_8"),
+  );
+  /** The stamps the closing block of the general layout prints. A סקר
+   *  נגישות prints them by the certifications it covers (מתו"ס, שירות or
+   *  both); every other report prints its one stamp. */
+  const closingStamp = settingsSignature || report.signatureDataUrl;
+  const closingStamps = (report.surveyType ?? "accessibility") === "accessibility"
+    ? stampsForScope(scopeChecks(accessibilityScopeOf(report)), closingStamp, matosSignature(settings, "accessibility"))
+    : closingStamp ? [closingStamp] : [];
 
   // The closing clauses, as this report prints them — see lib/general-safety.
   const safetyClauseList = safetyClauses(report);
+  const safetyFencing = safetyFencingNote(report, RISK_SURVEY_DEFAULT_FENCING_NOTE);
   // Faults on one side, photographs that describe the place on the other.
   const { findings: reportFindings, documentation: reportDocumentation } = splitItems(report);
 
@@ -170,7 +196,11 @@ export const PrintableReport = forwardRef<HTMLDivElement, Props>(({ report, sett
     .reduce((sum, i) => sum + itemTotal(i), 0);
 
   const coverLogo = fmt.companyLogo || settings.logo;
-  const licNum = fmt.licenseNumber || settings.license;
+  // The company's own templates print neither: the stamp carries the name,
+  // the licence number and the certification. See usesCredentials.
+  const showCredentials = usesCredentials(report.surveyType);
+  const licNum = showCredentials ? fmt.licenseNumber || settings.license : "";
+  const roleLine = showCredentials ? fmt.professionalRole : undefined;
   const sigName = fmt.professionalName || report.signatureConsultantName || settings.consultantName;
   const isApproval = report.reportMode === "approval" ||
     (report.surveyType === "general_safety" && report.accessibilityComplianceStatus === "safe");
@@ -533,9 +563,13 @@ export const PrintableReport = forwardRef<HTMLDivElement, Props>(({ report, sett
           }}>
             <span />
             <span style={{ justifySelf: "center", lineHeight: 0 }}>
-              {form8Stamp && (
-                <img src={form8Stamp} alt="חותמת המורשה" data-pdf-crisp="" crossOrigin="anonymous"
-                  style={{ maxHeight: 92, maxWidth: 240, height: "auto", display: "block" }} />
+              {form8Stamps.length > 0 && (
+                <span style={{ display: "flex", alignItems: "flex-end", gap: 14 }}>
+                  {form8Stamps.map((src) => (
+                    <img key={src} src={src} alt="חותמת המורשה" data-pdf-crisp="" crossOrigin="anonymous"
+                      style={{ maxHeight: 92, maxWidth: form8Stamps.length > 1 ? 200 : 240, height: "auto", display: "block" }} />
+                  ))}
+                </span>
               )}
             </span>
             <span />
@@ -570,6 +604,206 @@ export const PrintableReport = forwardRef<HTMLDivElement, Props>(({ report, sett
               {"שם המורשה: "}<strong>{report.form8ExpertName || ""}</strong>{"          חתימת המורשה"}
             </div>
             <div style={{ fontSize: 13, marginTop: 18 }}>עודכן 24.05.2021</div>
+          </div>
+        </section>
+      </div>
+    );
+  }
+
+  // ── טופס 8ב: אישור נגישות לרישוי עסקים ─────────────────────────────────────
+  // The form as the רשות רישוי עסקים issues it (the owner's template,
+  // 13.12.2026): four parts, in its order and wording; this adds only the
+  // values in the blanks.
+  if (report.surveyType === "accessibility_form_8b") {
+    const ink = "#000000";
+    const shade = "#DEEAF6";
+    const line = `1px solid ${ink}`;
+    const date = (v?: string) => (v ? formatHebrewDate(v) : "");
+    const visitDate = date(report.surveyDate);
+    const opinionDate = date(report.form8OpinionDate || report.surveyDate);
+    const rows = (report.form8bAdjustments ?? []).filter((r) => r.description.trim() || r.clause.trim());
+
+    const Part = ({ children }: { children: React.ReactNode }) => (
+      <div data-pdf-keep-with-next="" style={{ fontSize: 19, fontWeight: 700, textAlign: "center", margin: "20px 0 10px" }}>{children}</div>
+    );
+    const Mark = ({ checked }: { checked?: boolean }) => (
+      <span style={{ display: "inline-block", width: 22, flexShrink: 0, fontWeight: 700, color: "#1f3fa8" }}>
+        {checked ? "V" : "☐"}
+      </span>
+    );
+    const Cell = ({ label, value, last }: { label: string; value?: string; last?: boolean }) => (
+      <div style={{ padding: "6px 8px", borderLeft: last ? "none" : line, fontSize: 14, minHeight: 58, boxSizing: "border-box" }}>
+        <div>{label}</div>
+        <div style={{ fontWeight: 700, marginTop: 3, whiteSpace: "pre-wrap" }}>{value || ""}</div>
+      </div>
+    );
+    const ExpertCell = ({ text, full }: { text: string; full?: boolean }) => (
+      <div style={{
+        padding: "8px 9px", borderLeft: full ? "none" : line, borderTop: line, background: shade,
+        fontSize: 15, ...(full ? { gridColumn: "1 / -1" } : {}),
+      }}>{text}</div>
+    );
+    const ExpertBlock = ({ rows: items }: { rows: string[] }) => (
+      <div data-pdf-no-break="" style={{ display: "grid", gridTemplateColumns: "1fr 1fr", border: line, borderTop: "none", marginBottom: 14 }}>
+        {items.map((t, i) => <ExpertCell key={i} text={t} full={i === 4} />)}
+      </div>
+    );
+    const th: React.CSSProperties = { border: line, padding: "6px 8px", fontWeight: 700, textAlign: "center", verticalAlign: "middle" };
+    const td: React.CSSProperties = { border: line, padding: "6px 8px", verticalAlign: "top", whiteSpace: "pre-wrap" };
+
+    return (
+      <div ref={ref} dir="rtl" lang="he"
+        style={{ width: "794px", background: "#ffffff", color: ink, fontFamily: 'Arial, "Segoe UI", Heebo, sans-serif' }}>
+        <section style={{ padding: "64px 96px 48px", lineHeight: 1.5, fontSize: 16 }}>
+          <div data-pdf-no-break="">
+            <div style={{ textAlign: "center" }}>אל: רשות רישוי עסקים <strong>{report.form8LocalAuthority || "______________"}</strong></div>
+            <div style={{ textAlign: "center", marginTop: 18 }}>
+              <div style={{ fontSize: 19, fontWeight: 700, textDecoration: "underline" }}>
+                הנדון: חוות דעת מורשה נגישות – התקיימות הוראות הנגישות בעסק
+              </div>
+              <div style={{ fontSize: 17, lineHeight: 1.4 }}>{'לפי סעיף 8ב לחוק רישוי עסקים, התשכ"ח- 1968'}</div>
+              <div style={{ fontSize: 17, lineHeight: 1.4 }}>לצורך מתן/ חידוש רישיון עסק</div>
+            </div>
+          </div>
+
+          <Part>{"חלק א' - פרטי העסק"}</Part>
+          <div data-pdf-no-break="">
+            <div style={{ marginBottom: 8 }}>
+              {"מס' תיק/בקשה לרישיון עסק   "}
+              <strong style={{ display: "inline-block", minWidth: 140, borderBottom: line, textAlign: "center" }}>{report.form8FileNumber || " "}</strong>
+            </div>
+            <div style={{ display: "grid", gridTemplateColumns: "1.4fr 0.8fr 1.4fr 1.2fr 1fr", border: line }}>
+              <Cell label="שם העסק:" value={report.form8BusinessName} />
+              <Cell label="מס' פריט:" value={report.form8LicenseItemNumber} />
+              <Cell label="כתובת העסק:" value={report.form8BusinessAddress} />
+              <Cell label="בעל/ת העסק:" value={report.form8BusinessOwnerName} />
+              <Cell label="ת.ז./ח.פ:" value={report.form8BusinessOwnerId} last />
+            </div>
+          </div>
+
+          <Part>{"חלק ב' - פרטי מורשה נגישות"}</Part>
+          <ExpertBlock rows={[
+            `שם המורשה שירות: ${report.form8ServiceExpertName || ""}`,
+            `מספר ת"ז: ${report.form8ServiceExpertId || ""}`,
+            `מס' רישום בפנקס הרשם: ${report.form8ServiceRegistrationNumber || ""}`,
+            `שם הפנקס: ${report.form8ServiceRegistryName || ""}`,
+            `כתובת: ${report.form8ExpertAddress || ""}`,
+            `מספר טלפון: ${report.form8ExpertPhone || ""}`,
+            `כתובת דוא"ל: ${report.form8ExpertEmail || ""}`,
+          ]} />
+          <ExpertBlock rows={[
+            `שם המורשה מתו"ס: ${report.form8ExpertName || ""}`,
+            `מספר ת"ז: ${report.form8ExpertId || ""}`,
+            `מס' רישום בפנקס הרשם: ${report.form8ExpertRegistrationNumber || ""}`,
+            `שם הפנקס: ${report.form8ExpertRegistryName || ""}`,
+            `כתובת: ${report.form8ExpertAddress || ""}`,
+            `מספר טלפון: ${report.form8ExpertPhone || ""}`,
+            `כתובת דוא"ל: ${report.form8ExpertEmail || ""}`,
+          ]} />
+
+          {/* Page 2 opens on חלק ג', so the opinion, its signature and the table
+              it leads to stand together, and page 1 ends after the מורשים. */}
+          <div data-pdf-page-break="" />
+          <Part>{"חלק ג' - חוות הדעת של מורשה הנגישות"}</Part>
+          <div data-pdf-no-break="">
+            <p style={{ margin: "0 0 10px" }}>בחוות דעת זו אני מאשר/ת כי מתקיימות בעסק (נא לסמן את המשבצות הרלבנטיות):</p>
+            <div style={{ display: "flex", gap: 6, marginBottom: 8 }}>
+              <Mark checked={report.form8BuildingApproved} />
+              <span>הוראות הנגישות החלות על העסק מכוח תקנות הנגישות לבניין קיים/ תקנות הנגישות לבניין חדש (לפי מועד קבלת ההיתר לבניין שבו ניתן השירות).</span>
+            </div>
+            <div style={{ display: "flex", gap: 6, marginBottom: 12 }}>
+              <Mark checked={report.form8ServiceApproved} />
+              <span>הוראות הנגישות החלות על העסק מכוח תקנות הנגישות לשירות.</span>
+            </div>
+            <p style={{ margin: 0 }}>
+              {"אני נותן/ת חוות דעת זו לאחר שביקרתי במקום בו ניתן השירות ביום "}
+              <strong>{visitDate || "__________"}</strong>
+            </p>
+            <p style={{ margin: 0 }}>ולאחר שווידאתי את התקיימותן של הוראות הנגישות שסומנו לעיל.</p>
+          <div style={{ marginTop: 18, display: "flex", alignItems: "flex-end", justifyContent: "space-between", gap: 24 }}>
+            <div>
+              <div style={{ display: "flex", alignItems: "flex-end", gap: 12, minHeight: 40 }}>
+                <strong>{report.form8ExpertName || report.form8ServiceExpertName || sigName || ""}</strong>
+                {form8Stamps.map((src) => (
+                  <img key={src} src={src} alt="חותמת המורשה" data-pdf-crisp="" crossOrigin="anonymous"
+                    style={{ maxHeight: 86, maxWidth: form8Stamps.length > 1 ? 190 : 240, height: "auto", display: "block" }} />
+                ))}
+              </div>
+              <div style={{ borderTop: line, marginTop: 4, paddingTop: 2, fontSize: 14 }}>שם + חתימת המורשה</div>
+            </div>
+            <div style={{ textAlign: "center" }}>
+              <div style={{ minWidth: 110, borderBottom: line, paddingBottom: 4, fontWeight: 700 }}>{opinionDate}</div>
+              <div style={{ fontSize: 14 }}>תאריך</div>
+            </div>
+          </div>
+          </div>
+
+          <Part>{"חלק ד' - התאמות נגישות בבניין קיים שאינן באחריות בעל העסק"}</Part>
+          <div data-pdf-no-break="" style={{ fontSize: 14, lineHeight: 1.7, marginBottom: 12 }}>
+            <div style={{ fontWeight: 700, textDecoration: "underline" }}>{"הנחיות למילוי חלק ד':"}</div>
+            <div>{"חלק ד' ימולא רק עבור עסק הנמצא בבניין ציבורי קיים, שבקשה להיתר להקמתו הוגשה לפני 1.8.2009."}</div>
+            <div>הטבלה מפרטת התאמות נגישות הנדרשות להשלמת רצף הנגישות מפתח העסק ועד לפתח הבניין, שאינן באחריות בעל העסק.</div>
+            <div>הטבלה תמולא בידי מורשה נגישות.</div>
+            <div>{'"התקנות" – תקנות שוויון זכויות לאנשים עם מוגבלות (התאמות נגישות למקום ציבורי שהוא בניין קיים), תשע"ב-2011.'}</div>
+          </div>
+          <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 14 }}>
+            <thead>
+              <tr data-pdf-keep-with-next="">
+                <th colSpan={3} style={{ ...th, background: shade }}>חוות דעת מורשה נגישות לעניין התאמות נגישות שאינו באחריות בעל העסק</th>
+              </tr>
+              <tr data-pdf-keep-with-next="">
+                <th style={{ ...th, width: 60 }}>{"מס' סידורי"}</th>
+                <th style={th}>התאמות נגישות נוספות לפי התקנות, הנדרשות להשלמת רצף הנגישות מפתח העסק ועד לפתח הבניין בו מצוי העסק, אשר לא בוצעו. ההתאמות המפורטות כאן אינן באחריות בעל העסק וביצוען מונע מתן אישור עסק</th>
+                <th style={{ ...th, width: 110 }}>{"מס' הסעיף בתקנות"}</th>
+              </tr>
+            </thead>
+            <tbody>
+              {rows.length ? rows.map((r, i) => (
+                <tr key={r.id} data-pdf-no-break="">
+                  <td style={{ ...td, textAlign: "center" }}>{i + 1}</td>
+                  <td style={td}>{r.description}</td>
+                  <td style={{ ...td, textAlign: "center" }}>{r.clause}</td>
+                </tr>
+              )) : (
+                <tr data-pdf-no-break="">
+                  <td style={{ ...td, textAlign: "center" }}>1</td>
+                  <td style={td}>אין הערות</td>
+                  <td style={td}></td>
+                </tr>
+              )}
+            </tbody>
+          </table>
+
+          <div data-pdf-no-break="" style={{ marginTop: 18, fontSize: 15, lineHeight: 1.7 }}>
+            <div style={{ fontWeight: 700, textDecoration: "underline" }}>{"אישור בעל העסק לעניין העברת הרשימה לחייב:"}</div>
+            <p style={{ margin: 0 }}>
+              {'אני הח"מ, '}
+              <strong>{report.form8OwnerDeclarationName || "__________________"}</strong>
+              {", בעל העסק שפרטיו מופיעים בחלק א' לעיל, מצהיר בזאת שהעברתי לחייב בביצוע נגישות את רשימת התאמות הנגישות הנוספות, המפורטות בטבלה שבסעיף 1 בחלק ד', ודרשתי ממנו לבצען."}
+            </p>
+            <div style={{ marginTop: 22, display: "flex", justifyContent: "space-between", alignItems: "flex-end" }}>
+              <div style={{ textAlign: "center" }}>
+                {/* The owner's own signature when one was added; otherwise the
+                    מורשה's stamp, as the owner asked (13.12.2026). */}
+                {report.form8OwnerSignature
+                  ? <img src={report.form8OwnerSignature} alt="חתימה" data-pdf-crisp="" crossOrigin="anonymous" style={{ maxHeight: 90, maxWidth: 260, display: "block" }} />
+                  : form8Stamps.length
+                  ? (
+                    <div style={{ display: "flex", gap: 8, justifyContent: "center" }}>
+                      {form8Stamps.map((src) => (
+                        <img key={src} src={src} alt="חותמת המורשה" data-pdf-crisp="" crossOrigin="anonymous"
+                          style={{ maxHeight: 86, maxWidth: form8Stamps.length > 1 ? 190 : 240, height: "auto", display: "block" }} />
+                      ))}
+                    </div>
+                  )
+                  : <div style={{ minWidth: 140, height: 30 }} />}
+                <div style={{ borderTop: line, minWidth: 140 }}>חתימה</div>
+              </div>
+              <div style={{ textAlign: "center" }}>
+                <div style={{ minWidth: 140, paddingBottom: 2 }}>{date(report.form8OwnerSignatureDate)}</div>
+                <div style={{ borderTop: line }}>תאריך</div>
+              </div>
+            </div>
           </div>
         </section>
       </div>
@@ -635,10 +869,10 @@ export const PrintableReport = forwardRef<HTMLDivElement, Props>(({ report, sett
         </div>
         {/* Beside the text rather than under it: stacked, the stamp only had the
             leftover strip at the foot of the page and came out unreadably small. */}
-        {form8Stamp && (
-          <img src={form8Stamp} alt="חותמת המורשה" data-pdf-crisp="" crossOrigin="anonymous"
-            style={{ maxHeight: 86, maxWidth: 260, height: "auto", display: "block", flexShrink: 0 }} />
-        )}
+        {form8Stamps.map((src) => (
+          <img key={src} src={src} alt="חותמת המורשה" data-pdf-crisp="" crossOrigin="anonymous"
+            style={{ maxHeight: 86, maxWidth: form8Stamps.length > 1 ? 210 : 260, height: "auto", display: "block", flexShrink: 0 }} />
+        ))}
       </div>
     );
 
@@ -765,7 +999,7 @@ export const PrintableReport = forwardRef<HTMLDivElement, Props>(({ report, sett
           </div>
 
           <div style={{ border: `1px solid ${accent}`, direction: "rtl", fontSize: 12 }}>
-            <div data-pdf-no-break="" style={{ display: "grid", gridTemplateColumns: "44px 2fr 1.3fr", background: "#f0f4ff", fontWeight: 700 }}>
+            <div data-pdf-keep-with-next="" data-pdf-no-break="" style={{ display: "grid", gridTemplateColumns: "44px 2fr 1.3fr", background: "#f0f4ff", fontWeight: 700 }}>
               <div style={{ padding: "8px 6px", textAlign: "center", borderLeft: `1px solid ${accent}` }}>מס'</div>
               <div style={{ padding: "8px 6px", textAlign: "center", borderLeft: `1px solid ${accent}` }}>
                 התאמות נגישות נוספות לפי התקנות, הנדרשות להשלמת רצף הנגישות מפתח העסק ועד לפתח הבניין בו מצוי העסק, אשר לא בוצעו
@@ -858,18 +1092,15 @@ export const PrintableReport = forwardRef<HTMLDivElement, Props>(({ report, sett
       </div>
     );
 
-    // Valid-until may carry a time part (datetime-local: "YYYY-MM-DDTHH:mm").
-    const formatValidUntil = (v?: string) => {
-      if (!v) return undefined;
-      const datePart = formatHebrewDate(v);
-      const timeMatch = v.match(/T(\d{2}:\d{2})/);
-      return timeMatch ? `${datePart} בשעה ${timeMatch[1]}` : datePart;
-    };
-    const validUntilText = formatValidUntil(report.elementValidUntil);
-    const terms = resolveStabilityTerms(
+    // How long the approval holds — 24 hours, a year, or until a date — and
+    // the terms that follow from it. See lib/element-stability.
+    const validity = resolveElementValidity(report);
+    const terms = resolveStabilityTermList(
       report.stabilityTerms ?? fmt.stabilityTermsDefault,
-      validUntilText,
-    );
+      validity,
+      report.elementStabilityStatus,
+    ).filter((t) => !t.hidden);
+    const introText = resolveElementIntro(report);
     const resultText = report.elementStabilityStatus === "unstable"
       ? (fmt.resultUnstableText || ELEMENT_STABILITY_RESULT_UNSTABLE)
       : (fmt.resultStableText || ELEMENT_STABILITY_RESULT_STABLE);
@@ -913,17 +1144,20 @@ export const PrintableReport = forwardRef<HTMLDivElement, Props>(({ report, sett
           <CoverLine label="שם הבודק" value={inspectorName} />
           <CoverLine label="מיקום" value={report.address} />
           <CoverLine label="תאריך הבדיקה" value={report.surveyDate ? formatHebrewDate(report.surveyDate) : ""} />
-          <CoverLine label={isElementApproval ? "תוקף האישור" : "תוקף הבדיקה"} value={validUntilText} />
+          <CoverLine label={isElementApproval ? "תוקף האישור" : "תוקף הבדיקה"} value={validity.coverText} />
 
-          {report.elementIntroText && (
+          {introText && (
             <div style={{ marginTop: 14, fontSize: 14, lineHeight: 1.8, whiteSpace: "pre-wrap", direction: "rtl" }}>
-              <span style={{ fontWeight: 700 }}>הקדמה: </span>{report.elementIntroText}
+              <span style={{ fontWeight: 700 }}>הקדמה: </span>{introText}
             </div>
           )}
 
-          {/* 3. Elements table — container may span pages; individual rows never split */}
-          <div style={{ marginTop: 22, border: `1px solid ${accent}`, direction: "rtl", fontSize: 13 }}>
-            <div data-pdf-no-break="" style={{ display: "grid", gridTemplateColumns: "60px 1.6fr 1fr", background: "#eff6ff", fontWeight: 800 }}>
+          {/* 3. Elements table — container may span pages; individual rows never split.
+              Every row draws its own top and bottom line, so where the table
+              runs onto another sheet it closes at the foot of one and opens at
+              the head of the next, instead of being left open (owner, 14.12.2026). */}
+          <div style={{ marginTop: 22, borderLeft: `1px solid ${accent}`, borderRight: `1px solid ${accent}`, direction: "rtl", fontSize: 13 }}>
+            <div data-pdf-keep-with-next="" data-pdf-no-break="" style={{ display: "grid", gridTemplateColumns: "60px 1.6fr 1fr", background: "#eff6ff", fontWeight: 800, borderTop: `1px solid ${accent}`, borderBottom: `1px solid ${accent}` }}>
               <div style={{ padding: "8px 6px", borderLeft: `1px solid ${accent}`, textAlign: "center" }}>מס׳ סד׳</div>
               <div style={{ padding: "8px 6px", borderLeft: `1px solid ${accent}`, textAlign: "center" }}>תיאור האלמנט / תמונה</div>
               <div style={{ padding: "8px 6px", textAlign: "center" }}>תקין / לא תקין</div>
@@ -936,7 +1170,7 @@ export const PrintableReport = forwardRef<HTMLDivElement, Props>(({ report, sett
               const { regular, enlarged } = splitLarge(item);
               const photos = regular.map((p) => p.src);
               return (
-                <div key={item.id} data-pdf-no-break={enlarged.length > 1 ? undefined : ""} style={{ display: "grid", gridTemplateColumns: "60px 1.6fr 1fr", borderTop: `1px solid ${accent}` }}>
+                <div key={item.id} data-pdf-no-break={enlarged.length > 1 ? undefined : ""} style={{ display: "grid", gridTemplateColumns: "60px 1.6fr 1fr", borderTop: i === 0 ? undefined : `1px solid ${accent}`, borderBottom: `1px solid ${accent}` }}>
                   <div style={{ padding: "10px 6px", borderLeft: `1px solid ${accent}`, textAlign: "center", fontWeight: 700, color: accent, gridRow: enlarged.length ? "span 2" : undefined }}>{i + 1}</div>
                   <div style={{ padding: "10px 10px", borderLeft: `1px solid ${accent}` }}>
                     {item.title && (
@@ -948,9 +1182,14 @@ export const PrintableReport = forwardRef<HTMLDivElement, Props>(({ report, sett
                         gridTemplateColumns: photos.length === 1 ? "1fr" : "1fr 1fr",
                         gap: 6,
                       }}>
+                        {/* A lone photo is held to a moderate height: at the
+                            full width of the column one row took most of a
+                            sheet and pushed the next onto another. */}
                         {photos.map((p, j) => (
                           <img key={j} src={p} alt={item.title || `אלמנט ${i + 1}`} crossOrigin="anonymous"
-                            style={{ width: "100%", height: "auto", display: "block", borderRadius: 6, border: "1px solid #e2e8f0" }} />
+                            style={photos.length === 1
+                              ? { maxWidth: "100%", maxHeight: 250, width: "auto", height: "auto", display: "block", justifySelf: "center", borderRadius: 6, border: "1px solid #e2e8f0" }
+                              : { width: "100%", height: "auto", display: "block", borderRadius: 6, border: "1px solid #e2e8f0" }} />
                         ))}
                       </div>
                     )}
@@ -984,10 +1223,12 @@ export const PrintableReport = forwardRef<HTMLDivElement, Props>(({ report, sett
             <h3 style={{ fontSize: 18, fontWeight: 800, color: accent, margin: "0 0 10px" }}>
               {resultText}
             </h3>
-            {/* When 'unstable', omit the stable-only clauses (1,3,4,8); keep the rest. */}
+            {/* When 'unstable', the stable-only clauses (1,3,4,8) are left out,
+                and so is a validity clause the chosen period makes moot; the
+                rest are numbered as printed. */}
             <div style={{ direction: "rtl" }}>
               {terms
-                .filter((_, i) => report.elementStabilityStatus !== "unstable" || !ELEMENT_STABILITY_STABLE_ONLY_INDICES.includes(i))
+                .map((t) => t.text)
                 .map((t, i) => (
                   <div key={i} style={{ display: "flex", alignItems: "flex-start", gap: 8, marginBottom: 6, fontSize: 13, lineHeight: 1.7 }}>
                     <span style={{ flexShrink: 0, fontWeight: 700, minWidth: 20, textAlign: "right", color: accent }}>{i + 1}.</span>
@@ -1015,6 +1256,523 @@ export const PrintableReport = forwardRef<HTMLDivElement, Props>(({ report, sett
             can span the full page width instead of stopping at the
             section's side padding. */}
         {showFooter && <ElementFooter />}
+      </div>
+    );
+  }
+
+  // ── מתקן משחקים- ת"י 1498 ─────────────────────────────────────────────────
+  //
+  // The certified inspector's certificate in the house style of the current
+  // reports: the company banner across the top of every sheet, with the kind
+  // of inspection and the certificate's number under it, framed tables in
+  // the house blue, and the company's footer. The order and the words are
+  // the certificate's; see lib/playground.
+  if (report.surveyType === "playground_1498") {
+    const accent = "#1e3a8a";
+    const rule = `1px solid ${accent}`;
+    const footer = ELEMENT_STABILITY_FOOTER;
+    const text = playText(report);
+    const chosenParts = playParts(report);
+    const facilities = playFacilityRows(report);
+    const defects = playDefectRows(report);
+    const inspectorName = report.playInspectorName || sigName;
+    const stamp = report.signatureDataUrl || settingsSignature;
+    const certNumber = playCertificateNumber(report);
+    const defectCols = "40px 70px 1fr 84px 74px";
+    const th: React.CSSProperties = { padding: "8px 4px", textAlign: "center" };
+    const td: React.CSSProperties = { padding: "8px 8px", lineHeight: 1.55, whiteSpace: "pre-wrap", unicodeBidi: "plaintext", overflowWrap: "anywhere" };
+
+    const Heading = ({ children }: { children: React.ReactNode }) => (
+      <h2 data-pdf-keep-with-next="" style={{ fontSize: 18, fontWeight: 800, color: accent, margin: "13px 0 6px", textAlign: "center" }}>{children}</h2>
+    );
+    // A framed block of full-width rows, each under the rule of the one before.
+    const Frame = ({ children, keep = true }: { children: React.ReactNode; keep?: boolean }) => (
+      <div data-pdf-no-break={keep ? "" : undefined} style={{ borderRight: rule, borderLeft: rule, borderBottom: rule }}>{children}</div>
+    );
+    const Row = ({ children, band, style }: { children: React.ReactNode; band?: boolean; style?: React.CSSProperties }) => (
+      <div style={{ padding: "5px 12px", borderTop: rule, fontSize: 13.5, lineHeight: 1.6, ...(band && { background: "#eff6ff", fontWeight: 800 }), ...style }}>{children}</div>
+    );
+    const Detail = ({ label, value, divider, span }: { label: string; value?: string; divider?: boolean; span?: boolean }) => (
+      <div style={{ padding: "5px 12px", borderTop: rule, borderLeft: divider ? rule : undefined, gridColumn: span ? "1 / -1" : undefined, fontSize: 13.5, lineHeight: 1.6 }}>
+        <span style={{ fontWeight: 700 }}>{label}: </span>
+        <span style={{ unicodeBidi: "plaintext" }}>{value?.trim() || PLAY_BLANK}</span>
+      </div>
+    );
+    const Numbered = ({ items }: { items: string[] }) => (
+      <>
+        {items.map((t, i) => (
+          <Row key={i} style={{ display: "flex", alignItems: "flex-start", gap: 8, fontSize: 13, padding: "3px 12px", ...(i > 0 && { borderTop: "1px solid #cbd5e1" }) }}>
+            <span style={{ flexShrink: 0, fontWeight: 700, minWidth: 20, color: accent }}>{i + 1}.</span>
+            <span style={{ flex: 1, unicodeBidi: "plaintext" }}>{t}</span>
+          </Row>
+        ))}
+      </>
+    );
+    const Photos = ({ photos, alt }: { photos: { src: string; note: string; large: boolean }[]; alt: string }) => {
+      if (photos.length === 0) return null;
+      // A photograph marked "הגדלה בדוח" takes a row of its own; the others
+      // share rows two by two, as on the certificate.
+      const regular = photos.filter((p) => !p.large).length;
+      return (
+        <div style={{ display: "grid", gridTemplateColumns: regular === 1 ? "1fr" : "1fr 1fr", gap: 10, marginTop: 10 }}>
+          {photos.map((p, j) => (
+            <div key={j} data-pdf-no-break="" data-play-photo={p.large ? "large" : "regular"} style={p.large ? { gridColumn: "1 / -1" } : undefined}>
+              <LargePhoto src={p.src} alt={`${alt} ${j + 1}`} radius={6} maxHeight={p.large ? undefined : regular === 1 ? 300 : 230} />
+              {p.note && (
+                <div style={{ marginTop: 4, fontSize: 12.5, lineHeight: 1.5, color: "#334155", whiteSpace: "pre-wrap", unicodeBidi: "plaintext", textAlign: "center" }}>{p.note}</div>
+              )}
+            </div>
+          ))}
+        </div>
+      );
+    };
+
+    return (
+      <div ref={ref} dir="rtl" lang="he" data-pdf-page-numbers=""
+        style={{ width: "794px", background: "#ffffff", color: "#0f172a", fontFamily: "Heebo, Assistant, sans-serif" }}>
+        {/* The banner, and under it the kind of inspection and the
+            certificate's number — together across the top of every sheet,
+            so a loose page still says which certificate it belongs to. */}
+        <div data-pdf-page-header="">
+          <div style={{ width: "100%", height: BANNER_H, overflow: "hidden", display: "flex", alignItems: "center" }}>
+            <img src={PLAYGROUND_HEADER_BANNER} alt='מתקן משחקים – ת"י 1498' crossOrigin="anonymous" style={{ width: "100%", display: "block" }} />
+          </div>
+          <div data-play-certificate="" style={{ padding: "8px 48px 0", display: "flex", justifyContent: "space-between", alignItems: "baseline", fontSize: 14.5, fontWeight: 800, color: accent }}>
+            <span>{playKind(report)}</span>
+            <span>תעודת בדיקה מס' <span dir="ltr">{certNumber}</span></span>
+          </div>
+          <div style={{ margin: "6px 48px 0", height: 2, background: accent, borderRadius: 1 }} />
+        </div>
+        <section style={{ padding: "0 48px 28px", display: "flow-root" }}>
+          <Heading>פרטי ההזמנה</Heading>
+          <div data-pdf-no-break="" style={{ display: "grid", gridTemplateColumns: "1fr 1fr", borderRight: rule, borderLeft: rule, borderBottom: rule }}>
+            <Detail span label="שם המזמין" value={report.clientName} />
+            <Detail label="מענו" value={report.address} divider />
+            <Detail label="תאריך הבדיקה" value={playDate(report.surveyDate).replace(/\//g, ".")} />
+            <div style={{ gridColumn: "1 / -1", padding: "5px 12px", borderTop: rule, fontSize: 13.5, lineHeight: 1.6 }}>במסגרת {playKind(report)}</div>
+          </div>
+
+          <Heading>מפרט הבדיקה</Heading>
+          <Frame>
+            <Row>{playSpecification(report).map((l, i) => <div key={i} style={{ unicodeBidi: "plaintext" }}>{l}</div>)}</Row>
+          </Frame>
+
+          <Heading>מהות הבדיקה</Heading>
+          <Frame>
+            <Row band>בדיקה בהתאם לדרישות התקן {PLAY_STANDARD} מהדורה {PLAY_EDITION} – בחלקים המפורטים להלן:</Row>
+            {/* Only the parts ticked for this site: a part whose kind of
+                facility the branch does not have is not on the certificate
+                at all (owner, 14.12.2026). */}
+            <div style={{ borderTop: rule, padding: "4px 12px" }}>
+              {PLAY_PARTS.filter((p) => chosenParts.includes(p.part)).map((p) => (
+                <div key={p.part} data-play-part={p.part} style={{ padding: "1px 0", fontSize: 13, lineHeight: 1.5, fontWeight: 700 }}>
+                  חלק {p.part} – "{p.title}".
+                </div>
+              ))}
+              {chosenParts.length === 0 && <div style={{ fontSize: 13 }}>{PLAY_BLANK}</div>}
+            </div>
+          </Frame>
+          <div data-pdf-no-break="" style={{ marginTop: 10, padding: "6px 12px", background: "#eff6ff", borderRight: `4px solid ${accent}`, fontSize: 13, lineHeight: 1.55, fontWeight: 700 }}>
+            <div>אין להשתמש בתעודה זו אלא במלואה, על כל דפיה הממוספרים.</div>
+            <div>תוצאות הבדיקה מתייחסות רק לפריטים שנבדקו!</div>
+          </div>
+
+          {/* Two frames, each kept whole: with no defects both stand on
+              the first sheet, as on the certificate; with the two notes
+              that defects add, the notes open the second. */}
+          <Heading>סיכום</Heading>
+          <Frame>
+            <Numbered items={text.summary} />
+          </Frame>
+          <Heading>הערות</Heading>
+          <Frame>
+            <Numbered items={text.notes} />
+          </Frame>
+
+          {/* ── The facilities ── */}
+          <Heading>תיאור המתקנים</Heading>
+          {facilities.length === 0 && <Frame><Row>{PLAY_BLANK}</Row></Frame>}
+          {facilities.map((f) => (
+            <div key={f.number} data-play-facility="" style={{ marginBottom: 20 }}>
+              <div data-pdf-keep-with-next="" data-pdf-no-break="" style={{ border: rule, background: "#eff6ff", padding: "8px 12px", fontSize: 14, lineHeight: 1.55, color: accent, fontWeight: 800 }}>
+                <div>מתקן מס' {f.number}</div>
+                {f.text && <div style={{ whiteSpace: "pre-wrap", unicodeBidi: "plaintext" }}>{f.text}</div>}
+              </div>
+              {f.details && (
+                <div style={{ padding: "8px 12px 0", fontSize: 13.5, lineHeight: 1.6 }}>
+                  {/* A line that ends with a colon heads the lines under it
+                      ("קומה ראשונה:"), as the certificate's floors do. */}
+                  {f.details.split("\n").map((line, i) => {
+                    const heading = /[:：]\s*$/.test(line);
+                    return (
+                      <div key={i} style={{ minHeight: "1em", unicodeBidi: "plaintext", ...(heading && { fontWeight: 800, color: accent, marginTop: i ? 8 : 0 }) }}>
+                        {heading ? line.replace(/[:：]\s*$/, "") : line}
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+              <Photos photos={f.photos} alt={`מתקן ${f.number}`} />
+            </div>
+          ))}
+
+          {/* ── The defects, classified ── */}
+          {defects.length > 0 && <Heading>טבלת סיווג הפגמים</Heading>}
+          {defects.length === 0 ? (
+            // The heading and the one line under it, kept on one sheet.
+            <div data-pdf-no-break="">
+              <Heading>טבלת סיווג הפגמים</Heading>
+              <div data-play-no-defects="" style={{ border: rule, padding: "8px 12px", fontSize: 13.5, textAlign: "center", fontWeight: 700 }}>לא נמצאו פגמים.</div>
+            </div>
+          ) : (
+            <div style={{ borderRight: rule, borderLeft: rule, borderBottom: rule, fontSize: 13 }}>
+              <div data-pdf-keep-with-next="" data-pdf-no-break="" style={{ display: "grid", gridTemplateColumns: defectCols, background: "#eff6ff", fontWeight: 800, borderTop: rule }}>
+                <div style={{ ...th, borderLeft: rule }}>מס'</div>
+                <div style={{ ...th, borderLeft: rule }}>מתקן מס'</div>
+                <div style={{ ...th, borderLeft: rule }}>תיאור הפגם</div>
+                <div style={{ ...th, borderLeft: rule }}>סעיף בתקן</div>
+                <div style={th}>סיווג</div>
+              </div>
+              {defects.map((d, i) => (
+                <div key={i} data-play-defect={d.severity} data-pdf-no-break={d.photos.length > 2 ? undefined : ""} style={{ borderTop: rule }}>
+                  <div style={{ display: "grid", gridTemplateColumns: defectCols }}>
+                    <div style={{ ...td, borderLeft: rule, textAlign: "center", fontWeight: 700, color: accent }}>{i + 1}</div>
+                    <div style={{ ...td, borderLeft: rule, textAlign: "center" }}>{d.facility}</div>
+                    <div style={{ ...td, borderLeft: rule }}>{d.text}</div>
+                    <div style={{ ...td, borderLeft: rule, textAlign: "center" }}>{d.clause}</div>
+                    <div style={{ ...td, textAlign: "center", fontWeight: 800, color: d.severity === "light" ? "#0f172a" : "#b91c1c" }}>
+                      {PLAY_SEVERITY_LABELS[d.severity]}
+                    </div>
+                  </div>
+                  {d.photos.length > 0 && (
+                    <div style={{ padding: "0 10px 10px", borderTop: "1px solid #cbd5e1" }}><Photos photos={d.photos} alt={`פגם ${i + 1}`} /></div>
+                  )}
+                </div>
+              ))}
+            </div>
+          )}
+
+          {/* The certified inspector's stamp, name and registration, and the
+              date, closing the certificate. */}
+          <div data-pdf-no-break="" style={{ marginTop: 36, display: "flex", justifyContent: "space-between", alignItems: "flex-end", fontSize: 13 }}>
+            <div style={{ color: "#334155", paddingBottom: 4 }}>
+              <span style={{ fontWeight: 700 }}>תאריך: </span>{playDate(report.surveyDate).replace(/\//g, ".")}
+            </div>
+            <div style={{ textAlign: "center", minWidth: 200 }}>
+              {stamp
+                ? <img src={stamp} alt="חתימה וחותמת" data-pdf-crisp="" crossOrigin="anonymous" style={{ maxHeight: 96, maxWidth: 240, height: "auto", display: "block", margin: "0 auto" }} />
+                : <div style={{ height: 56 }} />}
+              <div data-play-inspector="" style={{ borderTop: "1px solid #0f172a", marginTop: 4, paddingTop: 4, fontSize: 13, lineHeight: 1.5 }}>
+                <div style={{ fontWeight: 700 }}>{PLAY_INSPECTOR_ROLE}</div>
+                <div>{inspectorName}</div>
+                {fmt.licenseNumber && <div>מ.ר <span dir="ltr">{fmt.licenseNumber}</span></div>}
+              </div>
+            </div>
+          </div>
+        </section>
+
+        {/* The company's details at the foot of every sheet — the same
+            footer as the element-stability report, opening with room for
+            the page number (see lib/pdf-generate). */}
+        <div data-pdf-page-footer="" style={{ direction: "rtl", padding: "22px 0 12px", boxSizing: "border-box" }}>
+          <div style={{ height: 3, background: "#2f5eb3", borderRadius: 2, marginBottom: 8 }} />
+          <div style={{ textAlign: "center", fontSize: 12, color: "#0f172a", lineHeight: 1.9 }}>
+            <div style={{ fontWeight: 700 }}>{footer.company}{footer.phone ? `, נייד : ${footer.phone}` : ""}</div>
+            <div>
+              <span style={{ fontWeight: 700 }}>דוא"ל: </span>
+              <span style={{ color: "#1d4ed8", textDecoration: "underline" }}>{footer.email}</span>
+              {footer.website ? (
+                <>
+                  {"   אתר : "}
+                  <span style={{ color: "#1d4ed8", textDecoration: "underline" }}>{footer.website}</span>
+                </>
+              ) : null}
+            </div>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  // ── קונסטרוקציה- חוות רונית ───────────────────────────────────────────────
+  //
+  // The venue's form in the house style of the stability report: its banner
+  // and its footer, the consultant's approval on the first page, and the
+  // element stability report — with the consultant's closing clauses and
+  // the stamp — from the second. The words are the form's; see
+  // lib/ronit-farm.
+  if (report.surveyType === "construction_ronit_farm") {
+    const accent = "#1e3a8a";
+    const footer = ELEMENT_STABILITY_FOOTER;
+    const text = ronitText(report, {
+      visitDate: report.surveyDate ? formatHebrewDate(report.surveyDate) : undefined,
+      policeDate: report.ronitPoliceTermsDate ? formatHebrewDate(report.ronitPoliceTermsDate) : undefined,
+    }, { mark: true });
+    const validity = ronitValidity(report);
+    const consultant = ronitConsultant(fmt);
+    const elements = ronitElementRows(report);
+    // Whoever wrote the report: the name their הגדרות gave it.
+    const inspectorName = report.elementInspectorName || sigName;
+    const stamp = report.signatureDataUrl || settingsSignature;
+    const dateText = report.surveyDate ? formatHebrewDate(report.surveyDate) : "";
+
+    const Heading = ({ children, first }: { children: React.ReactNode; first?: boolean }) => (
+      <h1 style={{ fontSize: 19, fontWeight: 800, color: accent, textAlign: "center", textDecoration: "underline", margin: first ? "0 0 9px" : "0 0 8px" }}>
+        {children}
+      </h1>
+    );
+    const SubHeading = ({ children }: { children: React.ReactNode }) => (
+      <h3 data-pdf-keep-with-next="" style={{ fontSize: 14.5, fontWeight: 800, color: accent, textDecoration: "underline", margin: "10px 0 4px" }}>
+        {children}
+      </h3>
+    );
+    // Whatever was typed into the report prints in bold, so that it stands
+    // out from the form's fixed wording; a date is underlined as well
+    // (owner, 14.12.2026).
+    const enteredStyle: React.CSSProperties = { fontWeight: 800 };
+    const dateStyle: React.CSSProperties = { fontWeight: 800, textDecoration: "underline", textUnderlineOffset: 2 };
+    const Rich = ({ text: t }: { text: string }) => (
+      <>
+        {ronitSegments(t).map((s, i) => s.entered
+          ? <span key={i} data-ronit-entered={s.date ? "date" : "value"} style={s.date ? dateStyle : enteredStyle}>{s.text}</span>
+          : <React.Fragment key={i}>{s.text}</React.Fragment>)}
+      </>
+    );
+    const Line = ({ label, value, date }: { label: string; value?: string; date?: boolean }) => (
+      <div style={{ display: "flex", alignItems: "baseline", gap: 6, marginBottom: 2, fontSize: 13.5, lineHeight: 1.5 }}>
+        <span style={{ fontWeight: 700, flexShrink: 0 }}>{label}:</span>
+        {value?.trim()
+          ? <span data-ronit-entered={date ? "date" : "value"} style={{ ...(date ? dateStyle : enteredStyle), unicodeBidi: "plaintext" }}>{value.trim()}</span>
+          : <span>{RONIT_BLANK}</span>}
+      </div>
+    );
+    const Clauses = ({ items, from = 1 }: { items: string[]; from?: number }) => (
+      <div>
+        {items.map((t, i) => (
+          <div key={i} data-pdf-no-break="" style={{ display: "flex", alignItems: "flex-start", gap: 8, marginBottom: 2, fontSize: 13, lineHeight: 1.5 }}>
+            <span style={{ flexShrink: 0, fontWeight: 700, minWidth: 20, color: accent }}>{from + i}.</span>
+            <span style={{ flex: 1, whiteSpace: "pre-wrap", unicodeBidi: "plaintext" }}><Rich text={t} /></span>
+          </div>
+        ))}
+      </div>
+    );
+    // An enlarged photograph is as wide as the page allows, up to a height
+    // that lets two of them, each with its note, share a sheet: at the full
+    // 600px every enlarged photograph took a sheet to itself and left a
+    // third of it empty.
+    const RONIT_LARGE_H = 370;
+    /** How many of the closing clauses stay on the stamp's page. */
+    const SIGNED = 3;
+    const Tick = ({ checked }: { checked: boolean }) => (
+      <span style={{ display: "inline-flex", alignItems: "center", justifyContent: "center", width: 14, height: 14, marginTop: 3, border: "1.5px solid #0f172a", borderRadius: 2, boxSizing: "border-box", flexShrink: 0 }}>
+        {checked && (
+          <svg width="10" height="8" viewBox="0 0 11 9" fill="none" xmlns="http://www.w3.org/2000/svg">
+            <path d="M1 4.5L4 7.5L10 1" stroke="#0f172a" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
+          </svg>
+        )}
+      </span>
+    );
+    // One of several printed options, the chosen one marked as the form
+    // marks it: in bold, and underlined so it survives a photocopy.
+    const Options = ({ options, chosen }: { options: readonly string[]; chosen: string }) => (
+      <>
+        {options.map((o, i) => (
+          <React.Fragment key={o}>
+            {i > 0 && " / "}
+            <span style={o === chosen ? { fontWeight: 800, textDecoration: "underline" } : undefined}>{o}</span>
+          </React.Fragment>
+        ))}
+      </>
+    );
+
+    return (
+      <div ref={ref} dir="rtl" lang="he"
+        style={{ width: "794px", background: "#ffffff", color: "#0f172a", fontFamily: "Heebo, Assistant, sans-serif" }}>
+        <HeaderBanner src={ELEMENT_STABILITY_HEADER_BANNER_APPROVAL} alt="אישור יציבות קונסטרוקציה" />
+        <section style={{ padding: "10px 56px 28px", background: "#fff" }}>
+          {/* ── Page 1: the consultant's approval ── */}
+          <Heading first>{RONIT_TITLE}</Heading>
+          <Line label="שם בעל העסק" value={RONIT_VENUE} />
+          <Line label="כתובת האירוע" value={RONIT_VENUE} />
+
+          <SubHeading>אישור תוכניות</SubHeading>
+          <Clauses items={text.plans} />
+
+          <SubHeading>אישור ביצוע</SubHeading>
+          <Clauses items={text.execution} />
+          {/* One under the other, 1 to 12 in order — not six beside six
+              (owner, 14.12.2026). */}
+          <div style={{ paddingRight: 28, marginTop: 2 }}>
+            {text.topics.map((t, i) => (
+              <div key={i} data-pdf-no-break="" data-ronit-topic={t.checked ? "on" : "off"} style={{ display: "flex", alignItems: "flex-start", gap: 7, fontSize: 13, lineHeight: 1.45 }}>
+                <Tick checked={t.checked} />
+                <span style={{ flexShrink: 0, minWidth: 22, fontWeight: 700 }}>{i + 1}.</span>
+                <span style={{ flex: 1, unicodeBidi: "plaintext" }}><Rich text={t.text} /></span>
+              </div>
+            ))}
+          </div>
+
+          <div data-pdf-no-break="">
+            <SubHeading>פרטי יועץ בטיחות</SubHeading>
+            <Line label="שם ומשפחה" value={inspectorName} />
+            <Line label="מספר תעודת זהות" value={report.ronitConsultantId} />
+            <Line label="סלולארי" value={report.ronitConsultantPhone} />
+            <div style={{ fontSize: 13.5, lineHeight: 1.5, marginBottom: 3 }}>
+              <span style={{ fontWeight: 700 }}>מקצוע: </span>
+              <Options options={RONIT_PROFESSIONS} chosen={consultant.profession} />
+              {" / "}
+              <span style={consultant.otherProfession !== undefined ? { fontWeight: 800, textDecoration: "underline" } : undefined}>אחר</span>
+              {consultant.otherProfession !== undefined && (consultant.otherProfession
+                ? <> <span style={enteredStyle}>{consultant.otherProfession}</span></>
+                : ` ${RONIT_BLANK}`)}
+            </div>
+            <div style={{ fontSize: 13.5, lineHeight: 1.5, marginBottom: 3 }}>
+              <span style={{ fontWeight: 700 }}>הכשרה רלוונטית: </span>יועץ בטיחות.{" "}
+              <span style={{ fontWeight: 700 }}>רשום בפנקס: </span>
+              <Options options={RONIT_REGISTRIES} chosen={consultant.registry} />
+              {" : "}
+              <Options options={["כן", "לא"]} chosen={consultant.registered ? "כן" : "לא"} />
+            </div>
+            <Line label="תוקף האישור" value={validity.approval} date />
+          </div>
+
+          {/* ── Page 2 onward: the element stability report ──
+              It opens a sheet of its own as long as the approval is the one
+              sheet it is meant to be. Should what was typed into the approval
+              make it run over, the report follows on the sheet the approval
+              ends on, rather than leaving a few lines alone on one. */}
+          <div data-pdf-page-break="soft" />
+          <Heading>{RONIT_STABILITY_TITLE}</Heading>
+          <Line label="שם המזמין" value={report.clientName} />
+          <Line label="שם הבודק" value={inspectorName} />
+          <Line label="מיקום" value={report.address} />
+          <Line label="תאריך הבדיקה" value={dateText} date />
+
+          <div data-pdf-keep-with-next="" style={{ fontSize: 13.5, margin: "6px 0 4px" }}>
+            נבדקה יציבותם של המבנים ההנדסיים והתוספות ע"פ הפירוט הבא:
+          </div>
+          {elements.length === 0 && <Clauses items={[RONIT_BLANK + RONIT_BLANK]} />}
+          {/* An element, what was written about it, and its photographs two
+              to a row, each with its note. A photograph is kept whole on a
+              page with its note; the name stays with what follows it. */}
+          {elements.map((el, i) => {
+            const rows = ronitPhotoRows(el.photos);
+            const alone = el.photos.filter((p) => !p.large).length === 1;
+            const alt = (n: number) => `${el.text || "אלמנט"} ${n + 1}`;
+            const Note = ({ note, column }: { note: string; column?: number }) => (
+              <div data-ronit-entered="value" style={{ gridColumn: column, gridRow: column ? 2 : undefined, marginTop: 4, fontSize: 12.5, lineHeight: 1.5, fontWeight: 600, whiteSpace: "pre-wrap", unicodeBidi: "plaintext", textAlign: "center" }}>
+                {note}
+              </div>
+            );
+            return (
+            <div key={i} data-ronit-element="" style={{ marginBottom: el.details || el.photos.length ? 9 : 2 }}>
+              {/* The name stays with what follows it — the description, or
+                  the first photographs. The description is not one box: a
+                  long one runs over a page between two of its lines. An
+                  element without a name opens with its description. */}
+              <div data-pdf-no-break={el.text ? "" : undefined} data-pdf-keep-with-next={el.text && (el.details || el.photos.length) ? "" : undefined} style={{ display: "flex", alignItems: "flex-start", gap: 8, fontSize: 13, lineHeight: 1.5 }}>
+                <span style={{ flexShrink: 0, fontWeight: 700, minWidth: 20, color: accent }}>{i + 1}.</span>
+                {el.text
+                  ? <div data-ronit-entered="value" data-ronit-name="" style={{ flex: 1, ...enteredStyle, unicodeBidi: "plaintext" }}>{el.text}</div>
+                  : <div data-ronit-entered="value" data-ronit-details="" style={{ flex: 1, whiteSpace: "pre-wrap", unicodeBidi: "plaintext", fontWeight: 600 }}>{el.details}</div>}
+              </div>
+              {el.text && el.details && (
+                <div data-ronit-entered="value" data-ronit-details="" style={{ paddingRight: 28, fontSize: 13, lineHeight: 1.5, whiteSpace: "pre-wrap", unicodeBidi: "plaintext", fontWeight: 600 }}>{el.details}</div>
+              )}
+              {/* The photographs: an enlarged one on a row of its own, the
+                  others two to a row — see ronitPhotoRows. A row is kept
+                  whole on a page with its notes; in a pair the pictures stand
+                  on one line, so each note sits right under its picture and
+                  the two notes start level.
+                  The space around a row is the row's own padding, not a
+                  margin: a page is cut at the edge of a row, rounded to a
+                  pixel, and with a picture right at that edge its border
+                  showed as a faint line at the foot of the page before, or
+                  lost part of itself at the foot of its own. */}
+              {rows.map((row, r) => (
+                <div key={r} data-pdf-no-break="" data-ronit-photo-row={row.kind} style={{ paddingTop: r ? 8 : 5, paddingBottom: 2, paddingRight: 28 }}>
+                  {row.kind === "pair" ? (
+                    <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", columnGap: 10 }}>
+                      {row.photos.map((p, c) => (
+                        <div key={c} data-ronit-photo="regular" style={{ gridColumn: c + 1, gridRow: 1, alignSelf: "end" }}>
+                          <LargePhoto src={p.src} alt={alt(p.index)} radius={6} maxHeight={230} />
+                        </div>
+                      ))}
+                      {row.photos.map((p, c) => p.note && <Note key={c} note={p.note} column={c + 1} />)}
+                    </div>
+                  ) : (
+                    // One picture on the row, centred: enlarged, the only
+                    // regular one of the element, or the odd one left over —
+                    // which stays the size of the pairs above it.
+                    <div data-ronit-photo={row.kind === "large" ? "large" : "regular"} style={row.kind === "single" && !alone ? { width: "calc(50% - 5px)", margin: "0 auto" } : undefined}>
+                      <LargePhoto src={row.photos[0].src} alt={alt(row.photos[0].index)} radius={6} maxHeight={row.kind === "large" ? RONIT_LARGE_H : alone ? 300 : 230} />
+                      {row.photos[0].note && <Note note={row.photos[0].note} />}
+                    </div>
+                  )}
+                </div>
+              ))}
+            </div>
+            );
+          })}
+
+          {/* Four short lines: kept on one page with their heading, rather
+              than one at the foot of a page and three on the next. */}
+          <div data-pdf-no-break="" data-ronit-checked="">
+            <SubHeading>נבדקו:</SubHeading>
+            <Clauses items={text.checked} />
+          </div>
+
+          <SubHeading>הערות:</SubHeading>
+          <Clauses items={text.notes} />
+
+          {/* The consultant's closing clauses and the stamp that signs them
+              read best on one sheet, and are kept on one when that leaves
+              little room behind. When it would leave a page mostly empty —
+              which read as the clauses being missing (14.12.2026) — they
+              follow the notes instead and run over; the stamp then keeps the
+              last three clauses with it, so it never stands alone on a sheet. */}
+          <div data-pdf-no-break="soft" data-ronit-closing="">
+          <SubHeading>{RONIT_TITLE}</SubHeading>
+          <Clauses items={text.closing.slice(0, -SIGNED)} />
+          <div data-pdf-no-break="" data-ronit-signed="">
+          <Clauses items={text.closing.slice(-SIGNED)} from={text.closing.length - SIGNED + 1} />
+
+          {/* The stamp of whoever wrote the report, and the date, closing it. */}
+          <div style={{ marginTop: 6, display: "flex", justifyContent: "space-between", alignItems: "flex-end", fontSize: 13 }}>
+            <div style={{ paddingBottom: 4 }}>
+              <span style={{ fontWeight: 700 }}>תאריך: </span><span style={dateStyle}>{dateText}</span>
+            </div>
+            <div style={{ textAlign: "center", minWidth: 200 }}>
+              {stamp
+                ? <img src={stamp} alt="חתימה וחותמת" data-pdf-crisp="" crossOrigin="anonymous" style={{ maxHeight: 80, maxWidth: 240, height: "auto", display: "block", margin: "0 auto" }} />
+                : <div style={{ height: 56 }} />}
+              <div style={{ borderTop: "1px solid #0f172a", marginTop: 4, paddingTop: 4, fontSize: 12, color: "#64748b" }}>
+                חתימה וחותמת{inspectorName ? ` — ${inspectorName}` : ""}
+              </div>
+            </div>
+          </div>
+          </div>
+          </div>
+        </section>
+
+        {/* The company's details at the foot of the last page — the same
+            footer as the element-stability report. */}
+        <div data-pdf-page-footer="" style={{ direction: "rtl", padding: "14px 0 12px", boxSizing: "border-box" }}>
+          <div style={{ height: 3, background: "#2f5eb3", borderRadius: 2, marginBottom: 8 }} />
+          <div style={{ textAlign: "center", fontSize: 12, color: "#0f172a", lineHeight: 1.9 }}>
+            <div style={{ fontWeight: 700 }}>{footer.company}{footer.phone ? `, נייד : ${footer.phone}` : ""}</div>
+            <div>
+              <span style={{ fontWeight: 700 }}>דוא"ל: </span>
+              <span style={{ color: "#1d4ed8", textDecoration: "underline" }}>{footer.email}</span>
+              {footer.website ? (
+                <>
+                  {"   אתר : "}
+                  <span style={{ color: "#1d4ed8", textDecoration: "underline" }}>{footer.website}</span>
+                </>
+              ) : null}
+            </div>
+          </div>
+        </div>
       </div>
     );
   }
@@ -1088,7 +1846,7 @@ export const PrintableReport = forwardRef<HTMLDivElement, Props>(({ report, sett
     // "חוות הדעת של מורשה הנגישות" for one stop's rows, numbered from 1.
     const OpinionTable = ({ items }: { items: BusStopView["items"] }) => (
         <div style={{ borderRight: rule, borderLeft: rule, borderBottom: rule, direction: "rtl", fontSize: 12 }}>
-          <div data-pdf-no-break="" style={{ display: "grid", gridTemplateColumns: cols, background: "#eff6ff", fontWeight: 800, fontSize: 13, borderTop: rule }}>
+          <div data-pdf-keep-with-next="" data-pdf-no-break="" style={{ display: "grid", gridTemplateColumns: cols, background: "#eff6ff", fontWeight: 800, fontSize: 13, borderTop: rule }}>
             <div style={{ ...th, borderLeft: rule, whiteSpace: "nowrap" }}>סעיף</div>
             <div style={{ ...th, gridColumn: "2 / 5", borderLeft: rule }}>הדרישה מהחוק</div>
             <div style={{ ...th, borderLeft: rule }}>ממצא/תמונה</div>
@@ -1191,7 +1949,7 @@ export const PrintableReport = forwardRef<HTMLDivElement, Props>(({ report, sett
 
               <Heading>התחנות שנבדקו</Heading>
               <div style={{ borderRight: rule, borderLeft: rule, borderBottom: rule, direction: "rtl", fontSize: 13 }}>
-                <div data-pdf-no-break="" style={{ display: "grid", gridTemplateColumns: stopCols, background: "#eff6ff", fontWeight: 800, borderTop: rule }}>
+                <div data-pdf-keep-with-next="" data-pdf-no-break="" style={{ display: "grid", gridTemplateColumns: stopCols, background: "#eff6ff", fontWeight: 800, borderTop: rule }}>
                   <div style={{ ...th, borderLeft: rule }}>תחנה</div>
                   <div style={{ ...th, borderLeft: rule }}>מס׳ התחנה</div>
                   <div style={{ ...th, borderLeft: rule }}>סוג התחנה</div>
@@ -1222,8 +1980,9 @@ export const PrintableReport = forwardRef<HTMLDivElement, Props>(({ report, sett
           <Heading>פרטי מורשה נגישות</Heading>
           <div style={{ fontSize: 14, fontWeight: 700, marginBottom: 6 }}>1. פרטי מורשה הנגישות-מתו״ס</div>
           <DetailsTable>
-            <Pair a={["שם המורשה", expertName]} b={["מספר ת.ז.", report.busStopExpertId]} />
-            <Pair a={["מס׳ רישום בפנקס הרשם", report.busStopExpertRegistration]} b={["שם הפנקס", report.busStopExpertRegistry]} />
+            {/* The company's own template: no identity number, registration
+                number or register name — the stamp carries them. */}
+            <Cell span label="שם המורשה" value={expertName} />
             <Cell span label="כתובת" value={report.busStopExpertAddress} />
             <Pair a={["מספר טלפון", report.busStopExpertPhone]} b={["כתובת דואר אלקטרוני", report.busStopExpertEmail]} />
           </DetailsTable>
@@ -1385,9 +2144,12 @@ export const PrintableReport = forwardRef<HTMLDivElement, Props>(({ report, sett
     return (
       <div ref={ref} dir="rtl" lang="he" data-pdf-page-numbers=""
         style={{ width: "794px", background: "#ffffff", color: ink, fontFamily: "Heebo, Assistant, sans-serif" }}>
-        <section style={{ padding: "32px 48px 36px" }}>
-          {/* The heading, as the form sets it, and the logo beside it. */}
-          <div data-pdf-no-break="" style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 24, paddingBottom: 14, borderBottom: `2px solid ${ink}` }}>
+        {/* The heading, as the form sets it, and the logo beside it. It runs
+            across the top of every sheet (data-pdf-page-header — see
+            lib/pdf-generate), so it stands outside the padded section and
+            carries the page margins itself. */}
+        <div data-pdf-page-header="" style={{ padding: "32px 48px 0" }}>
+          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 24, paddingBottom: 14, borderBottom: `2px solid ${ink}` }}>
             <div>
               <h1 style={{ margin: 0, fontSize: 30, fontWeight: 800, lineHeight: 1.2 }}>{SAFETY_CONTROLLER_TITLE}</h1>
               <div style={{ marginTop: 8, fontSize: 15, fontWeight: 700, lineHeight: 1.5 }}>{SAFETY_CONTROLLER_SUBTITLE}</div>
@@ -1398,6 +2160,13 @@ export const PrintableReport = forwardRef<HTMLDivElement, Props>(({ report, sett
                 style={{ maxHeight: 90, maxWidth: 190, width: "auto", height: "auto", display: "block", flexShrink: 0 }} />
             )}
           </div>
+        </div>
+        {/* flow-root: with the heading above taken out of the flow for the
+            PDF, the first box's marginTop would otherwise collapse through
+            this section into the root, and every slice of the PDF would be
+            drawn 22px too low — the foot of a photo cut off at the end of a
+            page and carried over to the top of the next. */}
+        <section style={{ padding: "0 48px 36px", display: "flow-root" }}>
 
           <div data-pdf-no-break="" style={{ marginTop: 22, display: "grid", gridTemplateColumns: "1fr 1fr", border: rule, borderTop: "none" }}>
             <div style={{ gridColumn: "1 / -1" }}><Detail label="האתר" value={report.placeName} /></div>
@@ -1409,7 +2178,7 @@ export const PrintableReport = forwardRef<HTMLDivElement, Props>(({ report, sett
           </div>
 
           <div style={{ marginTop: 22, border: rule, borderTop: "none", fontSize: 12.5 }}>
-            <div data-pdf-no-break="" style={{ display: "grid", gridTemplateColumns: cols, borderTop: rule, background: ink, color: "#ffffff", fontWeight: 800, fontSize: 13 }}>
+            <div data-pdf-keep-with-next="" data-pdf-no-break="" style={{ display: "grid", gridTemplateColumns: cols, borderTop: rule, background: ink, color: "#ffffff", fontWeight: 800, fontSize: 13 }}>
               <div style={{ padding: "8px 10px", borderLeft: "1px solid #ffffff55" }}>תת נושא</div>
               <div style={{ padding: "8px 4px", borderLeft: "1px solid #ffffff55", textAlign: "center" }}>מצב</div>
               <div style={{ padding: "8px 10px" }}>ממצאים ותמונות</div>
@@ -1523,7 +2292,7 @@ export const PrintableReport = forwardRef<HTMLDivElement, Props>(({ report, sett
               neither is left out before it gets here, by printableHazards. */}
           {riskHazards.length > 0 ? (
             <div style={{ marginTop: 4, border: `1px solid ${accent}`, direction: "rtl", fontSize: 13 }}>
-              <div data-pdf-no-break="" style={{ display: "grid", gridTemplateColumns: "56px 1fr 1fr", background: "#eff6ff", fontWeight: 800 }}>
+              <div data-pdf-keep-with-next="" data-pdf-no-break="" style={{ display: "grid", gridTemplateColumns: "56px 1fr 1fr", background: "#eff6ff", fontWeight: 800 }}>
                 <div style={{ padding: "8px 6px", borderLeft: `1px solid ${accent}`, textAlign: "center" }}>מס׳</div>
                 <div style={{ padding: "8px 6px", borderLeft: `1px solid ${accent}`, textAlign: "center" }}>תמונה</div>
                 <div style={{ padding: "8px 6px", textAlign: "center" }}>תיאור המפגע</div>
@@ -1623,8 +2392,8 @@ export const PrintableReport = forwardRef<HTMLDivElement, Props>(({ report, sett
               <div style={{ height: 56, width: 200, borderBottom: "1px solid #94a3b8" }} />
             )}
             <div style={{ fontSize: 12, color: "#64748b", marginTop: 4 }}>
-              {/* No licence number here: the stamp beside the signature carries it. */}
-              {[sigName || "חתימת הבודק", fmt.professionalRole].filter(Boolean).join(" — ")}
+              {/* No role or licence number here: the stamp beside the signature carries them. */}
+              {sigName || "חתימת הבודק"}
               {report.signatureDate ? ` • ${report.signatureDate}` : ""}
             </div>
           </div>
@@ -1761,7 +2530,7 @@ export const PrintableReport = forwardRef<HTMLDivElement, Props>(({ report, sett
           <div style={{ fontSize: 12, marginBottom: 10 }}>על הבודק למלא את הטבלה בהתאם לאישורים שהוצגו בפניו:</div>
 
           <div data-pdf-no-break="" style={{ direction: "rtl", border: "1px solid #000000", fontSize: 11 }}>
-            <div style={{ display: "grid", gridTemplateColumns: "40px 1.3fr 1.3fr 1fr 80px 95px 115px", background: "#ffffff", fontWeight: 700 }}>
+            <div data-pdf-keep-with-next="" style={{ display: "grid", gridTemplateColumns: "40px 1.3fr 1.3fr 1fr 80px 95px 115px", background: "#ffffff", fontWeight: 700 }}>
               <div style={{ padding: "6px 4px", borderLeft: "1px solid #000000", textAlign: "center" }}>מספר</div>
               <div style={{ padding: "6px 4px", borderLeft: "1px solid #000000", textAlign: "center" }}>נושא האישור</div>
               <div style={{ padding: "6px 4px", borderLeft: "1px solid #000000", textAlign: "center" }}>הגורם המאשר</div>
@@ -1827,7 +2596,7 @@ export const PrintableReport = forwardRef<HTMLDivElement, Props>(({ report, sett
           <div style={{ fontSize: 12, marginBottom: 10 }}>פירוט הפעולות שיינקטו (להלן-פעולות מתקנות) לתיקון הפערים ביחס לדרישות הבטיחות, שמפעיל המסגרת התחייב ליישמן בלוחות הזמנים המפורטים בטבלה הבאה:</div>
 
           <div style={{ direction: "rtl", border: "1px solid #000000", fontSize: 11 }}>
-            <div style={{ display: "grid", gridTemplateColumns: "40px 1fr 1.1fr 1.1fr 150px", background: "#ffffff", fontWeight: 700 }}>
+            <div data-pdf-keep-with-next="" style={{ display: "grid", gridTemplateColumns: "40px 1fr 1.1fr 1.1fr 150px", background: "#ffffff", fontWeight: 700 }}>
               <div style={{ padding: "6px 4px", borderLeft: "1px solid #000000", textAlign: "center" }}>מספר</div>
               <div style={{ padding: "6px 4px", borderLeft: "1px solid #000000", textAlign: "center" }}>הדרישה</div>
               <div style={{ padding: "6px 4px", borderLeft: "1px solid #000000", textAlign: "center" }}>מהות הפער</div>
@@ -2076,8 +2845,9 @@ export const PrintableReport = forwardRef<HTMLDivElement, Props>(({ report, sett
       <div ref={ref} dir="rtl" lang="he"
         style={{ width: "794px", background: "#ffffff", color: "#0f172a", fontFamily: "Heebo, Assistant, sans-serif" }}>
 
-        {/* Header */}
-        <div style={{ padding: "32px 48px 20px", textAlign: "center", borderBottom: `3px solid ${headerColor}` }}>
+        {/* Header — runs across the top of every sheet (data-pdf-page-header,
+            see lib/pdf-generate). */}
+        <div data-pdf-page-header="" style={{ padding: "32px 48px 20px", textAlign: "center", borderBottom: `3px solid ${headerColor}` }}>
           <h1 style={{ fontSize: 26, fontWeight: 800, color: headerColor, margin: "0 0 8px" }}>
             {fmt.reportTitle || "הבטחת תנאים בטיחותיים במוסדות חינוך"}
           </h1>
@@ -2153,7 +2923,7 @@ export const PrintableReport = forwardRef<HTMLDivElement, Props>(({ report, sett
         {/* Findings table */}
         <div style={{ padding: "0 48px 48px" }}>
           {/* Column headers */}
-          <div style={{ display: "grid", gridTemplateColumns: COL }}>
+          <div data-pdf-keep-with-next="" style={{ display: "grid", gridTemplateColumns: COL }}>
             <div style={TH}>מס״ד</div>
             <div style={TH}>תחום הבדיקה</div>
             <div style={TH}>סעיף</div>
@@ -2166,7 +2936,7 @@ export const PrintableReport = forwardRef<HTMLDivElement, Props>(({ report, sett
             if (!items.length) return null;
             return (
               <div key={p}>
-                <div style={{ background: bg, color, fontWeight: 800, fontSize: 14, padding: "9px 14px", border: `2px solid ${border}`, marginTop: 8, marginBottom: 2 }}>
+                <div data-pdf-keep-with-next="" style={{ background: bg, color, fontWeight: 800, fontSize: 14, padding: "9px 14px", border: `2px solid ${border}`, marginTop: 8, marginBottom: 2 }}>
                   {label}
                 </div>
                 {items.map(item => renderTableRow(item, report.items.indexOf(item)))}
@@ -2176,7 +2946,7 @@ export const PrintableReport = forwardRef<HTMLDivElement, Props>(({ report, sett
 
           {groupsNone.length > 0 && (
             <div>
-              <div style={{ background: "#f8fafc", color: "#334155", fontWeight: 800, fontSize: 14, padding: "9px 14px", border: "2px solid #e2e8f0", marginTop: 8, marginBottom: 2 }}>
+              <div data-pdf-keep-with-next="" style={{ background: "#f8fafc", color: "#334155", fontWeight: 800, fontSize: 14, padding: "9px 14px", border: "2px solid #e2e8f0", marginTop: 8, marginBottom: 2 }}>
                 ממצאים נוספים
               </div>
               {groupsNone.map(item => renderTableRow(item, report.items.indexOf(item)))}
@@ -2233,7 +3003,7 @@ export const PrintableReport = forwardRef<HTMLDivElement, Props>(({ report, sett
           <div data-pdf-page-break="" style={{ padding: "0 56px", marginTop: 24 }}>
             <h3 style={{ margin: "0 0 12px", fontSize: 20, fontWeight: 800, color: headerColor }}>טבלת בדיקות נוספות</h3>
             <div style={{ border: `1px solid ${headerColor}`, borderRadius: 6, overflow: "hidden", direction: "rtl" }}>
-              <div style={{ display: "flex", backgroundColor: headerColor, color: "#ffffff", fontWeight: 700, fontSize: 13 }}>
+              <div data-pdf-keep-with-next="" style={{ display: "flex", backgroundColor: headerColor, color: "#ffffff", fontWeight: 700, fontSize: 13 }}>
                 <div style={{ width: 40, padding: "10px 8px", textAlign: "center", borderLeft: "1px solid rgba(255,255,255,0.3)" }}>מס'</div>
                 <div style={{ flex: 2, padding: "10px 10px", textAlign: "right", borderLeft: "1px solid rgba(255,255,255,0.3)" }}>תחום הבדיקה</div>
                 <div style={{ flex: 2, padding: "10px 10px", textAlign: "right", borderLeft: "1px solid rgba(255,255,255,0.3)" }}>תדירות</div>
@@ -2447,7 +3217,7 @@ export const PrintableReport = forwardRef<HTMLDivElement, Props>(({ report, sett
         >
           <Field label="חברה" value={settings.companyName} dark />
           <Field label="שם בעל המקצוע" value={fmt.professionalName || settings.consultantName} dark />
-          {(fmt.professionalRole) && <Field label="תפקיד / הסמכה" value={fmt.professionalRole} dark />}
+          {roleLine && <Field label="תפקיד / הסמכה" value={roleLine} dark />}
 
           {licNum && <Field label="מספר רישיון" value={licNum} dark />}
           <Field label="טלפון" value={settings.phone} dark />
@@ -2477,7 +3247,7 @@ export const PrintableReport = forwardRef<HTMLDivElement, Props>(({ report, sett
                 return [
                   <div
                     key={`group-${String(priority ?? "none")}`}
-                    style={{ padding: "10px 18px", background: bg, border: `2px solid ${border}`, borderRadius: 10, display: "flex", alignItems: "center", gap: 10, marginBottom: -4 }}
+                    data-pdf-keep-with-next="" style={{ padding: "10px 18px", background: bg, border: `2px solid ${border}`, borderRadius: 10, display: "flex", alignItems: "center", gap: 10, marginBottom: -4 }}
                   >
                     <div style={{ width: 14, height: 14, borderRadius: "50%", background: color, flexShrink: 0 }} />
                     <span style={{ fontSize: 16, fontWeight: 800, color }}>{label}</span>
@@ -2502,9 +3272,21 @@ export const PrintableReport = forwardRef<HTMLDivElement, Props>(({ report, sett
           </div>
         )}
 
-        {/* Disclaimer clauses — general_safety: 1-5 always, 6 conditional */}
-        {report.surveyType === "general_safety" && safetyClauseList.length > 0 && (
+        {/* Fencing instruction — general_safety, only when its box was
+            ticked. Taken over from the risk survey, with its wording. */}
+        {report.surveyType === "general_safety" && safetyFencing.enabled && safetyFencing.text.trim().length > 0 && (
           <div data-pdf-no-break="" style={{ marginTop: 32, border: "2px solid #1e3a8a", borderRadius: 14, padding: "20px 24px", backgroundColor: "#f0f4ff", pageBreakInside: "avoid" }}>
+            <h3 style={{ margin: "0 0 10px", fontSize: 17, fontWeight: 800, color: "#1e3a8a" }}>הנחיה לעניין הגדרות</h3>
+            <div style={{ fontSize: 13, lineHeight: 1.8, color: "#1e293b", whiteSpace: "pre-wrap" }}>{safetyFencing.text}</div>
+          </div>
+        )}
+
+        {/* Disclaimer clauses — general_safety. Each clause is kept whole
+            rather than the block: the eight of them are long, and a block
+            that may not be split is one that can be pushed off the page or
+            cut. A clause always fits, so every one of them prints in full. */}
+        {report.surveyType === "general_safety" && safetyClauseList.length > 0 && (
+          <div style={{ marginTop: 32, border: "2px solid #1e3a8a", borderRadius: 14, padding: "20px 24px", backgroundColor: "#f0f4ff" }}>
             <h3 data-pdf-no-break="" style={{ margin: "0 0 14px", fontSize: 17, fontWeight: 800, color: "#1e3a8a" }}>הערות וסייגים</h3>
             <div style={{ direction: "rtl" }}>
               {safetyClauseList.map((clause, idx) => (
@@ -2581,7 +3363,7 @@ export const PrintableReport = forwardRef<HTMLDivElement, Props>(({ report, sett
         )}
 
         {/* CLOSING: general notes + professional sign-off */}
-        {(report.generalNotes || fmt.professionalName || settings.consultantName || settingsSignature || report.signatureDataUrl) && (
+        {(report.generalNotes || fmt.professionalName || settings.consultantName || closingStamps.length > 0) && (
           <div style={{ marginTop: 40, pageBreakInside: "avoid" }}>
             {report.generalNotes && (
               <>
@@ -2645,8 +3427,8 @@ export const PrintableReport = forwardRef<HTMLDivElement, Props>(({ report, sett
               {(fmt.professionalName || settings.consultantName) && (
                 <div><strong>שם:</strong> {fmt.professionalName || settings.consultantName}</div>
               )}
-              {fmt.professionalRole && (
-                <div><strong>תפקיד / הסמכה:</strong> {fmt.professionalRole}</div>
+              {roleLine && (
+                <div><strong>תפקיד / הסמכה:</strong> {roleLine}</div>
               )}
               {licNum && (
                 <div><strong>מספר רישיון:</strong> {licNum}</div>
@@ -2656,13 +3438,18 @@ export const PrintableReport = forwardRef<HTMLDivElement, Props>(({ report, sett
 
             <div style={{ marginTop: 28, display: "flex", justifyContent: "flex-start", gap: 48, alignItems: "flex-end" }}>
               <div>
-                {(settingsSignature || report.signatureDataUrl) ? (
-                  <img
-                    src={settingsSignature || report.signatureDataUrl}
-                    alt="חתימה" data-pdf-crisp=""
-                    style={{ maxHeight: 64, height: "auto", maxWidth: 200, display: "block" }}
-                    crossOrigin="anonymous"
-                  />
+                {closingStamps.length > 0 ? (
+                  <div style={{ display: "flex", gap: 16, alignItems: "flex-end" }}>
+                    {closingStamps.map((src) => (
+                      <img
+                        key={src}
+                        src={src}
+                        alt="חתימה" data-pdf-crisp=""
+                        style={{ maxHeight: 64, height: "auto", maxWidth: 200, display: "block" }}
+                        crossOrigin="anonymous"
+                      />
+                    ))}
+                  </div>
                 ) : (
                   <div style={{ height: 64, width: 200, borderBottom: "1px solid #94a3b8" }} />
                 )}

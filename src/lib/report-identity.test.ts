@@ -86,6 +86,16 @@ describe("refreshing a טופס 8's own details from הגדרות", () => {
     expect(patch).not.toHaveProperty("form8ServiceRegistryName");
   });
 
+  it("copies the מתו\"ס stamp, and takes it off once it is removed from הגדרות", () => {
+    const withMatos = {
+      ...settings,
+      reportFormats: { ...settings.reportFormats, accessibility_form_8: { surveyType: "accessibility_form_8", matosSignatureImage: "data:,M" } },
+    } as unknown as ConsultantSettings;
+    expect(reportIdentitySync(report(), withMatos, ME)?.form8MatosSignature).toBe("data:,M");
+    const patch = reportIdentitySync(report({ form8MatosSignature: "data:,M" }), settings, ME);
+    expect(patch).toHaveProperty("form8MatosSignature", undefined);
+  });
+
   it("does nothing without a signed-in account", () => {
     expect(reportIdentitySync(report(), settings, "")).toBeNull();
   });
@@ -125,5 +135,20 @@ describe("the other survey types that ask who inspected", () => {
   it("still refuses to touch another person's report", () => {
     expect(reportIdentitySync(
       report({ surveyType: "element_stability", ownerId: SOMEONE_ELSE }), settings, ME)).toBeNull();
+  });
+});
+
+describe("the owner opening an employee's report (owner, 13.12.2026)", () => {
+  const zivSettings = { ...settings, consultantName: "זיו כהן", idNumber: "111111118" } as ConsultantSettings;
+
+  it("brings it up to date from the author's own הגדרות", () => {
+    const patch = reportIdentitySync(
+      report({ ownerId: SOMEONE_ELSE, form8ExpertName: "זיו" }), zivSettings, ME, SOMEONE_ELSE);
+    expect(patch).toMatchObject({ form8ExpertName: "זיו כהן", form8ExpertId: "111111118" });
+  });
+
+  it("never with settings that are not the author's", () => {
+    expect(reportIdentitySync(report({ ownerId: SOMEONE_ELSE }), settings, ME, ME)).toBeNull();
+    expect(reportIdentitySync(report({ ownerId: ME }), zivSettings, ME, SOMEONE_ELSE)).toBeNull();
   });
 });

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  formatValidUntil, SAFETY_CLAUSES_DEFAULT, SAFETY_CLAUSE_OPTIONAL,
+  formatValidUntil, SAFETY_CLAUSES_LEGACY, SAFETY_CLAUSE_OPTIONAL,
   safetyClauses, splitItems,
 } from "./general-safety";
 import type { SurveyReport } from "./types";
@@ -21,7 +21,7 @@ describe("the closing clauses of an old report", () => {
   it("prints the five fixed lines and the sixth, as it always did", () => {
     const clauses = safetyClauses(report());
     expect(clauses).toHaveLength(6);
-    expect(clauses.slice(0, 5)).toEqual([...SAFETY_CLAUSES_DEFAULT]);
+    expect(clauses.slice(0, 5)).toEqual([...SAFETY_CLAUSES_LEGACY]);
     expect(clauses[5]).toBe(SAFETY_CLAUSE_OPTIONAL);
   });
 

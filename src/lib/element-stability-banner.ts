@@ -1,5 +1,6 @@
-// Header banners for the element-stability report ONLY. Supplied by the user;
-// must not be used in any other report type.
+// Header banners for the construction reports ONLY — the element-stability
+// report and, with the approval banner, קונסטרוקציה- חוות רונית. Supplied by
+// the user; must not be used in any other report type.
 //
 // Two of them, one per document type, the way the general-safety report has
 // a survey banner and an approval banner. The title is part of the artwork

@@ -7,7 +7,8 @@ import { Button } from "@/components/ui/button";
 import { DateInput, Field, PageHeader } from "@/components/ds";
 import { useAuth } from "@/contexts/AuthContext";
 import { listReportAuthors } from "@/lib/storage";
-import { remoteListWorkHours, workHoursTableReady } from "@/lib/work-hours-remote";
+import { remoteListWorkHoursForMonth, workHoursTableReady } from "@/lib/work-hours-remote";
+import { formatSentAt, lastSendByMonth, listOvertimeSends, type OvertimeSend } from "@/lib/overtime";
 import {
   exportFilename, exportRows, jobLines, summarise, totalMinutes,
   type EmployeeSummary, type JobLine,
@@ -35,27 +36,35 @@ export default function HoursSummary() {
   const [loading, setLoading] = useState(true);
   const [ready, setReady] = useState(true);
   const [open, setOpen] = useState<string | null>(null);
+  const [sends, setSends] = useState<OvertimeSend[]>([]);
 
   useEffect(() => {
     if (!isAdmin) { setLoading(false); return; }
+    listReportAuthors().then(setAuthors).catch(() => setAuthors({}));
+    // Absent until overtime.sql has been run; the summary works without it.
+    listOvertimeSends().then(setSends).catch(() => setSends([]));
+  }, [isAdmin]);
+
+  // The month is asked for by its dates, not cut from the latest rows, so a
+  // month from years ago is as complete as this one.
+  useEffect(() => {
+    if (!isAdmin) return;
+    let alive = true;
+    setLoading(true);
     workHoursTableReady().then((ok) => {
+      if (!alive) return;
       setReady(ok);
       if (!ok) { setLoading(false); return; }
-      Promise.all([
-        remoteListWorkHours(2000),
-        listReportAuthors().catch(() => ({} as Record<string, string>)),
-      ])
-        .then(([rows, names]) => {
-          setEntries(rows);
-          setAuthors(names);
-        })
+      remoteListWorkHoursForMonth(month)
+        .then((rows) => { if (alive) setEntries(rows); })
         .catch((err) => {
           console.error("[hours] summary could not be read", err);
           toast.error("שגיאה בטעינת הנתונים");
         })
-        .finally(() => setLoading(false));
+        .finally(() => { if (alive) setLoading(false); });
     });
-  }, [isAdmin]);
+    return () => { alive = false; };
+  }, [isAdmin, month]);
 
   const nameOf = useCallback(
     (ownerId: string) => authors[ownerId] || "עובד",
@@ -144,6 +153,7 @@ export default function HoursSummary() {
                       key={s.ownerId}
                       summary={s}
                       lines={lines.filter((l) => l.ownerId === s.ownerId)}
+                      sent={lastSendByMonth(sends, s.ownerId)[month]}
                       open={open === s.ownerId}
                       onToggle={() => setOpen(open === s.ownerId ? null : s.ownerId)}
                     />
@@ -159,9 +169,11 @@ export default function HoursSummary() {
 }
 
 function EmployeeCard({
-  summary, lines, open, onToggle,
+  summary, lines, sent, open, onToggle,
 }: {
   summary: EmployeeSummary;
+  /** The employee's latest send of this month to payroll, if there was one. */
+  sent?: OvertimeSend;
   lines: JobLine[];
   open: boolean;
   onToggle: () => void;
@@ -183,6 +195,12 @@ function EmployeeCard({
           {summary.fixed > 0 ? ` · ${summary.fixed} במחיר קבוע` : ""}
         </span>
       </button>
+
+      <p className={cn("px-3 pb-2 text-[12px]", sent ? "text-emerald-600 dark:text-emerald-400" : "text-[var(--home-muted)]")}>
+        {sent
+          ? `נשלח ב-${formatSentAt(sent.sentAt)} · ${formatMinutes(sent.minutes)} שעות`
+          : "החודש עוד לא נשלח"}
+      </p>
 
       {open && (
         <ul className="border-t border-[var(--home-surface-border)] px-3 py-2">

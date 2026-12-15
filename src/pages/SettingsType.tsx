@@ -9,48 +9,70 @@ import { PhotoPicker } from "@/components/PhotoPicker";
 import { Row, RowInput } from "@/components/settings/Rows";
 import { ChoiceGroup, Hint, PageHeader, Section, SectionAction } from "@/components/ds";
 import { useSettings } from "@/hooks/use-settings";
-import { LICENSE_TYPES, SETTINGS_TYPES, labelForType } from "@/lib/settings-types";
+import { hasSettingsScreen, LICENSE_TYPES, SETTINGS_TYPES, labelForType, settingsSourceType, usesCredentials } from "@/lib/settings-types";
 import { ELEMENT_STABILITY_DEFAULT_TERMS } from "@/lib/element-stability";
+import { RONIT_PROFESSIONS, RONIT_REGISTRIES, ronitConsultant } from "@/lib/ronit-farm";
 import { BUS_STOP_DEFAULT_REGULATION, BUS_STOP_DEFAULT_REQUIREMENTS, BusStopRequirement } from "@/lib/bus-stop";
 import { SurveyReportFormat, SurveyType } from "@/lib/types";
 
 /**
  * One survey type's settings.
  *
- * What a type carries is small — a stamp, the capacity it is signed in, the
- * licence number where its report prints one, and for a few of them a handful
- * of particulars (טופס 8's two registrations among them). The report title
+ * What a type carries is small — a stamp, and for the forms that are not the
+ * company's own the capacity it is signed in and the licence number where
+ * the form prints one, and for a few of them a handful of particulars
+ * (טופס 8's two registrations among them). Only the owner reaches this
+ * screen, for his own account or for an employee's. The report title
  * and fixed introduction that used to sit here were never filled in by
  * anybody and are gone; the printed report falls back to its defaults.
  */
 export default function SettingsType() {
   const navigate = useNavigate();
-  const { type } = useParams<{ type: string }>();
-  const { settings, setSettings, formatFor, patchFormat, save, saving } = useSettings();
+  // userId: the employee whose settings the owner is editing; none = his own.
+  const { type, userId } = useParams<{ type: string; userId?: string }>();
+  const { settings, setSettings, formatFor, patchFormat, save, saving, loadFailed } = useSettings(userId);
+  const back = userId ? `/admin/users/${userId}/settings` : "/settings";
 
-  const known = SETTINGS_TYPES.some((t) => t.id === type);
+  const known = hasSettingsScreen(type);
   if (!known) {
-    navigate("/settings", { replace: true });
+    navigate(back, { replace: true });
     return null;
   }
-  const id = type as SurveyType;
+  const shown = type as SurveyType;
+  // טופס 8ב opens טופס 8's settings — see settingsSourceType.
+  const id = settingsSourceType(shown);
+  if (loadFailed) {
+    return (
+      <AppShell>
+        <PageHeader title={labelForType(shown)} onBack={() => navigate(back)} backLabel="חזרה להגדרות" />
+        <p className="px-4 pt-10 text-center text-sm text-muted-foreground" dir="rtl">
+          ההגדרות של העובד לא נטענו. בדוק את החיבור ונסה שוב.
+        </p>
+      </AppShell>
+    );
+  }
   if (!settings) return null;
 
   const fmt = formatFor(id);
   const upd = (patch: Partial<SurveyReportFormat>) => patchFormat(id, patch);
+  const hasMatosStamp = id === "accessibility" || id === "accessibility_form_8";
   // Values held once on the account rather than per type — the registrations
   // and the years of experience — written from the one type that prints them.
   const setAccount = (patch: Partial<typeof settings>) => setSettings((prev) => prev && { ...prev, ...patch });
 
   return (
     <AppShell>
-      <PageHeader title={labelForType(id)} onBack={() => navigate("/settings")} backLabel="חזרה להגדרות" />
+      <PageHeader title={labelForType(shown)} subtitle={userId ? settings.consultantName || undefined : undefined}
+        onBack={() => navigate(back)} backLabel="חזרה להגדרות" />
 
       <div className="ds-stack px-4 pb-10 pt-4" dir="rtl">
+        {shown !== id && (
+          <Hint>אלה אותן הגדרות של טופס 8 — שינוי כאן משנה גם שם.</Hint>
+        )}
         {/* The stamp every report of this type is signed with. טופס 8 has no
             block of its own and falls back to the first one set, so this is
             the only setting it has ever needed. */}
-        <Section title="חתימה וחותמת" bodyClassName="space-y-2">
+        <Section title={hasMatosStamp ? "חותמת נגישות שירות" : "חתימה וחותמת"} bodyClassName="space-y-2">
           <PhotoPicker
             value={fmt.signatureImage}
             onChange={(u) => upd({ signatureImage: u || undefined })}
@@ -68,6 +90,30 @@ export default function SettingsType() {
             </Button>
           )}
         </Section>
+
+        {/* נגישות and טופס 8: the מתו"ס stamp. A report that covers מתו"ס
+            prints it, one that covers שירות prints the stamp above, one that
+            covers both prints both. Set on either screen, both types use it. */}
+        {hasMatosStamp && (
+          <Section title='חותמת נגישות מתו"ס' bodyClassName="space-y-2">
+            <PhotoPicker
+              value={fmt.matosSignatureImage}
+              onChange={(u) => upd({ matosSignatureImage: u || undefined })}
+              aspect="video"
+              label='העלה חותמת מתו"ס'
+            />
+            {fmt.matosSignatureImage && (
+              <Button
+                onClick={() => upd({ matosSignatureImage: undefined })}
+                variant="outline" size="sm"
+                className="w-full text-destructive hover:bg-destructive/10"
+              >
+                הסר
+              </Button>
+            )}
+            <Hint>מתו"ס בלבד — רק חותמת מתו"ס. שירות בלבד — רק חותמת שירות. שניהם — שתי החותמות.</Hint>
+          </Section>
+        )}
 
         {/* בקר בטיחות: the logo at the top of the report. Copied into a
             report when it is created, and changeable there at the bottom. */}
@@ -119,9 +165,9 @@ export default function SettingsType() {
         )}
 
         {/* סקר נגישות תחנות אוטובוס: everything the stops' reports share.
-            The inspector's name, identity number, telephone and e-mail are
-            the person's own and come from הגדרות; only what this survey adds
-            to them is here. */}
+            The inspector's name, telephone and e-mail are the person's own
+            and come from הגדרות; only what this survey adds to them is here.
+            It is the company's own template, so no registration is asked. */}
         {id === "bus_stop_accessibility" && (() => {
           const reqs: BusStopRequirement[] = fmt.busStopRequirementsDefault ?? BUS_STOP_DEFAULT_REQUIREMENTS.map((r) => ({ ...r }));
           const setReqs = (n: BusStopRequirement[]) => upd({ busStopRequirementsDefault: n });
@@ -134,20 +180,8 @@ export default function SettingsType() {
           };
           return (
             <>
-              <Section title='מורשה נגישות מתו"ס' flush>
-                {/* One value on the account — טופס 8 prints the same. */}
-                <Row label="מס׳ רישום בפנקס הרשם">
-                  <RowInput value={settings.accessibilityMatosRegistration ?? ""}
-                    onChange={(v) => setAccount({ accessibilityMatosRegistration: v || undefined })} dir="ltr" />
-                </Row>
-                <Row label="שם הפנקס">
-                  <RowInput value={settings.accessibilityMatosRegistry ?? ""}
-                    onChange={(v) => setAccount({ accessibilityMatosRegistry: v || undefined })}
-                    placeholder='מורשה נגישות מתו"ס ושירות' />
-                </Row>
-              </Section>
               <Hint>
-                השם, תעודת הזהות, הטלפון והדוא״ל נלקחים מ״הפרטים שלי״ בהגדרות, והכתובת מפרטי החברה.
+                השם, הטלפון והדוא״ל נלקחים מפרטי העובד בהגדרות, והכתובת מפרטי החברה.
               </Hint>
 
               <Section
@@ -207,7 +241,9 @@ export default function SettingsType() {
           );
         })()}
 
-        {id !== "accessibility_form_8" && id !== "bus_stop_accessibility" && id !== "safety_controller" && (
+        {/* Only the forms that are not the company's own: on ours the stamp
+            carries the role, the certification and the licence number. */}
+        {id !== "accessibility_form_8" && usesCredentials(id) && (
           <>
             <Section title="בדוח" flush>
               <Row label="תפקיד / הסמכה">
@@ -255,6 +291,63 @@ export default function SettingsType() {
             </Section>
           </>
         )}
+
+        {/* מתקן משחקים- ת"י 1498: the certified inspector's registration,
+            printed under their name at the end of the certificate. */}
+        {id === "playground_1498" && (
+          <>
+            <Section title="בודק מוסמך" flush>
+              <Row label="מ.ר (מספר רישום)">
+                <RowInput
+                  value={fmt.licenseNumber ?? ""}
+                  onChange={(v) => upd({ licenseNumber: v || undefined })}
+                  dir="ltr" placeholder="630.10.10"
+                />
+              </Row>
+            </Section>
+            <Hint>שם הבודק נלקח מפרטי העובד בהגדרות. החותמת שלמעלה מודפסת בסוף התעודה, ליד השם וה-מ.ר.</Hint>
+          </>
+        )}
+
+        {/* קונסטרוקציה- חוות רונית: what "פרטי יועץ בטיחות" asks beyond the
+            person's own name, identity number and mobile. */}
+        {id === "construction_ronit_farm" && (() => {
+          const c = ronitConsultant(fmt);
+          return (
+            <>
+              <Hint>השם, מספר תעודת הזהות והנייד נלקחים מפרטי העובד בהגדרות. החותמת שלמעלה מודפסת בסוף הדוח.</Hint>
+              <Section title="פרטי יועץ בטיחות" bodyClassName="space-y-3">
+                <ChoiceGroup
+                  layout="wrap"
+                  label="מקצוע"
+                  value={c.otherProfession ? "אחר" : c.profession}
+                  onChange={(v) => v && upd({ ronitProfession: v === "אחר" ? (c.otherProfession ?? "") : v })}
+                  options={[...RONIT_PROFESSIONS, "אחר"].map((p) => ({ value: p, label: p }))}
+                />
+                {c.otherProfession !== undefined && (
+                  <Input
+                    value={fmt.ronitProfession ?? ""}
+                    onChange={(e) => upd({ ronitProfession: e.target.value })}
+                    placeholder="המקצוע, כפי שיודפס אחרי ״אחר״"
+                  />
+                )}
+                <ChoiceGroup
+                  layout="wrap"
+                  label="רשום בפנקס"
+                  value={c.registry}
+                  onChange={(v) => v && upd({ ronitRegistry: v })}
+                  options={RONIT_REGISTRIES.map((r) => ({ value: r, label: r }))}
+                />
+                <ChoiceGroup
+                  label="רשום בפנקס — כן / לא"
+                  value={c.registered ? "yes" : "no"}
+                  onChange={(v) => v && upd({ ronitRegistered: v === "yes" })}
+                  options={[{ value: "yes", label: "כן" }, { value: "no", label: "לא" }] as const}
+                />
+              </Section>
+            </>
+          );
+        })()}
 
         {id === "element_stability" && (
           <>

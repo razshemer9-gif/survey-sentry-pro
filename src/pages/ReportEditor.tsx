@@ -1,6 +1,6 @@
 import { reportDisplayNameOr } from "@/lib/report-name";
-import { useEffect, useRef, useState } from "react";
-import { createPortal } from "react-dom";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { createPortal, flushSync } from "react-dom";
 import { useNavigate, useParams } from "react-router-dom";
 import { AlertTriangle, ArrowRight, Check, Download, RotateCcw, Eye, FileDown, Images, Loader2, Plus, RotateCw, Save, Search, Share2, Trash2, X } from "lucide-react";
 import { v4 as uuid } from "uuid";
@@ -14,6 +14,7 @@ import { PhotoEditor } from "@/components/PhotoEditor";
 import { GoAssistant } from "@/components/GoAssistant";
 import { PdfPageStack } from "@/components/PdfPageStack";
 import { PrintableReport } from "@/components/PrintableReport";
+import { isIncluded, usesFindingSelection } from "@/lib/finding-selection";
 import { ReferencePhotoPicker } from "@/components/ReferencePhotoPicker";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -33,16 +34,20 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 
-import { ChecklistItem, ConsultantSettings, DEFAULT_CHECKLIST, DEFAULT_SETTINGS, ReferencePhotoEntry, SurveyReport } from "@/lib/types";
+import { ChecklistItem, ConsultantSettings, DEFAULT_CHECKLIST, DEFAULT_SETTINGS, getSurveyType, ReferencePhotoEntry, SurveyReport } from "@/lib/types";
 import { EDU_INSPECTION_TABLE } from "@/lib/edu-inspection-table";
-import { safetyClauseDrafts } from "@/lib/general-safety";
-import { ELEMENT_STABILITY_DEFAULT_TERMS, ELEMENT_STABILITY_STABLE_ONLY_INDICES } from "@/lib/element-stability";
+import { safetyClauseDrafts, safetyFencingNote } from "@/lib/general-safety";
+import { SafetyClausesEditor } from "@/components/SafetyClausesEditor";
+import { ELEMENT_STABILITY_DEFAULT_TERMS, composeElementIntro, resolveElementValidity, resolveStabilityTermList } from "@/lib/element-stability";
 import { FORM8_REQUIREMENTS } from "@/lib/form8-data";
-import { derivedRowText, viewingPositionsFromText } from "@/lib/form8-derived";
+import { PLAY_AGE_GROUPS, PLAY_DEFAULT_KIND, PLAY_PARTS, PLAY_SEVERITIES, PLAY_SEVERITY_LABELS, PLAY_SURFACES, playCertificateNumber, playCompliant, playDefectRows, playPartPatch, playParts, toggled } from "@/lib/playground";
+import { RONIT_APPROVAL_STATUS_LABELS, RONIT_ELECTRICIAN_TOPIC, RONIT_GAS_TOPIC, RONIT_VENUE, RonitApprovalStatus, RonitElement, addRonitElementPhotos, editRonitElementPhoto, removeRonitElementPhoto, ronitApproval, setRonitElementPhotoNote, ronitText, ronitTopicPatch, ronitValidity } from "@/lib/ronit-farm";
+import { form8HasSeats, withForm8Attendance, withForm8HasSeats, withForm8Requirement } from "@/lib/form8-derived";
 import { accessibilityScopeOf, accessibilityScopeLabel, scopeChecks, scopeFromChecks } from "@/lib/accessibility-scope";
 import { STANDARDS_DATA } from "@/lib/standards-data";
 import { reportIdentitySync } from "@/lib/report-identity";
-import { getReport, loadUserSettings, saveReport, saveUserSettings } from "@/lib/storage";
+import { settingsAccountFor } from "@/lib/report-author-settings";
+import { getReport, loadCompanySafetyClauses, loadUserSettings, loadUserSettingsResult, saveCompanySafetyClauses, saveReferencePhotos, saveReport } from "@/lib/storage";
 import { isDirty } from "@/lib/offline-db";
 import { subscribeSyncStatus } from "@/lib/sync-engine";
 import { importWithReload } from "@/lib/dynamic-import";
@@ -55,6 +60,7 @@ import { AutoTextarea } from "@/components/AutoTextarea";
 import { BUS_STOP_STATUS, BUS_STOP_TYPES, BusStopPatch, addBusStop, addBusStopRow, busStopExtraItem, busStops, isBusStopTemplateRow, removeBusStop, updateBusStop } from "@/lib/bus-stop";
 import { SAFETY_CONTROLLER_SIGNATORIES, SAFETY_CONTROLLER_STATUS, safetyControllerExtraItem, safetyControllerExtras, safetyControllerGroups, safetyControllerStatus } from "@/lib/safety-controller";
 import { PhotoStrip } from "@/components/PhotoStrip";
+import { canEditClauses, startingSafetyClauses, withoutLockedClauses } from "@/lib/clause-lock";
 import { RISK_APPROVALS_DEFAULT, RISK_SURVEY_DEFAULT_FENCING_NOTE, riskApprovals, riskDisclaimerDrafts } from "@/lib/risk-survey";
 import { cn } from "@/lib/utils";
 import { SignaturePad } from "@/components/SignaturePad";
@@ -93,7 +99,9 @@ function findingMatches(item: ChecklistItem, terms: string[]): boolean {
 export default function ReportEditor() {
   const { id } = useParams();
   const navigate = useNavigate();
-  const { user } = useAuth();
+  const { user, role } = useAuth();
+  // The notes and disclaimers are the owner's to write: see lib/clause-lock.
+  const mayEditClauses = canEditClauses(role);
   // Small print can be pinched larger here, and only here: see lib/pinch-zoom.
   useEffect(() => allowPinchZoom(), []);
   // The new design (preview users only): a pinned toolbar, and number
@@ -104,6 +112,7 @@ export default function ReportEditor() {
   const [generating, setGenerating] = useState(false);
   const [zipping, setZipping] = useState(false);
   const [settings, setSettings] = useState<ConsultantSettings>({ ...DEFAULT_SETTINGS });
+  const [settingsLoaded, setSettingsLoaded] = useState(false);
   const [signatureOpen, setSignatureOpen] = useState(false);
   /** בקר בטיחות: whose signature is being drawn — a role, or "" for the inspector. */
   const [scSigning, setScSigning] = useState<string | null>(null);
@@ -113,6 +122,8 @@ export default function ReportEditor() {
   const [addingPhotos, setAddingPhotos] = useState(false);
   // The finding photo open in the editor, if any.
   const [photoEdit, setPhotoEdit] = useState<{ itemId: string; index: number } | null>(null);
+  // חוות רונית: the photograph of an inspected element open in the editor.
+  const [ronitPhotoEdit, setRonitPhotoEdit] = useState<{ elementId: string; index: number; list?: "playFacilities" | "playDefects" } | null>(null);
   // Search over the findings of an accessibility survey, which runs to dozens
   // of them. It only hides cards on screen; the report itself is untouched.
   const [findingQuery, setFindingQuery] = useState("");
@@ -139,25 +150,66 @@ export default function ReportEditor() {
   const autoSaveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const isFirstLoad = useRef(true);
 
+  // Accounts whose settings did not arrive at all: the server did not answer
+  // and this device keeps no copy. A report is not produced from those — see
+  // handleGenerate.
+  const settingsMissing = useRef<Record<string, boolean>>({});
   useEffect(() => {
     if (!user) return;
-    loadUserSettings(user.id).then(setSettings);
+    loadUserSettingsResult(user.id).then(({ settings: s, source }) => {
+      settingsMissing.current[user.id] = source === "none";
+      setSettings(s); setSettingsLoaded(true);
+    });
   }, [user]);
 
-  // A טופס 8 carries its own copy of who signed it, so that an owner or an
-  // admin opening somebody else's report cannot print their own name on it.
-  // The copy is refreshed here, from הגדרות, and only for the person who
-  // wrote the report — see lib/form8-identity. Without this the details would
-  // be frozen at the moment the report was created, with nowhere to correct
-  // them now that the editor no longer asks for them.
+  // The report is printed with its author's הגדרות, not with those of
+  // whoever has it open: the owner producing an employee's report must not
+  // put his own name and stamp on it. Only the owner can read another
+  // account's settings, so for anyone else this is their own, as before —
+  // see lib/report-author-settings.
+  const reportOwnerId = report?.ownerId;
+  const settingsAccount = report && user ? settingsAccountFor({ ownerId: reportOwnerId }, user.id, role) : null;
+  const foreignAccount = settingsAccount && settingsAccount !== user?.id ? settingsAccount : null;
+  const [foreignSettings, setForeignSettings] = useState<{ id: string; settings: ConsultantSettings } | null>(null);
+  useEffect(() => {
+    if (!foreignAccount) return;
+    let stale = false;
+    loadUserSettingsResult(foreignAccount).then(({ settings: s, source }) => {
+      if (stale) return;
+      settingsMissing.current[foreignAccount] = source === "none";
+      setForeignSettings({ id: foreignAccount, settings: s });
+    });
+    return () => { stale = true; };
+  }, [foreignAccount]);
+  const foreignReady = !!foreignAccount && foreignSettings?.id === foreignAccount;
+  /** The author's settings: what the report prints with and takes its
+   *  signer's details from. `settings` stays the viewer's own — the photo
+   *  library, and the name under a signature drawn now. Until another
+   *  account's have arrived this is the bare defaults, never the viewer's. */
+  const reportSettings = useMemo(
+    () => (!foreignAccount ? settings : foreignReady ? foreignSettings!.settings : { ...DEFAULT_SETTINGS }),
+    [foreignAccount, foreignReady, foreignSettings, settings],
+  );
+  const reportSettingsReady = foreignAccount ? foreignReady : settingsLoaded;
+
+  // A report carries its own copy of who signed it (טופס 8, מבדק רווחה,
+  // תחנות אוטובוס, יציבות אלמנטים), so that it never depends on who has it
+  // open. The copy is refreshed here from its author's הגדרות — see
+  // lib/report-identity. Without this the details would be frozen at the
+  // moment the report was created, with nowhere to correct them now that the
+  // editor no longer asks for them.
+  //
+  // It waits for the settings to have really arrived: run against the blank
+  // defaults it finds nothing to change, and used to count that as done.
   const syncedIdentity = useRef<string | null>(null);
   useEffect(() => {
-    if (!report || !user) return;
-    if (syncedIdentity.current === report.id) return;
-    const patch = reportIdentitySync(report, settings, user.id);
-    syncedIdentity.current = report.id;
+    if (!report || !user || !settingsAccount || !reportSettingsReady) return;
+    const key = `${report.id}:${settingsAccount}`;
+    if (syncedIdentity.current === key) return;
+    const patch = reportIdentitySync(report, reportSettings, user.id, settingsAccount);
+    syncedIdentity.current = key;
     if (patch) setReport((prev) => (prev ? { ...prev, ...patch } : prev));
-  }, [report, settings, user]);
+  }, [report, reportSettings, reportSettingsReady, settingsAccount, user]);
 
   // Keep reportRef in sync so handleGenerate always saves the latest state
   useEffect(() => { reportRef.current = report; }, [report]);
@@ -305,7 +357,8 @@ export default function ReportEditor() {
     setReport(...args);
   };
 
-  const update = (patch: Partial<SurveyReport>) => {
+  const update = (rawPatch: Partial<SurveyReport>) => {
+    const patch = withoutLockedClauses(rawPatch, role);
     editReport((r) => (r ? { ...r, ...patch } : r));
   };
 
@@ -328,7 +381,12 @@ export default function ReportEditor() {
             ...r,
             items: [
               ...r.items,
-              r.surveyType === "bus_stop_accessibility" ? busStopExtraItem() : { id: uuid(), title: r.surveyType === "element_stability" || r.surveyType === "risk_survey" ? "" : "ממצא חדש", status: "non_compliant" as const, notes: "", estimatedCost: 0 },
+              r.surveyType === "bus_stop_accessibility" ? busStopExtraItem() : {
+                    id: uuid(), title: r.surveyType === "element_stability" || r.surveyType === "risk_survey" ? "" : "ממצא חדש", status: r.surveyType === "element_stability" ? "compliant" as const : "non_compliant" as const, notes: "", estimatedCost: 0,
+                    // A finding added by hand to an accessibility survey is one
+                    // the consultant wants in the report, so it starts switched on.
+                    ...(usesFindingSelection(r.surveyType) && { included: true }),
+                  },
             ],
           }
         : r,
@@ -467,6 +525,23 @@ export default function ReportEditor() {
     }
     setGenerating(true);
     try {
+      // The name and the stamp come from הגדרות. If those have not arrived —
+      // still on their way, or the server did not answer and nothing is kept
+      // on this device — ask once more, patiently, and do not produce a
+      // report without them: it would go out unsigned and with no inspector's
+      // name, and nothing on screen would say so (owner, 14.12.2026).
+      if (user && settingsAccount && (!reportSettingsReady || settingsMissing.current[settingsAccount])) {
+        const { settings: fresh, source } = await loadUserSettingsResult(settingsAccount, 20_000);
+        if (source === "none") {
+          toast.error("ההגדרות (שם הבודק והחותמת) לא נטענו — בדוק חיבור לאינטרנט ונסה שוב. הדוח לא הופק.");
+          return;
+        }
+        settingsMissing.current[settingsAccount] = false;
+        flushSync(() => {
+          if (settingsAccount === user.id) { setSettings(fresh); setSettingsLoaded(true); }
+          else setForeignSettings({ id: settingsAccount, settings: fresh });
+        });
+      }
       // Load the heavy PDF engine on demand (kept out of the initial bundle).
       const [{ generateReportPdf }] = await Promise.all([
         importWithReload(() => import("@/lib/pdf-generate")),
@@ -601,13 +676,20 @@ export default function ReportEditor() {
           >
             <ArrowRight className="h-5 w-5" />
           </button>
-          <div className="flex min-w-0 flex-1 items-center gap-1.5">
+          <div className="min-w-0 flex-1">
+            {/* Which type of report this is, on every editor. People opened
+                the wrong type from the list and only found out pages in. */}
+            <p className="truncate text-[13px] font-semibold leading-tight opacity-90" data-testid="editor-report-type">
+              {getSurveyType(report.surveyType).label}
+            </p>
+          <div className="flex min-w-0 items-center gap-1.5">
             <h1 className="ds-page-title truncate">{reportDisplayNameOr(report, "סקר ללא שם")}</h1>
             {saveStatus === "pending" && <span className="h-1.5 w-1.5 rounded-full bg-white/60" aria-label="ממתין לשמירה" />}
             {saveStatus === "saving" && <Loader2 className="h-3.5 w-3.5 animate-spin" aria-label="שומר..." />}
             {saveStatus === "saved" && !pendingSync && <Check className="h-3.5 w-3.5 text-emerald-300" aria-label="נשמר בענן" />}
             {saveStatus === "saved" && pendingSync && <Check className="h-3.5 w-3.5 text-amber-300" aria-label="נשמר במכשיר — ממתין לסנכרון" />}
             {saveStatus === "error" && <AlertTriangle className="h-3.5 w-3.5 text-red-300" aria-label="שגיאת שמירה" />}
+          </div>
           </div>
           {/* GO: tap and talk — the report fills in while you speak, with
               the guided questions as a fallback. Every type but the
@@ -636,9 +718,12 @@ export default function ReportEditor() {
             const isEdu = report.surveyType === "education_safety";
             const isWelfare = report.surveyType === "welfare_inspection";
             const isElement = report.surveyType === "element_stability";
+            const isRonit = report.surveyType === "construction_ronit_farm";
+            const isPlay = report.surveyType === "playground_1498";
             const isRisk = report.surveyType === "risk_survey";
             const isForm8 = report.surveyType === "accessibility_form_8";
             const isForm8Event = report.surveyType === "accessibility_form_8_event";
+            const isForm8b = report.surveyType === "accessibility_form_8b";
             const isBusStop = report.surveyType === "bus_stop_accessibility";
             const isSafetyController = report.surveyType === "safety_controller";
             return (
@@ -758,6 +843,36 @@ export default function ReportEditor() {
                         הגדרות; lib/form8-identity carries a change there into the
                         reports that person wrote. */}
                   </>
+                ) : isForm8b ? (
+                  <>
+                    <Section title="חלק א' — פרטי העסק">
+                    <Field label="אל: רשות רישוי עסקים">
+                      <Input value={report.form8LocalAuthority || ""} onChange={(e) => update({ form8LocalAuthority: e.target.value })} placeholder="שם הרשות המקומית" />
+                    </Field>
+                    <Field label="מס' תיק/בקשה לרישיון עסק">
+                      <Input value={report.form8FileNumber || ""} onChange={(e) => update({ form8FileNumber: e.target.value })} />
+                    </Field>
+                    <Field label="שם העסק">
+                      <Input value={report.form8BusinessName || ""} onChange={(e) => update({ form8BusinessName: e.target.value })} autoComplete="off" />
+                    </Field>
+                    <Field label="מס' פריט">
+                      <Input value={report.form8LicenseItemNumber || ""} onChange={(e) => update({ form8LicenseItemNumber: e.target.value })} />
+                    </Field>
+                    <Field label="כתובת העסק">
+                      <Textarea value={report.form8BusinessAddress || ""} onChange={(e) => update({ form8BusinessAddress: e.target.value })} rows={2} />
+                    </Field>
+                    <FieldPair>
+                      <Field label="בעל/ת העסק">
+                        <Input value={report.form8BusinessOwnerName || ""} onChange={(e) => update({ form8BusinessOwnerName: e.target.value })} />
+                      </Field>
+                      <Field label='ת.ז./ח.פ'>
+                        <Input value={report.form8BusinessOwnerId || ""} onChange={(e) => update({ form8BusinessOwnerId: e.target.value })} dir="ltr" inputMode="numeric" />
+                      </Field>
+                    </FieldPair>
+                    </Section>
+                    {/* חלק ב' — the מורשה's details — come from הגדרות (טופס 8),
+                        as on the other טופס 8 forms; lib/report-identity. */}
+                  </>
                 ) : isForm8 ? (
                   <>
                     <Section title="חלק א' — פרטי העסק">
@@ -775,9 +890,30 @@ export default function ReportEditor() {
                         <DateInput value={report.form8EventDate || ""} onChange={(v) => update({ form8EventDate: v })} />
                       </Field>
                       <Field label="מספר משתתפים / תפוסה">
-                        <Input value={report.form8Attendance || ""} onChange={(e) => update({ form8Attendance: e.target.value })} inputMode="numeric" />
+                        <Input
+                          value={report.form8Attendance || ""}
+                          onChange={(e) => {
+                            const next = withForm8Attendance(report, e.target.value);
+                            update({ form8Attendance: next.form8Attendance, form8Requirements: next.form8Requirements });
+                          }}
+                          inputMode="numeric"
+                        />
                       </Field>
                     </FieldPair>
+                    {/* The audience figure fills rows 3–7 of חלק ד' from the
+                        form's own tables; a row typed over by hand is kept. */}
+                    <CheckOption
+                      checked={form8HasSeats(report)}
+                      onChange={(v) => {
+                        const next = withForm8HasSeats(report, v);
+                        update({ form8HasSeats: next.form8HasSeats, form8Requirements: next.form8Requirements });
+                      }}
+                    >
+                      האירוע כולל מושבים
+                    </CheckOption>
+                    <p className="ds-hint">
+                      מספר המשתתפים ממלא אוטומטית בחלק ד' את סעיפים 3–7 (אמצעי הגברת קול, עמדות צפייה, תאים נגישים, מושבים מותאמים וחניות נגישות) לפי הטבלאות. אפשר לתקן כל סעיף ידנית, ותיקון ידני נשמר. באירוע ללא מושבים לא מחושבים מושבים מותאמים.
+                    </p>
                     <Field label="מס' פריט רישוי">
                       <Input value={report.form8LicenseItemNumber || ""} onChange={(e) => update({ form8LicenseItemNumber: e.target.value })} />
                     </Field>
@@ -823,6 +959,60 @@ export default function ReportEditor() {
                         lib/report-identity fills it in. Typed here, one
                         name reached 142 reports in four spellings. */}
                   </>
+                ) : isPlay ? (
+                  <>
+                    <Section title="פרטי ההזמנה">
+                    <Field label="שם המזמין">
+                      <Input value={report.clientName} onChange={(e) => update({ clientName: e.target.value })} autoComplete="organization" />
+                    </Field>
+                    <Field label="מענו">
+                      <Input value={report.address} onChange={(e) => update({ address: e.target.value })} autoComplete="street-address" />
+                    </Field>
+                    <FieldPair>
+                      <Field label="תאריך הבדיקה">
+                        <DateInput value={report.surveyDate} onChange={(v) => update({ surveyDate: v })} />
+                      </Field>
+                      <Field label="מספר סידורי של התעודה">
+                        <Input value={report.playCertificateSerial || ""} onChange={(e) => update({ playCertificateSerial: e.target.value })} placeholder="002" dir="ltr" inputMode="numeric" />
+                      </Field>
+                    </FieldPair>
+                    <Hint>יודפס: תעודת בדיקה מס' {playCertificateNumber(report)}</Hint>
+                    <Field label="סוג הבדיקה">
+                      <Input value={report.playInspectionKind ?? PLAY_DEFAULT_KIND} onChange={(e) => update({ playInspectionKind: e.target.value })} />
+                      <Hint>מודפס בראש כל עמוד מתחת לכותרת, ובפרטי ההזמנה אחרי "במסגרת".</Hint>
+                    </Field>
+                    </Section>
+                    <Section title="מפרט הבדיקה">
+                    <Field label="מתקני משחקים לילדים מתוצרת">
+                      <Input value={report.playManufacturer || ""} onChange={(e) => update({ playManufacturer: e.target.value })} autoComplete="off" />
+                    </Field>
+                    <Field label="המותקנים ב…">
+                      <Input value={report.placeName} onChange={(e) => update({ placeName: e.target.value })} placeholder="לדוגמה: פעלטון יפו" autoComplete="off" />
+                      <Hint>זה גם שם הדוח ברשימת הדוחות.</Hint>
+                    </Field>
+                    </Section>
+                  </>
+                ) : isRonit ? (
+                  <>
+                    <Section title="פרטי הדוח">
+                    <Field label="שם הדוח">
+                      <Input value={report.placeName} onChange={(e) => update({ placeName: e.target.value })} placeholder={`לדוגמה: ${RONIT_VENUE} – שם האירוע`} autoComplete="off" />
+                      <Hint>לרשימת הדוחות ולשם הקובץ בלבד. בדוח עצמו מודפס "{RONIT_VENUE}".</Hint>
+                    </Field>
+                    <Field label="שם המזמין">
+                      <Input value={report.clientName} onChange={(e) => update({ clientName: e.target.value })} autoComplete="organization" />
+                    </Field>
+                    <Field label="מיקום">
+                      <Input value={report.address} onChange={(e) => update({ address: e.target.value })} autoComplete="off" />
+                    </Field>
+                    <Field label="תאריך הביקור והבדיקה">
+                      <DateInput value={report.surveyDate} onChange={(v) => update({ surveyDate: v })} />
+                    </Field>
+                    {/* The consultant's name, identity number and mobile are
+                        asked for once, in הגדרות; lib/report-identity fills
+                        them in. */}
+                    </Section>
+                  </>
                 ) : isElement ? (
                   <>
                     <Section title="פרטי הבדיקה">
@@ -841,9 +1031,8 @@ export default function ReportEditor() {
                     <Field label="תאריך הבדיקה">
                       <DateInput value={report.surveyDate} onChange={(v) => update({ surveyDate: v })} />
                     </Field>
-                    <Field label="הקדמה (טקסט חופשי)">
-                      <Textarea value={report.elementIntroText || ""} onChange={(e) => update({ elementIntroText: e.target.value })} rows={3} placeholder="פסקת פתיחה חופשית שתופיע מתחת לפרטי הדוח" />
-                    </Field>
+                    {/* The opening sentence is written under "תוקף הבדיקה"
+                        further down, where it fills itself in from these. */}
                     </Section>
                   </>
                 ) : isWelfare ? (
@@ -953,9 +1142,14 @@ export default function ReportEditor() {
                     <Field label="תאריך המבדק">
                       <DateInput value={report.surveyDate} onChange={(v) => update({ surveyDate: v })} />
                     </Field>
+                    {/* A cover photo is no longer added to this report. One
+                        that an older report already carries stays, shown here
+                        only so that it can be taken off. */}
+                    {report.coverPhoto && (
                     <Field label="תמונת המוסד">
                       <PhotoPicker editable value={report.coverPhoto} onChange={(u) => update({ coverPhoto: u })} label="צרף תמונה" />
                     </Field>
+                    )}
                     <Field label="הערות כלליות (אופציונלי)">
                       <Textarea value={report.generalNotes || ""} onChange={(e) => update({ generalNotes: e.target.value })} rows={3} placeholder="הערות שיופיעו לפני פירוט הממצאים" />
                     </Field>
@@ -1045,10 +1239,10 @@ export default function ReportEditor() {
           {/* Form 8 doesn't use the generic findings/items list at all — its
               content lives in form8Requirements (Part D), rendered further
               below as its own dedicated section. */}
-          {report.surveyType !== "accessibility_form_8" && report.surveyType !== "accessibility_form_8_event" && (
+          {report.surveyType !== "accessibility_form_8" && report.surveyType !== "accessibility_form_8_event" && report.surveyType !== "accessibility_form_8b" && report.surveyType !== "construction_ronit_farm" && report.surveyType !== "playground_1498" && (
           <>
           {report.surveyType !== "bus_stop_accessibility" && report.surveyType !== "safety_controller" && (
-          <SectionHeading count={report.items.length} className="pt-2">
+          <SectionHeading count={isAccessibilityReport ? report.items.filter(isIncluded).length : report.items.length} className="pt-2">
             {report.surveyType === "element_stability" ? "אלמנטים"
               : report.surveyType === "risk_survey" ? "מפגעים"
               : "ממצאים"}
@@ -1399,17 +1593,43 @@ export default function ReportEditor() {
             }
             const fieldPhotos = itemPhotos(item);
             const fieldLarge = itemPhotoLarge(item);
+            // Accessibility survey: each finding is switched on or off for
+            // this report, and only the ones switched on are printed. The
+            // number is the one the finding carries in the PDF.
+            const selectable = isAccessibilityReport;
+            const included = isIncluded(item);
+            const printedNumber = selectable
+              ? report.items.slice(0, idx + 1).filter(isIncluded).length
+              : idx + 1;
             return (
-              <div key={item.id} data-item-id={item.id} className="rounded-2xl border border-border border-r-4 border-r-destructive bg-card shadow-soft animate-fade-in overflow-hidden">
+              <div key={item.id} data-item-id={item.id} className={cn(
+                "rounded-2xl border border-border border-r-4 bg-card shadow-soft animate-fade-in overflow-hidden",
+                selectable && !included ? "border-r-border" : "border-r-destructive",
+              )}>
 
                 {/* ── Template data: the finding as the template words it ── */}
                 <div className="px-4 pt-3 pb-3 bg-muted/30 border-b border-border/60">
+                  {selectable ? (
+                    <label className="mb-1 flex min-h-[44px] cursor-pointer select-none items-center gap-2.5">
+                      <input
+                        type="checkbox"
+                        checked={included}
+                        onChange={(e) => updateItem(item.id, { included: e.target.checked })}
+                        className="h-5 w-5 shrink-0 accent-primary"
+                        aria-label={`כלול בדוח: ${item.title || "ממצא ללא כותרת"}`}
+                      />
+                      <span className="text-xs font-semibold text-muted-foreground">
+                        {included ? `ממצא ${printedNumber}` : "לא נכלל בדוח"}
+                      </span>
+                    </label>
+                  ) : (
                   <div className="flex items-start justify-between gap-2 mb-1">
                     <span className="text-xs font-semibold text-muted-foreground">ממצא {idx + 1}</span>
                     <button onClick={() => removeItem(item.id)} className="text-muted-foreground hover:text-destructive -mt-0.5" aria-label="מחק">
                       <Trash2 className="h-4 w-4" />
                     </button>
                   </div>
+                  )}
                   {!item.notes ? (
                     <input
                       value={item.title}
@@ -1453,6 +1673,10 @@ export default function ReportEditor() {
                 </div>
 
                 {/* ── Client-specific (editable) ── */}
+                {/* A finding not switched on has nothing to fill in yet. What
+                    was already filled in is kept, and shown again once it is
+                    switched back on. */}
+                {(!selectable || included) && (
                 <div className="px-4 py-3 space-y-3">
                   {/* A finding can carry as many photos as the consultant
                       took of it. Append mode: each one joins the others. */}
@@ -1589,6 +1813,7 @@ export default function ReportEditor() {
                   </div>
                   )}
                 </div>
+                )}
 
               </div>
             );
@@ -1730,7 +1955,7 @@ export default function ReportEditor() {
                   tour's date, escorts and inspector. */}
               <Button
                 onClick={() => {
-                  editReport((r) => (r ? addBusStop(r, settings) : r));
+                  editReport((r) => (r ? addBusStop(r, reportSettings) : r));
                   // Bring the new stop's details into view, ready to type.
                   setTimeout(() => {
                     const all = document.querySelectorAll<HTMLElement>("[data-bus-stop]");
@@ -1785,28 +2010,11 @@ export default function ReportEditor() {
             const requirements = report.form8Requirements?.length
               ? report.form8Requirements
               : Array.from({ length: 14 }, (_, i) => ({ id: i + 1, response: "" }));
-            // Rows 6 and 7 are one per viewing position, so they follow the
-            // count the consultant writes in row 4 — the row they fill in
-            // anyway, rather than a second field beside it. Changing that
-            // count rewrites both rows, by request: they are the same number
-            // in nearly every report, and the consultant edits the exception
-            // by hand afterwards. An edit therefore holds until the count in
-            // row 4 changes again.
-            const setRequirement = (id: number, response: string) => {
-              const rows = requirements.map((r) => (r.id === id ? { ...r, response } : r));
-              if (id !== 4) return update({ form8Requirements: rows });
-
-              const prev = viewingPositionsFromText(requirements.find((r) => r.id === 4)?.response ?? "");
-              const next = viewingPositionsFromText(response);
-              if (next === null || next === prev) return update({ form8Requirements: rows });
-
-              update({
-                form8Requirements: rows.map((r) => {
-                  const nextText = derivedRowText(r.id, next);
-                  return nextText === null ? r : { ...r, response: nextText };
-                }),
-              });
-            };
+            // Rows 5, 6 and 7 are counted from the viewing positions, so a new
+            // count typed in row 4 rewrites them (lib/form8-derived). The
+            // audience figure in חלק א' fills rows 3–7 the same way.
+            const setRequirement = (id: number, response: string) =>
+              update({ form8Requirements: withForm8Requirement(report, id, response).form8Requirements });
             return (
               <>
                 <Section title="חלק ג' — חוות הדעת" bodyClassName="space-y-3">
@@ -1843,10 +2051,8 @@ export default function ReportEditor() {
                   </p>
                   {requirements.map((req, i) => {
                     // Rows 4 and 5 carry the reference table from the source
-                    // DOCX. The consultant reads the row that applies and
-                    // writes the requirement themselves — the app does not
-                    // pick a row or compute a number, because the regulations
-                    // round in ways that need professional judgment.
+                    // DOCX, shown beside the figure calculated from it so the
+                    // מורשה can check the row and overrule it.
                     const def = FORM8_REQUIREMENTS[i];
                     return (
                     <div key={req.id} className="rounded-xl border border-border bg-background p-3 space-y-2">
@@ -1893,7 +2099,7 @@ export default function ReportEditor() {
                       />
                       {req.id === 4 && (
                         <p className="ds-hint">
-                          מספר העמדות שתכתוב כאן ממלא את סעיף 6 (מושבים מותאמים) וסעיף 7 (חניות נגישות). שינוי המספר כאן מעדכן אותם מחדש — עריכה ידנית שלהם נשמרת עד לשינוי הבא.
+                          המספר מחושב ממספר המשתתפים שבחלק א', ואפשר לתקן אותו כאן. מספר העמדות שכתוב כאן ממלא את סעיף 5 (תאים נגישים), סעיף 6 (מושבים מותאמים) וסעיף 7 (חניות נגישות). שינוי המספר כאן מעדכן אותם מחדש — עריכה ידנית שלהם נשמרת עד לשינוי הבא.
                         </p>
                       )}
                     </div>
@@ -1919,17 +2125,431 @@ export default function ReportEditor() {
             );
           })()}
 
-          {/* Risk survey — fencing guidance note (once, at the end) */}
-          {report.surveyType === "risk_survey" && (
+          {/* טופס 8ב — חלק ג' (חוות הדעת), חלק ד' (התאמות שאינן באחריות בעל
+              העסק) and the owner's declaration that follows it. */}
+          {report.surveyType === "accessibility_form_8b" && (() => {
+            const rows = report.form8bAdjustments ?? [];
+            const setRow = (id: string, patch: Partial<{ description: string; clause: string }>) =>
+              update({ form8bAdjustments: rows.map((r) => (r.id === id ? { ...r, ...patch } : r)) });
+            return (
+              <>
+                <Section title="חלק ג' — חוות הדעת" bodyClassName="space-y-3">
+                  <p className="ds-hint">בחוות דעת זו אני מאשר/ת כי מתקיימות בעסק:</p>
+                  <div className="space-y-3">
+                    <CheckOption checked={!!report.form8BuildingApproved} onChange={(v) => update({ form8BuildingApproved: v })}>
+                      הוראות הנגישות החלות על העסק מכוח תקנות הנגישות לבניין קיים/ תקנות הנגישות לבניין חדש.
+                    </CheckOption>
+                    <CheckOption checked={!!report.form8ServiceApproved} onChange={(v) => update({ form8ServiceApproved: v })}>
+                      הוראות הנגישות החלות על העסק מכוח תקנות הנגישות לשירות.
+                    </CheckOption>
+                  </div>
+                  <FieldPair>
+                    <Field label="יום הביקור במקום">
+                      <DateInput value={report.surveyDate} onChange={(v) => update({ surveyDate: v })} />
+                    </Field>
+                    <Field label="תאריך (ליד חתימת המורשה)">
+                      <DateInput value={report.form8OpinionDate || report.surveyDate || ""} onChange={(v) => update({ form8OpinionDate: v })} />
+                    </Field>
+                  </FieldPair>
+                </Section>
+
+                <Section title="חלק ד' — התאמות נגישות בבניין קיים שאינן באחריות בעל העסק" bodyClassName="space-y-2">
+                  <p className="ds-hint">
+                    רק לעסק בבניין ציבורי קיים שבקשה להיתר להקמתו הוגשה לפני 1.8.2009. בלי שורות — הטבלה מודפסת עם "אין הערות".
+                  </p>
+                  {rows.map((row, i) => (
+                    <div key={row.id} className="rounded-xl border border-border bg-background p-3 space-y-2">
+                      <div className="flex items-center justify-between">
+                        <span className="ds-field-label">{i + 1}.</span>
+                        <button
+                          onClick={() => update({ form8bAdjustments: rows.filter((r) => r.id !== row.id) })}
+                          className="text-muted-foreground hover:text-destructive" aria-label="מחק שורה"
+                        ><Trash2 className="h-4 w-4" /></button>
+                      </div>
+                      <Field label="התאמת הנגישות שלא בוצעה">
+                        <Textarea value={row.description} onChange={(e) => setRow(row.id, { description: e.target.value })} rows={2} />
+                      </Field>
+                      <Field label="מס' הסעיף בתקנות">
+                        <Input value={row.clause} onChange={(e) => setRow(row.id, { clause: e.target.value })} />
+                      </Field>
+                    </div>
+                  ))}
+                  <Button
+                    variant="outline" className="w-full"
+                    onClick={() => update({ form8bAdjustments: [...rows, { id: uuid(), description: "", clause: "" }] })}
+                  >
+                    <Plus className="h-4 w-4" /> הוסף התאמה
+                  </Button>
+                </Section>
+
+                <Section title="אישור בעל העסק לעניין העברת הרשימה לחייב" bodyClassName="space-y-3">
+                  <Field label="שם בעל העסק (החתום)">
+                    <Input
+                      value={report.form8OwnerDeclarationName ?? ""}
+                      onChange={(e) => update({ form8OwnerDeclarationName: e.target.value })}
+                      placeholder="ריק — יודפס קו למילוי ביד"
+                    />
+                  </Field>
+                  <Field label="חתימת בעל העסק (אופציונלי)">
+                    <PhotoPicker value={report.form8OwnerSignature} onChange={(u) => update({ form8OwnerSignature: u })} aspect="video" label="העלה חתימה" />
+                  </Field>
+                  <Field label="תאריך חתימת בעל העסק (אופציונלי)">
+                    <DateInput value={report.form8OwnerSignatureDate || ""} onChange={(v) => update({ form8OwnerSignatureDate: v })} />
+                  </Field>
+                </Section>
+              </>
+            );
+          })()}
+
+          {/* קונסטרוקציה- חוות רונית — the blanks of the venue's form, in the
+              order the form prints them. The wording itself is fixed; see
+              lib/ronit-farm. */}
+          {report.surveyType === "construction_ronit_farm" && (() => {
+            const text = ronitText(report);
+            const validity = ronitValidity(report);
+            const rows = report.ronitElements ?? [];
+            return (
+              <>
+                <Section title="אישור תוכניות">
+                  <Field label="התנאים של נותן האישור המשטרתי נקבעו ביום">
+                    <DateInput value={report.ronitPoliceTermsDate || ""} onChange={(v) => update({ ronitPoliceTermsDate: v })} />
+                  </Field>
+                  <Field label="מספר העסק (לא חובה)">
+                    <Input value={report.ronitBusinessNumber || ""} onChange={(e) => update({ ronitBusinessNumber: e.target.value })} dir="ltr" />
+                    <Hint>ריק — יודפס "ואשר מספרו הינו –", כמו בטופס.</Hint>
+                  </Field>
+                </Section>
+
+                <Section title="אישור ביצוע" bodyClassName="space-y-3">
+                  <Field label="תפוסת קהל מותרת (איש)">
+                    <Input value={report.ronitCapacity || ""} onChange={(e) => update({ ronitCapacity: e.target.value })} dir="ltr" inputMode="numeric" />
+                    <Hint>מודפסת בשני המקומות בדוח: ברשימת הנושאים ובסעיף האחרון.</Hint>
+                  </Field>
+                  {/* The two approvals: not relevant unless said otherwise. The
+                      tick beside each in the report follows the answer. */}
+                  {([
+                    { which: "electrician", label: "אישור חשמלאי מוסמך / מהנדס חשמל", statusKey: "ronitElectricianStatus", numberKey: "ronitElectricianApproval" },
+                    { which: "gas", label: "אישור טכנאי גז", statusKey: "ronitGasStatus", numberKey: "ronitGasApproval" },
+                  ] as const).map(({ which, label, statusKey, numberKey }) => {
+                    const a = ronitApproval(report, which);
+                    return (
+                      <Field key={which} label={label}>
+                        <ChoiceGroup
+                          layout="wrap"
+                          label={label}
+                          value={a.status}
+                          onChange={(v) => v && update({ [statusKey]: v })}
+                          options={(Object.keys(RONIT_APPROVAL_STATUS_LABELS) as RonitApprovalStatus[]).map((s) => ({ value: s, label: RONIT_APPROVAL_STATUS_LABELS[s] }))}
+                        />
+                        {a.status === "number" && (
+                          <Input className="mt-2" value={report[numberKey] || ""} onChange={(e) => update({ [numberKey]: e.target.value })} placeholder="מספר האישור" dir="ltr" />
+                        )}
+                      </Field>
+                    );
+                  })}
+                  <div className="space-y-2">
+                    <FieldLabel>הנושאים שהאישור מתייחס אליהם</FieldLabel>
+                    {text.topics.map((t, i) => (
+                      <CheckOption
+                        key={i}
+                        checked={t.checked}
+                        disabled={i === RONIT_ELECTRICIAN_TOPIC || i === RONIT_GAS_TOPIC}
+                        onChange={(v) => update(ronitTopicPatch(report, i, v))}
+                      >
+                        {i + 1}. {t.text}
+                      </CheckOption>
+                    ))}
+                    <Hint>הסימון בסעיפים 10 ו-11 נקבע לפי מצב האישור שנבחר למעלה.</Hint>
+                  </div>
+                </Section>
+
+                <Section title="המבנים ההנדסיים והתוספות שנבדקו" bodyClassName="space-y-2">
+                  {rows.map((row, i) => {
+                    const setRow = (next: RonitElement) => update({ ronitElements: rows.map((r) => (r.id === row.id ? next : r)) });
+                    const photos = row.photos ?? [];
+                    return (
+                    <div key={row.id} className="space-y-2 rounded-xl border border-border bg-background p-3">
+                      <div className="flex items-center gap-2">
+                        <span className="w-5 shrink-0 text-xs font-bold text-muted-foreground">{i + 1}.</span>
+                        <Input
+                          value={row.text}
+                          onChange={(e) => setRow({ ...row, text: e.target.value })}
+                          placeholder="לדוגמה: במה, גגון, טריבונה"
+                          className="flex-1"
+                        />
+                        <button
+                          onClick={() => update({ ronitElements: rows.filter((r) => r.id !== row.id) })}
+                          className="text-muted-foreground hover:text-destructive" aria-label="מחק אלמנט"
+                        ><Trash2 className="h-4 w-4" /></button>
+                      </div>
+                      <AutoTextarea
+                        value={row.details ?? ""}
+                        onChange={(e) => setRow({ ...row, details: e.target.value || undefined })}
+                        placeholder="פירוט על האלמנט (לא חובה)"
+                        rows={2} className="text-sm" dir="rtl" style={{ unicodeBidi: "plaintext" }}
+                      />
+                      {/* Each photograph with the note that prints under it. */}
+                      {photos.map((src, j) => (
+                        <div key={j} className="flex items-start gap-2">
+                          {/* Tap to mark it up, crop it, or enlarge it in the report. */}
+                          <button type="button" onClick={() => setRonitPhotoEdit({ elementId: row.id, index: j })} aria-label="עריכת התמונה" className="relative block shrink-0">
+                            <img src={src} alt={`${row.text || "אלמנט"} ${j + 1}`} className="h-20 w-20 rounded-lg border border-border bg-muted object-cover" />
+                            {row.photoLarge?.[j] && <LargePhotoBadge />}
+                          </button>
+                          <AutoTextarea
+                            value={row.photoNotes?.[j] ?? ""}
+                            onChange={(e) => setRow(setRonitElementPhotoNote(row, j, e.target.value))}
+                            placeholder="פירוט על התמונה (לא חובה)"
+                            rows={2} className="flex-1 text-sm" dir="rtl" style={{ unicodeBidi: "plaintext" }}
+                          />
+                          <button
+                            type="button"
+                            onClick={() => setRow(removeRonitElementPhoto(row, j))}
+                            className="pt-1 text-muted-foreground hover:text-destructive" aria-label="הסר תמונה"
+                          ><X className="h-4 w-4" /></button>
+                        </div>
+                      ))}
+                      <div className="flex items-center gap-2">
+                        <PhotoStrip
+                          photos={[]}
+                          alt={row.text || "אלמנט"}
+                          onAdd={(urls) => setRow(addRonitElementPhotos(row, urls))}
+                          onEdit={() => {}}
+                          onRemove={() => {}}
+                        />
+                        <span className="ds-hint">{photos.length ? "הוסף תמונה נוספת" : "צלם או צרף תמונות"}</span>
+                      </div>
+                    </div>
+                    );
+                  })}
+                  <Button
+                    variant="outline" className="w-full"
+                    onClick={() => update({ ronitElements: [...rows, { id: uuid(), text: "" }] })}
+                  >
+                    <Plus className="h-4 w-4" /> הוסף אלמנט
+                  </Button>
+                  <Hint>אלמנט ריק לגמרי אינו מודפס. התמונות והפירוט מודפסים מתחת לשם האלמנט. לחיצה על תמונה פותחת עריכה והגדלה בדוח.</Hint>
+                </Section>
+
+                <Section title="תוקף" bodyClassName="space-y-3">
+                  <Field label="תפוסת קהל על הבמה (איש)">
+                    <Input value={report.ronitStageCapacity || ""} onChange={(e) => update({ ronitStageCapacity: e.target.value })} dir="ltr" inputMode="numeric" />
+                  </Field>
+                  <FieldPair>
+                    <Field label="תוקף הבדיקה — לתאריכים">
+                      <Input value={report.ronitValidDates || ""} onChange={(e) => update({ ronitValidDates: e.target.value })} placeholder="לדוגמה: 14.12.2026 – 15.12.2026" />
+                    </Field>
+                    <Field label="ועד לשעה">
+                      <Input type="time" value={report.ronitValidUntilHour || ""} onChange={(e) => update({ ronitValidUntilHour: e.target.value })} dir="ltr" />
+                    </Field>
+                  </FieldPair>
+                  <Hint>
+                    {validity.approval
+                      ? `"תוקף האישור" בעמוד הראשון יודפס לפי אותו תוקף: ${validity.approval}.`
+                      : `"תוקף האישור" בעמוד הראשון מודפס לפי אותו תוקף.`}
+                  </Hint>
+                </Section>
+                <Hint>פרטי יועץ הבטיחות (שם, ת"ז, נייד), המקצוע והחותמת נלקחים מההגדרות של כותב הדוח.</Hint>
+              </>
+            );
+          })()}
+
+          {/* מתקן משחקים- ת"י 1498 — the blanks of the certificate, in the
+              order it prints them. The wording itself is fixed; see
+              lib/playground. */}
+          {report.surveyType === "playground_1498" && (() => {
+            const parts = playParts(report);
+            const facilities = report.playFacilities ?? [];
+            const defects = report.playDefects ?? [];
+            const hasDefects = playDefectRows(report).length > 0;
+            type PhotoRow = { id: string; text: string; photos?: string[]; photoNotes?: string[]; photoLarge?: boolean[] };
+            // The photographs of a facility or of a defect, each with the
+            // note that prints under it.
+            const photoRows = <T extends PhotoRow>(row: T, list: "playFacilities" | "playDefects", setRow: (next: T) => void, alt: string) => (
+              <>
+                {(row.photos ?? []).map((src, j) => (
+                  <div key={j} className="flex items-start gap-2">
+                    <button type="button" onClick={() => setRonitPhotoEdit({ elementId: row.id, index: j, list })} aria-label="עריכת התמונה" className="relative block shrink-0">
+                      <img src={src} alt={`${alt} ${j + 1}`} className="h-20 w-20 rounded-lg border border-border bg-muted object-cover" />
+                      {row.photoLarge?.[j] && <LargePhotoBadge />}
+                    </button>
+                    <AutoTextarea
+                      value={row.photoNotes?.[j] ?? ""}
+                      onChange={(e) => setRow(setRonitElementPhotoNote(row, j, e.target.value))}
+                      placeholder="פירוט על התמונה (לא חובה)"
+                      rows={2} className="flex-1 text-sm" dir="rtl" style={{ unicodeBidi: "plaintext" }}
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setRow(removeRonitElementPhoto(row, j))}
+                      className="pt-1 text-muted-foreground hover:text-destructive" aria-label="הסר תמונה"
+                    ><X className="h-4 w-4" /></button>
+                  </div>
+                ))}
+                <div className="flex items-center gap-2">
+                  <PhotoStrip
+                    photos={[]}
+                    alt={alt}
+                    onAdd={(urls) => setRow(addRonitElementPhotos(row, urls))}
+                    onEdit={() => {}}
+                    onRemove={() => {}}
+                  />
+                  <span className="ds-hint">{row.photos?.length ? "הוסף תמונה נוספת" : "צלם או צרף תמונות"}</span>
+                </div>
+              </>
+            );
+            return (
+              <>
+                <Section title="מהות הבדיקה" bodyClassName="space-y-2">
+                  <FieldLabel>חלקי התקן ת"י 1498 שלפיהם נבדקו המתקנים</FieldLabel>
+                  {PLAY_PARTS.map((p) => (
+                    <CheckOption key={p.part} checked={parts.includes(p.part)} onChange={(v) => update(playPartPatch(report, p.part, v))}>
+                      חלק {p.part} – {p.title.replace("מתקני משחקים: ", "")}
+                    </CheckOption>
+                  ))}
+                  <Hint>סמן את החלקים שסוג המתקן שלהם קיים בסניף. רק החלקים שסומנו מודפסים בתעודה.</Hint>
+                </Section>
+
+                <Section title="תיאור המתקנים" bodyClassName="space-y-2">
+                  {facilities.map((row, i) => {
+                    const setRow = (next: typeof row) => update({ playFacilities: facilities.map((r) => (r.id === row.id ? next : r)) });
+                    return (
+                      <div key={row.id} className="space-y-2 rounded-xl border border-border bg-background p-3">
+                        <div className="flex items-center justify-between">
+                          <span className="text-sm font-bold">מתקן מס' {i + 1}</span>
+                          <button
+                            onClick={() => update({ playFacilities: facilities.filter((r) => r.id !== row.id) })}
+                            className="text-muted-foreground hover:text-destructive" aria-label="מחק מתקן"
+                          ><Trash2 className="h-4 w-4" /></button>
+                        </div>
+                        <AutoTextarea
+                          value={row.text}
+                          onChange={(e) => setRow({ ...row, text: e.target.value })}
+                          placeholder={"תיאור המתקן. לדוגמה:\nמתקן רב מרחב עשוי ממתכת"}
+                          rows={2} className="text-sm" dir="rtl" style={{ unicodeBidi: "plaintext" }}
+                        />
+                        <AutoTextarea
+                          value={row.details ?? ""}
+                          onChange={(e) => setRow({ ...row, details: e.target.value || undefined })}
+                          placeholder={"מרכיבי המתקן, כל אחד בשורה. לדוגמה:\nקומה ראשונה:\nמגלשות\nקיר טיפוס"}
+                          rows={4} className="text-sm" dir="rtl" style={{ unicodeBidi: "plaintext" }}
+                        />
+                        {photoRows(row, "playFacilities", setRow, `מתקן ${i + 1}`)}
+                      </div>
+                    );
+                  })}
+                  <Button
+                    variant="outline" className="w-full"
+                    onClick={() => update({ playFacilities: [...facilities, { id: uuid(), text: "" }] })}
+                  >
+                    <Plus className="h-4 w-4" /> הוסף מתקן
+                  </Button>
+                  <Hint>שורה שמסתיימת בנקודתיים (למשל "קומה ראשונה:") מודפסת ככותרת מודגשת. לחיצה על תמונה פותחת עריכה והגדלה בדוח.</Hint>
+                </Section>
+
+                <Section title="טבלת סיווג הפגמים" bodyClassName="space-y-2">
+                  {defects.map((row, i) => {
+                    const setRow = (next: typeof row) => update({ playDefects: defects.map((r) => (r.id === row.id ? next : r)) });
+                    return (
+                      <div key={row.id} className="space-y-2 rounded-xl border border-border bg-background p-3">
+                        <div className="flex items-center justify-between">
+                          <span className="text-sm font-bold">פגם {i + 1}</span>
+                          <button
+                            onClick={() => update({ playDefects: defects.filter((r) => r.id !== row.id) })}
+                            className="text-muted-foreground hover:text-destructive" aria-label="מחק פגם"
+                          ><Trash2 className="h-4 w-4" /></button>
+                        </div>
+                        <AutoTextarea
+                          value={row.text}
+                          onChange={(e) => setRow({ ...row, text: e.target.value })}
+                          placeholder="תיאור הפגם"
+                          rows={2} className="text-sm" dir="rtl" style={{ unicodeBidi: "plaintext" }}
+                        />
+                        <FieldPair>
+                          <Field label="במתקן מס'">
+                            <Input value={row.facility ?? ""} onChange={(e) => setRow({ ...row, facility: e.target.value || undefined })} dir="ltr" inputMode="numeric" />
+                          </Field>
+                          <Field label="סעיף בתקן">
+                            <Input value={row.clause ?? ""} onChange={(e) => setRow({ ...row, clause: e.target.value || undefined })} dir="ltr" />
+                          </Field>
+                        </FieldPair>
+                        <ChoiceGroup
+                          layout="wrap"
+                          label="סיווג הפגם"
+                          value={row.severity ?? "light"}
+                          onChange={(v) => v && setRow({ ...row, severity: v })}
+                          options={PLAY_SEVERITIES.map((sv) => ({ value: sv, label: PLAY_SEVERITY_LABELS[sv] }))}
+                        />
+                        {photoRows(row, "playDefects", setRow, `פגם ${i + 1}`)}
+                      </div>
+                    );
+                  })}
+                  <Button
+                    variant="outline" className="w-full"
+                    onClick={() => update({ playDefects: [...defects, { id: uuid(), text: "", severity: "light", ...(facilities.length === 1 && { facility: "1" }) }] })}
+                  >
+                    <Plus className="h-4 w-4" /> הוסף פגם
+                  </Button>
+                  <Hint>בלי פגמים — בתעודה יודפס "לא נמצאו פגמים".</Hint>
+                </Section>
+
+                <Section title="סיכום והערות" bodyClassName="space-y-3">
+                  <Field label='המתקנים הנ"ל…'>
+                    <ChoiceGroup
+                      layout="wrap"
+                      label="התאמה לדרישות התקן"
+                      value={playCompliant(report) ? "compliant" : "non_compliant"}
+                      onChange={(v) => v && update({ playCompliance: v })}
+                      options={[{ value: "compliant", label: "מתאימים לדרישות התקן" }, { value: "non_compliant", label: "לא מתאימים לדרישות התקן" }]}
+                    />
+                  </Field>
+                  {hasDefects && (
+                    <CheckOption checked={!report.playStopNoteOff} onChange={(v) => update({ playStopNoteOff: !v })}>
+                      להדפיס: "לפי דרישות סעיף 7.2 חלק 7 בתקן, על בעלי המתקן למנוע הפעלתו עד לתיקונו"
+                    </CheckOption>
+                  )}
+                  <div className="space-y-2">
+                    <FieldLabel>המתקנים נבדקו בהתאם לדרישות התקן לילדים</FieldLabel>
+                    {PLAY_AGE_GROUPS.map((a) => (
+                      <CheckOption key={a} checked={(report.playAgeGroups ?? []).includes(a)} onChange={(v) => update({ playAgeGroups: toggled(PLAY_AGE_GROUPS, report.playAgeGroups, a, v) })}>
+                        {a}
+                      </CheckOption>
+                    ))}
+                  </div>
+                  <div className="space-y-2">
+                    <FieldLabel>כיסוי השטח באתר בוצע באמצעות</FieldLabel>
+                    {PLAY_SURFACES.map((sf) => (
+                      <CheckOption key={sf} checked={(report.playSurfaces ?? []).includes(sf)} onChange={(v) => update({ playSurfaces: toggled(PLAY_SURFACES, report.playSurfaces, sf, v) })}>
+                        {sf}
+                      </CheckOption>
+                    ))}
+                  </div>
+                  <Field label="ספק כיסוי השטח">
+                    <Input value={report.playSurfaceSupplier || ""} onChange={(e) => update({ playSurfaceSupplier: e.target.value })} autoComplete="off" />
+                  </Field>
+                </Section>
+                <Hint>שם הבודק המוסמך, מספר ה-מ.ר והחותמת נלקחים מההגדרות של כותב הדוח.</Hint>
+              </>
+            );
+          })()}
+
+          {/* Fencing guidance note (once, at the end). In a risk survey it
+              is on unless switched off; in general safety, which took it
+              over, it is off until somebody ticks the box. */}
+          {(report.surveyType === "risk_survey" || report.surveyType === "general_safety") && (() => {
+            const fencingOn = report.surveyType === "general_safety"
+              ? safetyFencingNote(report, RISK_SURVEY_DEFAULT_FENCING_NOTE).enabled
+              : report.riskFencingNoteEnabled !== false;
+            return (
             <Section
               title="הנחיה בנושא גידור"
               actions={
-                <CheckOption checked={report.riskFencingNoteEnabled !== false} onChange={(v) => update({ riskFencingNoteEnabled: v })} className="text-xs text-muted-foreground">
+                <CheckOption checked={fencingOn} onChange={(v) => update({ riskFencingNoteEnabled: v })} className="text-xs text-muted-foreground">
                   הצג בדוח
                 </CheckOption>
               }
             >
-              {report.riskFencingNoteEnabled !== false && (
+              {fencingOn && (
                 <Textarea
                   value={report.riskFencingNote ?? RISK_SURVEY_DEFAULT_FENCING_NOTE}
                   onChange={(e) => update({ riskFencingNote: e.target.value })}
@@ -1937,13 +2557,18 @@ export default function ReportEditor() {
                 />
               )}
             </Section>
-          )}
+            );
+          })()}
 
           {/* Element stability — notes, result, editable terms, valid-until */}
           {report.surveyType === "element_stability" && (() => {
-            const settingsDefaults = settings.reportFormats?.element_stability?.stabilityTermsDefault;
+            const settingsDefaults = reportSettings.reportFormats?.element_stability?.stabilityTermsDefault;
             const terms = report.stabilityTerms ?? settingsDefaults ?? [...ELEMENT_STABILITY_DEFAULT_TERMS];
             const setTerms = (next: string[]) => update({ stabilityTerms: next });
+            const validity = resolveElementValidity(report);
+            const resolved = resolveStabilityTermList(terms, validity, report.elementStabilityStatus);
+            const autoIntro = composeElementIntro(report);
+            const introOverridden = !!report.elementIntroText?.trim();
             return (
               <div className="ds-stack">
                 <Section title="הערות" bodyClassName="space-y-2">
@@ -1960,8 +2585,74 @@ export default function ReportEditor() {
                       { value: "unstable", label: "המתקנים נמצאו לא יציבים", tone: "negative" },
                     ] as const}
                   />
-                  <Field label="תוקף הבדיקה עד תאריך ושעה (סעיף 8 ברשימה)">
-                    <DateInput type="datetime-local" placeholder="בחירת תאריך ושעה" value={report.elementValidUntil} onChange={(v) => update({ elementValidUntil: v })} />
+                  {/* Daily, yearly, or until a date (an event). The two
+                      ticks are for the inspector only — the report prints the
+                      period in words, and the terms below follow it. */}
+                  <Field label="תוקף הבדיקה">
+                    <div className="space-y-2">
+                      <CheckOption
+                        checked={report.elementValidityMode === "24h"}
+                        onChange={(v) => update({ elementValidityMode: v ? "24h" : (report.elementValidUntil ? "date" : undefined) })}
+                      >
+                        24 שעות
+                      </CheckOption>
+                      <CheckOption
+                        checked={report.elementValidityMode === "year"}
+                        onChange={(v) => update({ elementValidityMode: v ? "year" : (report.elementValidUntil ? "date" : undefined) })}
+                      >
+                        שנה מעת הבדיקה
+                      </CheckOption>
+                      {report.elementValidityMode === "24h" || report.elementValidityMode === "year" ? (
+                        <Hint>
+                          {validity.untilText
+                            ? `בתוקף עד ${validity.untilText}, לפי תאריך הבדיקה. לתאריך אחר, הסירו את הסימון.`
+                            : "יש למלא את תאריך הבדיקה כדי לחשב את סוף התוקף."}
+                        </Hint>
+                      ) : (
+                        <>
+                          <FieldLabel>או עד תאריך ושעה (לאירוע)</FieldLabel>
+                          <DateInput
+                            type="datetime-local"
+                            placeholder="בחירת תאריך ושעה"
+                            value={report.elementValidUntil}
+                            onChange={(v) => update({ elementValidUntil: v, elementValidityMode: v ? "date" : undefined })}
+                          />
+                        </>
+                      )}
+                    </div>
+                  </Field>
+                  {/* The opening sentence. Date and place come from the report
+                      details; the inspector types what was inspected. The
+                      whole sentence stays editable, and once it has been
+                      typed over it no longer follows the details. */}
+                  <Field label="הקדמה: בוצעה בדיקת קונסטרוקציה ב...">
+                    <Input
+                      value={report.elementIntroDetail || ""}
+                      onChange={(e) => update({ elementIntroDetail: e.target.value })}
+                      placeholder="מה נבדק ומה נעשה בבדיקה"
+                      disabled={introOverridden}
+                    />
+                  </Field>
+                  <Field label="נוסח ההקדמה שיופיע בדוח">
+                    <Textarea
+                      value={introOverridden ? report.elementIntroText : autoIntro}
+                      onChange={(e) => update({ elementIntroText: e.target.value === autoIntro ? undefined : e.target.value })}
+                      rows={3}
+                      dir="rtl"
+                      style={{ unicodeBidi: "plaintext" }}
+                    />
+                    <Hint>
+                      {introOverridden
+                        ? "הנוסח נערך ידנית ולכן אינו מתעדכן עוד מפרטי הדוח."
+                        : report.elementIntroDetail?.trim()
+                          ? "מתעדכן אוטומטית מתאריך הבדיקה, שם הסקר והמיקום. אפשר לערוך את המשפט כולו."
+                          : "מתעדכן אוטומטית מתאריך הבדיקה, שם הסקר והמיקום. כדאי להוסיף מה נבדק; אפשר גם לערוך את המשפט כולו."}
+                    </Hint>
+                    {introOverridden && (
+                      <button type="button" onClick={() => update({ elementIntroText: undefined })} className="text-xs font-semibold text-primary hover:underline">
+                        חזרה לנוסח האוטומטי
+                      </button>
+                    )}
                   </Field>
                   <Field label="סוג מסמך">
                     <ChoiceGroup
@@ -1978,13 +2669,17 @@ export default function ReportEditor() {
                   bodyClassName="space-y-2"
                   actions={<SectionAction icon={RotateCcw} onClick={() => update({ stabilityTerms: undefined })}>שחזר ברירת מחדל</SectionAction>}
                 >
-                  <p className="ds-hint">ניתן לערוך, להוסיף, למחוק ולשנות סדר. הכיתוב "{"{validUntil}"}" יוחלף בתאריך התוקף.{report.elementStabilityStatus === "unstable" ? " במצב \"לא יציבים\" סעיפים 1, 3, 4, 8 לא יופיעו בדוח." : ""}</p>
+                  <p className="ds-hint">ניתן לערוך, להוסיף, למחוק ולשנות סדר. הכיתוב "{"{validUntil}"}" יוחלף בתאריך התוקף.{validity.mode ? " סעיפי התוקף מתעדכנים לפי התוקף שנבחר למעלה." : ""}{report.elementStabilityStatus === "unstable" ? " במצב \"לא יציבים\" סעיפים 1, 3, 4, 8 לא יופיעו בדוח." : ""}</p>
                   {terms.map((t, i) => {
-                    const hiddenWhenUnstable = report.elementStabilityStatus === "unstable" && ELEMENT_STABILITY_STABLE_ONLY_INDICES.includes(i);
+                    const r = resolved[i];
                     return (
-                    <div key={i} className={cn("flex items-start gap-1.5", hiddenWhenUnstable && "opacity-40")}>
+                    <div key={i} className={cn("flex items-start gap-1.5", r.hidden && "opacity-40")}>
                       <span className="text-xs font-bold text-muted-foreground pt-2 w-4 shrink-0">{i + 1}.</span>
-                      <Textarea value={t} onChange={(e) => { const n = [...terms]; n[i] = e.target.value; setTerms(n); }} rows={2} className="flex-1" dir="rtl" style={{ unicodeBidi: "plaintext" }} />
+                      <div className="flex-1 min-w-0">
+                        <Textarea value={t} onChange={(e) => { const n = [...terms]; n[i] = e.target.value; setTerms(n); }} rows={2} className="w-full" dir="rtl" style={{ unicodeBidi: "plaintext" }} />
+                        {r.hiddenReason === "validity" && <Hint>לא יופיע בדוח לפי התוקף שנבחר.</Hint>}
+                        {!r.hidden && r.auto && <Hint>בדוח יופיע: {r.text}</Hint>}
+                      </div>
                       <div className="flex flex-col gap-0.5 pt-1">
                         <button type="button" onClick={() => { if (i === 0) return; const n = [...terms]; [n[i - 1], n[i]] = [n[i], n[i - 1]]; setTerms(n); }} disabled={i === 0} className="text-muted-foreground hover:text-foreground disabled:opacity-30 text-xs">▲</button>
                         <button type="button" onClick={() => { if (i === terms.length - 1) return; const n = [...terms]; [n[i + 1], n[i]] = [n[i], n[i + 1]]; setTerms(n); }} disabled={i === terms.length - 1} className="text-muted-foreground hover:text-foreground disabled:opacity-30 text-xs">▼</button>
@@ -2077,12 +2772,24 @@ export default function ReportEditor() {
               <Section
                 title="הערות וסייגים"
                 bodyClassName="space-y-2"
-                actions={<SectionAction icon={RotateCcw} onClick={() => update({ riskDisclaimers: undefined })}>שחזר ברירת מחדל</SectionAction>}
+                actions={mayEditClauses && <SectionAction icon={RotateCcw} onClick={() => update({ riskDisclaimers: undefined })}>שחזר ברירת מחדל</SectionAction>}
               >
                 <p className="ds-hint">
-                  מופיעים בדוח מתחת לאישורים הנדרשים. ניתן לערוך, להוסיף, למחוק ולשנות סדר.
+                  {mayEditClauses
+                    ? "מופיעים בדוח מתחת לאישורים הנדרשים. ניתן לערוך, להוסיף, למחוק ולשנות סדר."
+                    : "מופיעים בדוח מתחת לאישורים הנדרשים. לצפייה בלבד: רק בעלים יכול לשנות אותם."}
                 </p>
-                {lines.map((line, i) => (
+                {!mayEditClauses && (
+                  <ol className="space-y-2" data-testid="clauses-readonly">
+                    {lines.filter((l) => l.trim()).map((line, i) => (
+                      <li key={i} className="flex items-start gap-2 text-sm leading-relaxed">
+                        <span className="shrink-0 font-semibold text-muted-foreground">{i + 1}.</span>
+                        <span className="flex-1" style={{ unicodeBidi: "plaintext" }}>{line}</span>
+                      </li>
+                    ))}
+                  </ol>
+                )}
+                {mayEditClauses && lines.map((line, i) => (
                   <div key={i} className="flex items-start gap-1.5">
                     <span className="text-xs font-bold text-muted-foreground pt-2 w-4 shrink-0">{i + 1}.</span>
                     <GrowingTextarea
@@ -2101,11 +2808,13 @@ export default function ReportEditor() {
                     </div>
                   </div>
                 ))}
+                {mayEditClauses && (
                 <button
                   type="button"
                   onClick={() => setLines([...lines, ""])}
                   className="w-full rounded-lg border border-dashed border-border py-2 text-xs font-semibold text-muted-foreground hover:border-primary/50 hover:text-primary"
                 >+ הוסף סעיף</button>
+                )}
               </Section>
             );
           })()}
@@ -2160,52 +2869,34 @@ export default function ReportEditor() {
             <Section
               title="הערות וסייגים לדוח"
               bodyClassName="space-y-3"
-              actions={report.safetyClauses && (
-                <SectionAction icon={RotateCcw} onClick={() => update({ safetyClauses: undefined, selectedClauses: undefined })}>
-                  החזרת הנוסח המקורי
+              actions={mayEditClauses && (
+                <SectionAction
+                  icon={RotateCcw}
+                  onClick={async () => {
+                    // Back to what a new report starts with today: the
+                    // company's list, or the built-in one when there is none.
+                    const company = await loadCompanySafetyClauses();
+                    update({ safetyClauses: startingSafetyClauses(company ?? undefined), selectedClauses: undefined });
+                  }}
+                >
+                  החזרת ברירת המחדל
                 </SectionAction>
               )}
             >
-              <Hint>אפשר לערוך כל סעיף, למחוק סעיף או להוסיף אחד משלך.</Hint>
-
-              <ul className="space-y-2">
-                {safetyClauseDrafts(report).map((clause, idx) => (
-                  <li key={idx} className="flex items-start gap-2">
-                    <span className="mt-2.5 shrink-0 text-sm font-semibold text-muted-foreground">{idx + 1}.</span>
-                    <Textarea
-                      rows={2}
-                      value={clause}
-                      onChange={(e) => {
-                        const next = safetyClauseDrafts(report).slice();
-                        next[idx] = e.target.value;
-                        update({ safetyClauses: next });
-                      }}
-                      className="flex-1 text-sm leading-relaxed"
-                    />
-                    <button
-                      type="button"
-                      onClick={() => {
-                        const next = safetyClauseDrafts(report).filter((_, i) => i !== idx);
-                        update({ safetyClauses: next });
-                      }}
-                      aria-label={`מחיקת סעיף ${idx + 1}`}
-                      className="mt-1.5 grid h-9 w-9 shrink-0 place-items-center rounded-xl text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
-                    >
-                      <X className="h-4 w-4" />
-                    </button>
-                  </li>
-                ))}
-              </ul>
-
-              <Button
-                type="button"
-                variant="outline"
-                className="w-full gap-2 rounded-md"
-                onClick={() => update({ safetyClauses: [...safetyClauseDrafts(report), ""] })}
-              >
-                <Plus className="h-4 w-4" />
-                הוספת סעיף
-              </Button>
+              <SafetyClausesEditor
+                drafts={safetyClauseDrafts(report)}
+                canEdit={mayEditClauses}
+                onChange={(next) => update({ safetyClauses: next })}
+                onSaveAsDefault={async (clauses) => {
+                  try {
+                    await saveCompanySafetyClauses(clauses);
+                    toast.success("הנוסח נשמר כברירת המחדל לדוחות חדשים");
+                  } catch (err) {
+                    console.error("[clauses] default not saved", err);
+                    toast.error("ברירת המחדל לא נשמרה");
+                  }
+                }}
+              />
             </Section>
             </>
           )}
@@ -2230,8 +2921,10 @@ export default function ReportEditor() {
                   value={report.eduApprovalStatus}
                   onChange={(v) => update({ eduApprovalStatus: v })}
                   options={[
-                    { value: "approve", tone: "positive", label: "ע״פ המבדק והערכת הסיכונים אין במוסד מפגעים בקדימות 0 ו-1 המהווים סכנה ברורה ומיידית לפגיעה באדם במגע מקרי או לא מכוון.\nפערים שנתגלו בקדימות 2, יוסרו באחריות הרשות/בעלות במסגרת תכנית שנתית/רב שנתית." },
-                    { value: "reject", tone: "negative", label: "ע״פ המבדק והערכת הסיכונים יש במוסד מפגעים בקדימות 0 ו-1 המהווים סכנה ברורה ומיידית לפגיעה באדם במגע מקרי או לא מכוון.\nפערים שנתגלו בקדימות 2, יוסרו באחריות הרשות/בעלות במסגרת תכנית שנתית/רב שנתית." },
+                    // Short labels for whoever fills the report in; the printed
+                    // report carries the full sentence — see PrintableReport.
+                    { value: "approve", tone: "positive", label: "אין מפגעים" },
+                    { value: "reject", tone: "negative", label: "יש מפגעים" },
                   ] as const}
                 />
               </Field>
@@ -2565,7 +3258,7 @@ export default function ReportEditor() {
           </DialogHeader>
           <div data-pdf-content="" className="overflow-auto rounded-lg bg-muted p-2">
             <div className="pdf-scale-wrapper origin-top-right scale-[0.42] sm:scale-[0.6]" style={{ transformOrigin: "top right" }}>
-              <PrintableReport report={report} settings={settings} />
+              <PrintableReport report={report} settings={reportSettings} />
             </div>
           </div>
           <DialogFooter className="px-2">
@@ -2678,14 +3371,43 @@ export default function ReportEditor() {
         onAddPersonal={async (entry) => {
           const newSettings = { ...settings, referencePhotos: [...(settings.referencePhotos ?? []), entry] };
           setSettings(newSettings);
-          if (user) await saveUserSettings(user.id, newSettings);
+          if (user) await saveReferencePhotos(user.id, newSettings);
         }}
         onDeletePersonal={async (id) => {
           const newSettings = { ...settings, referencePhotos: (settings.referencePhotos ?? []).filter((p) => p.id !== id) };
           setSettings(newSettings);
-          if (user) await saveUserSettings(user.id, newSettings);
+          if (user) await saveReferencePhotos(user.id, newSettings);
         }}
       />
+
+      {ronitPhotoEdit && (() => {
+        const listKey = ronitPhotoEdit.list ?? "ronitElements";
+        const rows: { id: string; photos?: string[]; photoLarge?: boolean[] }[] | undefined = report[listKey];
+        const el = rows?.find((x) => x.id === ronitPhotoEdit.elementId);
+        const src = el?.photos?.[ronitPhotoEdit.index];
+        if (!el || !src) return null;
+        return (
+          <PhotoEditor
+            key={`${listKey}:${ronitPhotoEdit.elementId}:${ronitPhotoEdit.index}`}
+            src={src}
+            large={!!el.photoLarge?.[ronitPhotoEdit.index]}
+            allowLarge
+            onCancel={() => setRonitPhotoEdit(null)}
+            onDone={(url, large) => {
+              const { elementId, index } = ronitPhotoEdit;
+              editReport((r) => (r ? {
+                ...r,
+                ...(listKey === "playFacilities"
+                  ? { playFacilities: r.playFacilities?.map((x) => (x.id === elementId ? editRonitElementPhoto(x, index, url, large) : x)) }
+                  : listKey === "playDefects"
+                  ? { playDefects: r.playDefects?.map((x) => (x.id === elementId ? editRonitElementPhoto(x, index, url, large) : x)) }
+                  : { ronitElements: r.ronitElements?.map((x) => (x.id === elementId ? editRonitElementPhoto(x, index, url, large) : x)) }),
+              } : r));
+              setRonitPhotoEdit(null);
+            }}
+          />
+        );
+      })()}
 
       {photoEdit && (() => {
         const it = report.items.find((x) => x.id === photoEdit.itemId);
@@ -2719,7 +3441,7 @@ export default function ReportEditor() {
         <PrintableReport
           ref={printRef}
           report={croppedCoverPhoto ? { ...report, coverPhoto: croppedCoverPhoto } : report}
-          settings={settings}
+          settings={reportSettings}
         />
       </div>,
       document.body

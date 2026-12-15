@@ -29,7 +29,9 @@ export interface BulkPdfResult {
  */
 export async function makeReportPdfs(
   reports: SurveyReport[],
-  settings: ConsultantSettings,
+  /** One account's settings for all of them, or each report's own — a
+   *  report is printed with its author's: see ./report-author-settings. */
+  settings: ConsultantSettings | ((report: SurveyReport) => ConsultantSettings),
   options: BulkPdfOptions = {},
 ): Promise<BulkPdfResult> {
   const files: File[] = [];
@@ -49,7 +51,7 @@ export async function makeReportPdfs(
     try {
       let element: HTMLDivElement | null = null;
       flushSync(() => {
-        root.render(<PrintableReport ref={(el) => { element = el; }} report={report} settings={settings} />);
+        root.render(<PrintableReport ref={(el) => { element = el; }} report={report} settings={typeof settings === "function" ? settings(report) : settings} />);
       });
       await new Promise<void>((r) => requestAnimationFrame(() => requestAnimationFrame(() => r())));
       const { file } = await generateReportPdf(element, uniqueName(buildPdfFileName(report), usedNames), {

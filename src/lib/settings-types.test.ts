@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { isTypeConfigured, labelForType, SETTINGS_TYPES, typeFacts } from "./settings-types";
+import { COMPANY_TEMPLATE_TYPES, isTypeConfigured, labelForType, LICENSE_TYPES, SETTINGS_TYPES, typeFacts, usesCredentials } from "./settings-types";
 import { ConsultantSettings } from "./types";
 
 const base = { reportFormats: {} } as unknown as ConsultantSettings;
@@ -72,20 +72,30 @@ describe("what a type's card lists", () => {
     expect(typeFacts(null, "risk_survey")).toEqual([]);
   });
 
-  it("the licence number only on the types that print it", () => {
+  it("the licence number only on a form that is not the company's own", () => {
     const s = {
+      license: "999",
       reportFormats: {
-        general_safety: { surveyType: "general_safety", licenseNumber: "123" },
-        risk_survey: { surveyType: "risk_survey", licenseNumber: "456" },
+        education_safety: { surveyType: "education_safety", licenseNumber: "123" },
+        general_safety: { surveyType: "general_safety", licenseNumber: "456" },
+        accessibility: { surveyType: "accessibility", licenseNumber: "789" },
       },
     } as unknown as ConsultantSettings;
-    expect(typeFacts(s, "general_safety")).toContainEqual({ label: "רישיון", value: "123" });
+    expect(typeFacts(s, "education_safety")).toContainEqual({ label: "רישיון", value: "123" });
+    expect(typeFacts(s, "general_safety").some((f) => f.label === "רישיון")).toBe(false);
+    expect(typeFacts(s, "accessibility").some((f) => f.label === "רישיון")).toBe(false);
     expect(typeFacts(s, "risk_survey").some((f) => f.label === "רישיון")).toBe(false);
   });
 
-  it("the old shared licence number, where a type has none of its own", () => {
-    const s = { reportFormats: {}, license: "999" } as unknown as ConsultantSettings;
-    expect(typeFacts(s, "accessibility")).toEqual([{ label: "רישיון", value: "999" }]);
+  it("no role on the company's own templates, even one typed before the rule", () => {
+    const s = {
+      reportFormats: {
+        accessibility: { surveyType: "accessibility", professionalRole: 'מורשה נגישות מתו"ס' },
+        education_safety: { surveyType: "education_safety", professionalRole: "עורך מבדקים" },
+      },
+    } as unknown as ConsultantSettings;
+    expect(typeFacts(s, "accessibility")).toEqual([]);
+    expect(typeFacts(s, "education_safety")).toEqual([{ label: "תפקיד", value: "עורך מבדקים" }]);
   });
 
   it("the welfare particulars, in words", () => {
@@ -102,12 +112,45 @@ describe("what a type's card lists", () => {
 
 describe("the list itself", () => {
   it("covers every survey type the editor can create", () => {
-    expect(SETTINGS_TYPES).toHaveLength(9);
-    expect(new Set(SETTINGS_TYPES.map((t) => t.id)).size).toBe(9);
+    expect(SETTINGS_TYPES).toHaveLength(11);
+    expect(new Set(SETTINGS_TYPES.map((t) => t.id)).size).toBe(11);
   });
 
   it("names a type, and falls back to the id rather than showing nothing", () => {
     expect(labelForType("welfare_inspection")).toBe("מבדק רווחה");
     expect(labelForType("accessibility_form_8_event")).toBe("accessibility_form_8_event");
+  });
+});
+
+describe("which types ask for a role, certification and licence number", () => {
+  it("not the company's own templates — the stamp carries them", () => {
+    for (const t of ["accessibility", "element_stability", "risk_survey", "general_safety", "safety_controller", "bus_stop_accessibility"] as const) {
+      expect(usesCredentials(t)).toBe(false);
+    }
+    // A report saved before types existed is נגישות.
+    expect(usesCredentials(undefined)).toBe(false);
+  });
+
+  it("the forms that belong to the state or an organisation are left as they were", () => {
+    for (const t of ["welfare_inspection", "education_safety", "accessibility_form_8", "accessibility_form_8_event"] as const) {
+      expect(usesCredentials(t)).toBe(true);
+      expect(COMPANY_TEMPLATE_TYPES).not.toContain(t);
+    }
+  });
+
+  it("no company template is asked for a licence number", () => {
+    expect(LICENSE_TYPES.filter((t) => COMPANY_TEMPLATE_TYPES.includes(t))).toEqual([]);
+    expect(LICENSE_TYPES).toContain("education_safety");
+  });
+});
+
+describe("טופס 8ב in הגדרות", () => {
+  it("has a row under its full name that shows טופס 8's settings", async () => {
+    const { SETTINGS_TYPES, settingsSourceType, isTypeConfigured } = await import("./settings-types");
+    expect(SETTINGS_TYPES.find((t) => t.id === "accessibility_form_8b")?.label)
+      .toBe("טופס 8 ב - אישור נגישות לרישוי עסקים");
+    expect(settingsSourceType("accessibility_form_8b")).toBe("accessibility_form_8");
+    const s = { reportFormats: { accessibility_form_8: { surveyType: "accessibility_form_8", matosSignatureImage: "data:,M" } } } as never;
+    expect(isTypeConfigured(s, "accessibility_form_8b")).toBe(isTypeConfigured(s, "accessibility_form_8"));
   });
 });

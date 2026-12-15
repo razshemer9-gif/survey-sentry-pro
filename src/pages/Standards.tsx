@@ -34,6 +34,7 @@ import {
 import { CATEGORIES, PLACE_TYPE_LABELS } from "@/lib/standards-data";
 import { AccessibilityRequirement, PlaceType } from "@/lib/standards-types";
 import { getSurveyType, SURVEY_TYPES, SurveyReport, SurveyType } from "@/lib/types";
+import { canStartReportOfType, startableTypes } from "@/lib/clause-lock";
 import { listReports, addRequirementToReport } from "@/lib/storage";
 import { listRequirements, saveRequirement, deleteRequirement } from "@/lib/standards-storage";
 import { useAuth } from "@/contexts/AuthContext";
@@ -256,7 +257,7 @@ export default function Standards() {
           </SelectTrigger>
           <SelectContent dir="rtl">
             <SelectItem value="all">כל סוגי הסקרים</SelectItem>
-            {SURVEY_TYPES.map((t) => (
+            {startableTypes(SURVEY_TYPES).map((t) => (
               <SelectItem key={t.id} value={t.id}>{t.label}</SelectItem>
             ))}
           </SelectContent>
@@ -488,7 +489,7 @@ export default function Standards() {
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent dir="rtl">
-                  {SURVEY_TYPES.map((t) => (
+                  {SURVEY_TYPES.filter((t) => canStartReportOfType(t.id) || t.id === draft.surveyType).map((t) => (
                     <SelectItem key={t.id} value={t.id}>{t.label}</SelectItem>
                   ))}
                 </SelectContent>

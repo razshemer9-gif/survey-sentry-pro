@@ -1,5 +1,7 @@
-import { anySignature } from "./report-signature";
+import { anySignature, matosSignature } from "./report-signature";
 import { busStopIdentity } from "./bus-stop";
+import { ronitIdentity } from "./ronit-farm";
+import { playIdentity } from "./playground";
 import { splitName, welfareInspectorPrefill } from "./welfare-prefill";
 import { resolveOwnerId } from "./reports-remote";
 import { ConsultantSettings, SurveyReport, SurveyType } from "./types";
@@ -18,7 +20,7 @@ import { ConsultantSettings, SurveyReport, SurveyType } from "./types";
  * report keeps its own copy of who signed it, and only the person who wrote
  * it can refresh that copy.
  */
-export const FORM8_TYPES: SurveyType[] = ["accessibility_form_8", "accessibility_form_8_event"];
+export const FORM8_TYPES: SurveyType[] = ["accessibility_form_8", "accessibility_form_8_event", "accessibility_form_8b"];
 
 /**
  * The consultant's own details each survey type carries, by type.
@@ -44,9 +46,14 @@ function identityForType(type: SurveyType, settings: ConsultantSettings): Partia
       return welfareInspectorPrefill(settings);
     case "accessibility_form_8":
     case "accessibility_form_8_event":
+    case "accessibility_form_8b":
       return form8Identity(settings);
     case "bus_stop_accessibility":
       return busStopIdentity(settings);
+    case "construction_ronit_farm":
+      return ronitIdentity(settings);
+    case "playground_1498":
+      return playIdentity(settings);
     default:
       return {};
   }
@@ -57,6 +64,9 @@ function form8Identity(settings: ConsultantSettings): Partial<SurveyReport> {
   const name = settings.consultantName?.trim();
   const id = settings.idNumber?.trim();
   const stamp = anySignature(settings);
+  // Taking the מתו"ס stamp out of הגדרות takes it off the report too — but
+  // only when הגדרות hold a stamp at all, which says they were really read.
+  const matos = matosSignature(settings, "accessibility_form_8");
   return {
     ...(name && { form8ExpertName: name, form8ServiceExpertName: name }),
     ...(id && { form8ExpertId: id, form8ServiceExpertId: id }),
@@ -76,24 +86,33 @@ function form8Identity(settings: ConsultantSettings): Partial<SurveyReport> {
       form8ServiceRegistryName: settings.accessibilityServiceRegistry.trim(),
     }),
     ...(stamp && { form8ExpertSignature: stamp }),
+    ...(stamp && { form8MatosSignature: matos || undefined }),
   };
 }
 
 /**
  * What to change on this report, or null to leave it alone.
  *
- * Null when the report is not a טופס 8, when the person looking at it did not
- * write it, or when הגדרות says nothing the report does not already say. A
- * detail that הגדרות has not been given is never copied, so an empty box in
- * הגדרות cannot wipe a value the report already carries.
+ * Null when the report's type carries no such details, when the settings are
+ * not those of the person who wrote it, or when הגדרות says nothing the
+ * report does not already say. A detail that הגדרות has not been given is
+ * never copied, so an empty box in הגדרות cannot wipe a value the report
+ * already carries.
+ *
+ * `settingsOf` is the account the settings belong to. It is the viewer's own
+ * unless said otherwise; the owner, who can read every account's settings,
+ * passes the author's — see ./report-author-settings — so that a report is
+ * brought up to date whoever opens it, and never with anyone's details but
+ * its author's.
  */
 export function reportIdentitySync(
   report: SurveyReport,
   settings: ConsultantSettings,
   viewerId: string,
+  settingsOf: string = viewerId,
 ): Partial<SurveyReport> | null {
-  if (!viewerId) return null;
-  if (resolveOwnerId(report, viewerId) !== viewerId) return null;
+  if (!viewerId || !settingsOf) return null;
+  if (resolveOwnerId(report, viewerId) !== settingsOf) return null;
 
   const wanted = identityForType(report.surveyType, settings);
   const current = report as unknown as Record<string, unknown>;

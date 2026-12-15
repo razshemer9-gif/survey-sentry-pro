@@ -72,7 +72,7 @@ export function sanitizeFileNamePart(input: string): string {
 export function buildPdfFileName(report: SurveyReport): string {
   // Form 8 keeps the business name in its own field, so reading placeName
   // alone left that name out of the file name entirely.
-  const nameSource = report.surveyType === "accessibility_form_8"
+  const nameSource = report.surveyType === "accessibility_form_8" || report.surveyType === "accessibility_form_8b"
     ? report.form8BusinessName || report.placeName
     : report.surveyType === "accessibility_form_8_event"
     ? report.form8EventName || report.placeName

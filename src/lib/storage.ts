@@ -1,3 +1,4 @@
+import { RONIT_VENUE } from "./ronit-farm";
 import { v4 as uuid } from "uuid";
 import {
   ChecklistTemplate,
@@ -8,6 +9,7 @@ import {
   SurveyReport,
   SurveyType,
 } from "./types";
+import { startUnselected, usesFindingSelection } from "./finding-selection";
 import { pickSavedList, SavedListRow, savedListToItems, TYPES_WITH_SAVED_START } from "./starting-items";
 import { AccessibilityRequirement } from "./standards-types";
 import { supabase } from "./supabase";
@@ -24,6 +26,7 @@ import { safetyControllerItems } from "./safety-controller";
 import { withDeadline, withTimeout } from "./async";
 import { currentUserId, requireUserId as getUserId } from "./current-user";
 import { copyOfReport } from "./duplicate-report";
+import { SAFETY_CLAUSES_KEY, startingSafetyClauses } from "./clause-lock";
 import { cacheSettings, cachedSettings, resolveSettings } from "./settings-cache";
 import {
   getAllCachedReports,
@@ -309,8 +312,10 @@ export async function addRequirementToReport(
 export function newReport(
   surveyType: SurveyType = "accessibility",
   savedItems?: SurveyReport["items"],
+  /** general_safety: the company's clauses, when they could be read. */
+  companyClauses?: string[],
 ): SurveyReport {
-  const items =
+  const startingItems =
     savedItems?.length
     ? savedItems
     // Safety surveys are written from what the inspector finds on site, so
@@ -320,7 +325,9 @@ export function newReport(
     ? [{
         id: uuid(),
         title: "",
-        status: "non_compliant" as const,
+        // Most elements inspected are sound, so an element starts as תקין and
+        // the inspector marks only the faulty ones (owner, 14.12.2026).
+        status: surveyType === "element_stability" ? "compliant" as const : "non_compliant" as const,
         notes: "",
         estimatedCost: 0,
       }]
@@ -333,8 +340,11 @@ export function newReport(
     : surveyType === "safety_controller"
     ? safetyControllerItems()
     : surveyType === "risk_survey" || surveyType === "accessibility_form_8" || surveyType === "accessibility_form_8_event"
+      || surveyType === "accessibility_form_8b" || surveyType === "construction_ronit_farm"
+      || surveyType === "playground_1498"
     // risk_survey: findings are created from uploaded photos (bulk picker).
-    // the form 8 types: content lives in their own fields, not in items.
+    // the form 8 types, חוות רונית's form and מתקן משחקים: content lives in their own
+    // fields, not in items.
     ? []
     : DEFAULT_CHECKLIST.map((i) => ({
         id: uuid(),
@@ -343,6 +353,9 @@ export function newReport(
         notes: "",
         estimatedCost: 0,
       }));
+  // An accessibility survey opens with every finding of the list switched
+  // off; the consultant switches on the ones that apply to the place.
+  const items = usesFindingSelection(surveyType) ? startUnselected(startingItems) : startingItems;
 
   return {
     id: uuid(),
@@ -359,6 +372,20 @@ export function newReport(
       riskFencingNote: RISK_SURVEY_DEFAULT_FENCING_NOTE,
       riskFencingNoteEnabled: true,
     }),
+    // A general-safety report carries its clauses from its first moment, so
+    // that what it says is fixed when it is written and a later change to
+    // the company's list never rewrites it. The fencing instruction starts
+    // switched off: whoever needs it ticks the box.
+    ...(surveyType === "general_safety" && {
+      safetyClauses: startingSafetyClauses(companyClauses),
+      riskFencingNoteEnabled: false,
+    }),
+    // חוות רונית's form is always about the one venue: the report is named
+    // for it and the stability report's "מיקום" starts as it. Both can be
+    // typed over.
+    ...(surveyType === "construction_ronit_farm" && { placeName: RONIT_VENUE, address: RONIT_VENUE }),
+    // A playground certificate describes at least one facility.
+    ...(surveyType === "playground_1498" && { playFacilities: [{ id: uuid(), text: "" }] }),
     ...(surveyType === "accessibility_form_8" && {
       form8Requirements: FORM8_REQUIREMENTS.map((r) => ({ id: r.id, response: r.defaultResponse ?? "" })),
     }),
@@ -425,6 +452,67 @@ export async function loadStartingItems(surveyType: SurveyType): Promise<SurveyR
   }
 }
 
+/**
+ * The company's general-safety clauses, or null when they could not be read.
+ *
+ * Never throws and never keeps a report waiting: without an answer in four
+ * seconds the last list this device read is used, and without that the list
+ * built into the app. The database has the last word in any case — a report
+ * saved by anyone but the owner with clauses that are not the company's has
+ * them put right there.
+ */
+const COMPANY_CLAUSES_CACHE = "shemer.companySafetyClauses";
+
+export async function loadCompanySafetyClauses(): Promise<string[] | null> {
+  const cached = (): string[] | null => {
+    try {
+      const raw = localStorage.getItem(COMPANY_CLAUSES_CACHE);
+      const list = raw ? JSON.parse(raw) : null;
+      return Array.isArray(list) && list.length > 0 ? list : null;
+    } catch {
+      return null;
+    }
+  };
+  try {
+    const list = await withTimeout<string[] | null>(
+      (async () => {
+        const { data, error } = await supabase
+          .from("company_report_defaults").select("value").eq("key", SAFETY_CLAUSES_KEY).maybeSingle();
+        if (error) throw error;
+        const value = (data as { value?: unknown } | null)?.value;
+        return Array.isArray(value) && value.length > 0 ? (value as string[]) : null;
+      })(),
+      4000,
+      null,
+    );
+    if (list) {
+      try { localStorage.setItem(COMPANY_CLAUSES_CACHE, JSON.stringify(list)); } catch { /* a full device keeps working */ }
+      return list;
+    }
+  } catch (err) {
+    console.warn("[clauses] the company list could not be read", err);
+  }
+  return cached();
+}
+
+/**
+ * Makes this list what every new general-safety report starts with.
+ *
+ * The owner's alone, and the database refuses anyone else whatever the
+ * screen showed them.
+ */
+export async function saveCompanySafetyClauses(clauses: string[]): Promise<void> {
+  const list = clauses.map((c) => c.trim()).filter(Boolean);
+  if (list.length === 0) throw new Error("רשימת הסייגים ריקה");
+  const { data, error } = await supabase
+    .from("company_report_defaults")
+    .upsert({ key: SAFETY_CLAUSES_KEY, value: list, updated_at: new Date().toISOString() })
+    .select("key");
+  if (error) throw error;
+  if (!data || data.length === 0) throw new Error("אין הרשאה לעדכן את ברירת המחדל");
+  try { localStorage.setItem(COMPANY_CLAUSES_CACHE, JSON.stringify(list)); } catch { /* as above */ }
+}
+
 // ---------- Settings (localStorage) ----------
 // ---------- User settings (Supabase, with a local copy) ----------
 /**
@@ -433,28 +521,72 @@ export async function loadStartingItems(surveyType: SurveyType): Promise<SurveyR
  * no longer silently hands the report blank defaults, printing it without the
  * consultant's stamp or company name. See ./settings-cache.
  */
-export async function loadUserSettings(userId: string): Promise<ConsultantSettings> {
+/**
+ * The settings, and where they came from: the server, the copy kept on this
+ * device, or neither. "none" means the server did not answer and nothing is
+ * kept here — the bare defaults, with no name and no stamp. A report must not
+ * be issued from those as though they were the consultant's (owner,
+ * 14.12.2026: a stability report went out with neither). An account that has
+ * no settings row at all is a real answer and counts as "server".
+ */
+export type SettingsSource = "server" | "cache" | "none";
+
+export async function loadUserSettingsResult(
+  userId: string,
+  timeoutMs = 6000,
+): Promise<{ settings: ConsultantSettings; source: SettingsSource }> {
   try {
     // A timeout, because a phone with one bar should fall back to the local
     // copy rather than keep the report waiting for its stamp.
-    const row = await withTimeout<{ settings?: ConsultantSettings } | null>(
+    const answer = await withTimeout<{ settings?: ConsultantSettings } | null | "no-answer">(
       (async () => {
-        const { data } = await supabase
-          .from("user_settings").select("settings").eq("user_id", userId).single();
+        const { data, error } = await supabase
+          .from("user_settings").select("settings").eq("user_id", userId).maybeSingle();
+        if (error) return "no-answer" as const;
         return data as { settings?: ConsultantSettings } | null;
       })(),
-      6000,
-      null,
+      timeoutMs,
+      "no-answer",
     );
-    const remote = row?.settings;
-    if (remote) {
-      cacheSettings(userId, remote);
-      return resolveSettings(remote, null);
+    if (answer !== "no-answer") {
+      const remote = answer?.settings;
+      if (remote) {
+        cacheSettings(userId, remote);
+        return { settings: resolveSettings(remote, null), source: "server" };
+      }
+      const kept = cachedSettings(userId);
+      return { settings: resolveSettings(null, kept), source: kept ? "cache" : "server" };
     }
   } catch {
-    // Offline, slow, or no row yet — fall back to the copy we kept.
+    // Offline or slow — fall back to the copy we kept.
   }
-  return resolveSettings(null, cachedSettings(userId));
+  const kept = cachedSettings(userId);
+  return { settings: resolveSettings(null, kept), source: kept ? "cache" : "none" };
+}
+
+export async function loadUserSettings(userId: string): Promise<ConsultantSettings> {
+  return (await loadUserSettingsResult(userId)).settings;
+}
+
+/**
+ * Another account's settings, for the owner to edit — or a thrown error.
+ *
+ * Unlike loadUserSettings there is no falling back to a local copy or to
+ * blank defaults: what is loaded here is edited and saved back over the
+ * employee's row, so a read that did not answer must stop the screen rather
+ * than hand it an empty form to save. No row at all is a real answer (the
+ * employee has nothing set yet) and gives the defaults.
+ */
+export async function loadUserSettingsForEdit(userId: string): Promise<ConsultantSettings> {
+  const { data, error } = await withDeadline(
+    Promise.resolve(
+      supabase.from("user_settings").select("settings").eq("user_id", userId).maybeSingle(),
+    ),
+    SETTINGS_SAVE_DEADLINE_MS,
+    "השרת לא השיב",
+  );
+  if (error) throw error;
+  return resolveSettings((data as { settings?: ConsultantSettings } | null)?.settings ?? null, null);
 }
 
 /**
@@ -480,5 +612,28 @@ export async function saveUserSettings(userId: string, s: ConsultantSettings): P
   );
   if (error) throw error;
   // Only once the server has it, so the local copy never gets ahead of it.
+  cacheSettings(userId, s);
+}
+
+/**
+ * Saves the signed-in user's own library of reference photos.
+ *
+ * The rest of the settings row — details, stamps — is the owner's to write
+ * (the database refuses anyone else), so the library goes through a server
+ * function that touches that one key. A database that does not have the
+ * function yet (the app can be released before the SQL) is written the way
+ * it always was.
+ */
+export async function saveReferencePhotos(userId: string, s: ConsultantSettings): Promise<void> {
+  const { error } = await withDeadline(
+    Promise.resolve(supabase.rpc("set_my_reference_photos", { p_photos: s.referencePhotos ?? [] })),
+    SETTINGS_SAVE_DEADLINE_MS,
+    "השרת לא השיב",
+  );
+  if (error) {
+    if (error.code !== "PGRST202") throw error;
+    await saveUserSettings(userId, s);
+    return;
+  }
   cacheSettings(userId, s);
 }

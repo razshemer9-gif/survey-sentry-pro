@@ -1,17 +1,23 @@
+import { ronitIdentity } from "@/lib/ronit-farm";
+import { playIdentity } from "@/lib/playground";
 import { useEffect, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
-import { Plus, Calculator, CalendarDays, ChevronLeft, Clock, ExternalLink, UserRound } from "lucide-react";
+import { Plus, Calculator, CalendarDays, ChevronDown, ChevronLeft, Clock, ExternalLink, FolderKanban, UserRound } from "lucide-react";
+import { projectsEnabled } from "@/lib/projects/enabled";
+import { useModuleAccess } from "@/lib/projects/access";
 import { AppShell } from "@/components/AppShell";
 import {
   Dialog, DialogContent, DialogHeader, DialogTitle,
 } from "@/components/ui/dialog";
-import { loadPublishedDisplayName, loadStartingItems, loadUserSettings, newReport, refreshReports, saveReport } from "@/lib/storage";
+import { startableTypes, canStartReportOfType } from "@/lib/clause-lock";
+import { loadCompanySafetyClauses, loadPublishedDisplayName, loadStartingItems, loadUserSettings, newReport, refreshReports, saveReport } from "@/lib/storage";
 import { startSyncEngine } from "@/lib/sync-engine";
 import { welfareInspectorPrefill } from "@/lib/welfare-prefill";
 import { form8ExpertPrefill, form8IdentityMissing } from "@/lib/form8-prefill";
 import { busStopIdentity, busStopStartingItems } from "@/lib/bus-stop";
 import { safetyControllerPrefill } from "@/lib/safety-controller";
-import { getSurveyType, SURVEY_TYPES, SurveyReport, SurveyType } from "@/lib/types";
+import { SURVEY_TYPES, SurveyReport, SurveyType, SurveyTypeConfig } from "@/lib/types";
+import { REPORT_CATEGORIES, categoryTypes, uncategorizedTypes } from "@/lib/report-categories";
 import { toast } from "sonner";
 import { Loader2 } from "lucide-react";
 import { cn } from "@/lib/utils";
@@ -28,8 +34,12 @@ import logoLight from "@/assets/logo-shemer-light.webp";
 const Index = () => {
   const navigate = useNavigate();
   const { user } = useAuth();
+  // Asked only when the build carries the projects module; otherwise no request at all.
+  const projectsAccess = useModuleAccess();
   const [typeDialogOpen, setTypeDialogOpen] = useState(false);
   const [selectedType, setSelectedType] = useState<SurveyType | null>(null);
+  /** The category whose types are showing in the picker; one at a time. */
+  const [openCategory, setOpenCategory] = useState<string | null>(null);
   const [creating, setCreating] = useState(false);
   // Account id -> display name, used to label reports written by someone else.
   // Only populated with other people's names for owners/admins; RLS returns
@@ -86,6 +96,7 @@ const Index = () => {
 
   function openNewDialog() {
     setSelectedType(null);
+    setOpenCategory(null);
     setTypeDialogOpen(true);
   }
 
@@ -94,13 +105,15 @@ const Index = () => {
   async function createNew(type: SurveyType | null = selectedType) {
     const selectedType = type;
     if (!selectedType || creating) return;
+    // A retired type cannot be started, whatever asked for it.
+    if (!canStartReportOfType(selectedType)) return;
     setCreating(true);
     try {
       // Form 8 copies the consultant's own details into the report as it is
       // created — see lib/form8-prefill for why they are copied and not read
       // live. Missing details never block creation: the form can still be
       // completed inside the report, as it always could.
-      if (selectedType === "accessibility_form_8" || selectedType === "accessibility_form_8_event") {
+      if (selectedType === "accessibility_form_8" || selectedType === "accessibility_form_8_event" || selectedType === "accessibility_form_8b") {
         if (!user) return;
         const settings = await loadUserSettings(user.id);
         const missing = form8IdentityMissing(settings);
@@ -117,7 +130,7 @@ const Index = () => {
           // The event form is an approval: it is filed once both sets of
           // provisions hold, so both boxes start ticked and the consultant
           // unticks one only where it does not apply.
-          ...(selectedType === "accessibility_form_8_event" && {
+          ...((selectedType === "accessibility_form_8_event" || selectedType === "accessibility_form_8b") && {
             form8BuildingApproved: true,
             form8ServiceApproved: true,
           }),
@@ -170,9 +183,28 @@ const Index = () => {
         return;
       }
 
-      // education_safety, element_stability and risk_survey start empty
-      // (no template needed)
-      if (selectedType === "education_safety" || selectedType === "element_stability" || selectedType === "risk_survey") {
+      // חוות רונית's form opens with the consultant's own name, identity
+      // number and mobile already on it, from their הגדרות.
+      if (selectedType === "construction_ronit_farm") {
+        const settings = user ? await loadUserSettings(user.id) : null;
+        const r = await saveReport({ ...newReport(selectedType), ...(settings ? ronitIdentity(settings) : {}) });
+        setTypeDialogOpen(false);
+        navigate(`/report/${r.id}`);
+        return;
+      }
+
+      // מתקן משחקים opens with the inspector's name already on it.
+      if (selectedType === "playground_1498") {
+        const settings = user ? await loadUserSettings(user.id) : null;
+        const r = await saveReport({ ...newReport(selectedType), ...(settings ? playIdentity(settings) : {}) });
+        setTypeDialogOpen(false);
+        navigate(`/report/${r.id}`);
+        return;
+      }
+
+      // education_safety and element_stability start empty (no template
+      // needed)
+      if (selectedType === "education_safety" || selectedType === "element_stability") {
         const r = await saveReport(newReport(selectedType));
         setTypeDialogOpen(false);
         navigate(`/report/${r.id}`);
@@ -187,7 +219,9 @@ const Index = () => {
       const savedItems = await loadStartingItems(selectedType);
       // The certification scope is not asked here: it is chosen inside the
       // report, and a report with none recorded covers both.
-      const r = await saveReport(newReport(selectedType, savedItems ?? undefined));
+      // A general-safety report is stamped with the company's clauses.
+      const companyClauses = selectedType === "general_safety" ? await loadCompanySafetyClauses() : null;
+      const r = await saveReport(newReport(selectedType, savedItems ?? undefined, companyClauses ?? undefined));
       setTypeDialogOpen(false);
       navigate(`/report/${r.id}`);
     } catch {
@@ -197,6 +231,43 @@ const Index = () => {
     }
   }
 
+  /** One report type in the picker: tap it and the report opens. */
+  const typeRow = (t: SurveyTypeConfig) => (
+    <button
+      key={t.id}
+      disabled={creating}
+      onClick={() => {
+        setSelectedType(t.id);
+        // Every type opens at once. The accessibility survey's
+        // certification is chosen inside the report.
+        createNew(t.id);
+      }}
+      className={cn(
+        "w-full rounded-[22px] border px-4 py-3.5 text-right transition-colors",
+        "disabled:opacity-60",
+        // The dot carries the survey's colour; the row stays the
+        // same card as every other row, so they read as a list
+        // rather than as competing labels.
+        selectedType !== t.id && "hover:brightness-110",
+      )}
+      style={{
+        background: selectedType === t.id ? t.color + "14" : "var(--home-surface)",
+        borderColor: selectedType === t.id ? t.color : "var(--home-surface-border)",
+      }}
+    >
+      <div className="flex items-center gap-3">
+        <span className="h-3 w-3 shrink-0 rounded-full" style={{ background: t.color }} />
+        <span className="text-[17px] font-bold" style={{ color: selectedType === t.id ? t.color : undefined }}>
+          {t.label}
+        </span>
+        {creating && selectedType === t.id ? (
+          <Loader2 className="ms-auto h-5 w-5 shrink-0 animate-spin" style={{ color: "var(--home-muted)" }} />
+        ) : (
+          <ChevronLeft className="ms-auto h-5 w-5 shrink-0" style={{ color: "var(--home-muted)" }} />
+        )}
+      </div>
+    </button>
+  );
 
   return (
     <AppShell>
@@ -284,6 +355,22 @@ const Index = () => {
           </span>
         </Link>
 
+        {/* Projects (SHEMER Bridge, stage 4): only where the build turns the
+            module on, and never against the live database (projects/enabled). */}
+        {projectsEnabled() && (
+          <Link
+            to="/projects"
+            className="home-cta mt-3 flex h-16 w-full items-center justify-center rounded-[28px] text-[21px] font-extrabold text-white transition-[transform,filter] active:scale-[0.99] active:brightness-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:ring-[var(--home-cta-top)] focus-visible:ring-offset-[hsl(var(--home-bg-top))]"
+          >
+            <span className="home-cta-row">
+              <span aria-hidden className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-white/15">
+                <FolderKanban className="h-5 w-5" />
+              </span>
+              <span className="whitespace-nowrap">פרויקטים</span>
+            </span>
+          </Link>
+        )}
+
       </div>
 
       {/* Survey type selection dialog */}
@@ -302,51 +389,62 @@ const Index = () => {
           style={{ background: "var(--home-field)" }}
         >
           <DialogHeader>
-            <DialogTitle className="text-center text-[19px] font-extrabold">בחר סוג סקר</DialogTitle>
+            <DialogTitle className="text-center text-[19px] font-extrabold">בחר סוג דוח</DialogTitle>
           </DialogHeader>
           <div className="space-y-2">
-            {SURVEY_TYPES.map((t) => (
-              <button
-                key={t.id}
-                disabled={creating}
-                onClick={() => {
-                  setSelectedType(t.id);
-                  // Every type opens at once. The accessibility survey's
-                  // certification is chosen inside the report.
-                  createNew(t.id);
-                }}
-                className={cn(
-                  "w-full rounded-[22px] border px-4 py-3.5 text-right transition-colors",
-                  "disabled:opacity-60",
-                  // The dot carries the survey's colour; the row stays the
-                  // same card as every other row, so eight of them read as a
-                  // list rather than as eight competing labels.
-                  selectedType !== t.id && "hover:brightness-110",
-                )}
-                style={{
-                  background: selectedType === t.id ? t.color + "14" : "var(--home-surface)",
-                  borderColor: selectedType === t.id ? t.color : "var(--home-surface-border)",
-                }}
-              >
-                <div className="flex items-center gap-3">
-                  <span
-                    className="h-3 w-3 shrink-0 rounded-full"
-                    style={{ background: t.color }}
-                  />
-                  <span
-                    className="text-[17px] font-bold"
-                    style={{ color: selectedType === t.id ? t.color : undefined }}
+            {/* Three categories first (owner, 13.12.2026): each is a button
+                that opens onto its own types, one at a time. The types that
+                belong to none of them follow as rows of their own. */}
+            {REPORT_CATEGORIES.map((c) => {
+              const open = openCategory === c.id;
+              const types = categoryTypes(c, startableTypes(SURVEY_TYPES));
+              if (types.length === 0) return null;
+              return (
+                <div key={c.id} className="space-y-2">
+                  <button
+                    type="button"
+                    disabled={creating}
+                    aria-expanded={open}
+                    onClick={() => setOpenCategory(open ? null : c.id)}
+                    // A heavier outline in the app's blue (owner, 14.12.2026):
+                    // with the same hairline as the type rows, a category and
+                    // the types under it read as one kind of row.
+                    className="flex w-full items-center gap-3 rounded-[22px] border-2 px-4 py-3.5 text-right transition-colors hover:brightness-110 disabled:opacity-60"
+                    style={{
+                      background: "var(--home-surface)",
+                      borderColor: open
+                        ? "var(--home-cta-top)"
+                        : "color-mix(in srgb, var(--home-cta-top) 55%, var(--home-surface-border))",
+                    }}
                   >
-                    {t.label}
-                  </span>
-                  {creating && selectedType === t.id ? (
-                    <Loader2 className="ms-auto h-5 w-5 shrink-0 animate-spin" style={{ color: "var(--home-muted)" }} />
-                  ) : (
-                    <ChevronLeft className="ms-auto h-5 w-5 shrink-0" style={{ color: "var(--home-muted)" }} />
+                    <span className="text-[18px] font-extrabold">{c.label}</span>
+                    <span className="text-[13px] font-semibold" style={{ color: "var(--home-muted)" }}>
+                      {types.length}
+                    </span>
+                    <ChevronDown
+                      className={cn("ms-auto h-5 w-5 shrink-0 transition-transform", open && "rotate-180")}
+                      style={{ color: "var(--home-muted)" }}
+                    />
+                  </button>
+                  {open && (
+                    <div className="space-y-2 pe-3">
+                      {types.map(typeRow)}
+                    </div>
                   )}
                 </div>
-              </button>
-            ))}
+              );
+            })}
+
+            {/* A line between the two groups (owner, 14.12.2026): categories
+                above it, the reports that stand alone below it. Without it an
+                open category's types ran straight into the lone reports. */}
+            <div
+              aria-hidden
+              className="!my-4 h-px"
+              style={{ background: "var(--home-surface-border)" }}
+            />
+
+            {uncategorizedTypes(startableTypes(SURVEY_TYPES)).map(typeRow)}
 
             {/* Last in the list, and not one of the choices above: it starts
                 nothing here but opens our separate static-calculations app,
