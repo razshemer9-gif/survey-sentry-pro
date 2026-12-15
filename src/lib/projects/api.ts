@@ -160,20 +160,26 @@ export interface EventDetails {
   location?: Maybe<"outdoor_near" | "outdoor_far" | "roof" | "indoor">;
   /** The 3" hydrant: marked in the drawing instructions, or the office finds one. */
   hydrant?: Maybe<"marked" | "you_place">;
-  // Business-licence form (owner, 15.12.2026): a project of type "business_license" only (+ gush … client_*, hydrant above).
-  /** What the business is: hall, restaurant, shop… */
-  business_kind?: string;
-  /** The licensing items as the worker knows them (e.g. 7.7א); the office checks them. */
-  licensing_items?: string;
-  occupancy?: Maybe<number>;
-  area_m2?: Maybe<number>;
-  floors?: Maybe<number>;
-  sprinklers?: Maybe<"yes" | "no">;
-  detectors?: Maybe<"yes" | "no">;
-  pa_system?: Maybe<"yes" | "no">;
-  em_lighting?: Maybe<"yes" | "no">;
-  /** The fire-engine staging area: marked in the drawing instructions, or the office places it. */
-  staging_area?: Maybe<"marked" | "you_place">;
+  // Business-licence form (owner, 15.12.2026): the company template's sheet "ריכוז נתוני תוכניות לרשיון עסק".
+  // A project of type "business_license" only (+ gush, helka, client_number above).
+  licence_file_no?: string;   // מס' תיק רישוי
+  info_no?: string;           // מספר מידע
+  building_file_no?: string;  // מס' תיק בניין
+  mall_name?: string;         // שם מרכז מסחרי
+  shop_no?: string;           // מס' חנות
+  neighborhood?: string;      // שכונה
+  floor_in_building?: string; // קומה (e.g. "קרקע וא'")
+  business_phone?: string;    // טלפון בעסק
+  business_kind?: string;     // מהות העסק
+  building_floors?: Maybe<number>; // מס' קומות בבניין
+  area_m2?: Maybe<number>;    // שטח מבוקש לרשיון
+  occupancy?: Maybe<number>;  // סה"כ תפוסת קהל
+  employees?: Maybe<number>;  // מס' עובדים
+  owner_name?: string;        // שם בעל העסק
+  owner_address?: string;     // כתובת פרטית
+  owner_phone?: string;       // טלפון
+  /** טבלת שטחים: one row per floor and use. */
+  areas?: { floor?: string; use?: string; area?: number; vent?: "natural" | "mechanical" | "unknown" }[];
 }
 
 export type FileRole =

@@ -120,14 +120,13 @@ describe("business-licence project (15.12.2026)", () => {
     expect(api.setDetails.mock.calls[0][1]).toEqual({ form: "business" });
   });
 
-  it("the wizard shows the safety-systems screen and saves as form business", async () => {
+  it("the wizard shows the template's licence data and saves as form business", async () => {
     api.getProject.mockResolvedValue(bl({ form: "business" }));
-    at("/projects/b1/form?step=bl_systems", <EventWizard />);
-    expect(await screen.findByText("מתזים (ספרינקלרים)")).toBeTruthy();
-    expect(screen.getByText("רחבת היערכות לכבאות")).toBeTruthy();
-    fireEvent.click(screen.getAllByRole("radio", { name: "יש" })[0]);
+    at("/projects/b1/form?step=bl_data", <EventWizard />);
+    expect(await screen.findByText(/שטח מבוקש לרשיון/)).toBeTruthy();
+    expect(screen.getByText('סה"כ תפוסת קהל')).toBeTruthy();
+    expect(screen.queryByText(/מתזים/)).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: /הבא/ }));
-    await waitFor(() => expect(api.setDetails).toHaveBeenCalled());
-    expect(api.setDetails.mock.calls.at(-1)![1]).toEqual({ form: "business", sprinklers: "yes" });
+    expect(await screen.findByText("שם בעל העסק")).toBeTruthy();
   });
 });

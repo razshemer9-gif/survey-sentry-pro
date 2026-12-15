@@ -37,10 +37,10 @@ export function StorageFields({ value, onChange, part }: { value: FormValue; onC
   if (part === "site") {
     return (
       <>
-        <Field label={<>{e.form === "business" ? "שם העסק" : "שם האתר"}<Required /></>} hint="כמו שייכתב בכותרת התוכנית.">
+        <Field label={<>שם האתר<Required /></>} hint="כמו שייכתב בכותרת התוכנית.">
           <Input value={b.title} maxLength={200} onChange={(ev) => setB({ title: ev.target.value })} placeholder={'למשל: מתנ"ס נינה'} />
         </Field>
-        <Field label="כתובת" hint={e.form === "business" ? "רחוב, מספר, עיר: הכתובת של העסק." : "רחוב, מספר, עיר: הכתובת של המקום שבו עומדת המערכת."}>
+        <Field label="כתובת" hint="רחוב, מספר, עיר: הכתובת של המקום שבו עומדת המערכת.">
           <Input value={b.site_address ?? ""} maxLength={500} placeholder="רחוב, מספר, עיר"
             onChange={(ev) => setB({ site_address: ev.target.value.trim() ? ev.target.value : null })} />
         </Field>
