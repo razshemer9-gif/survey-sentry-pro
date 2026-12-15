@@ -10,13 +10,15 @@ import {
   Dialog, DialogContent, DialogHeader, DialogTitle,
 } from "@/components/ui/dialog";
 import { startableTypes, canStartReportOfType } from "@/lib/clause-lock";
-import { loadCompanySafetyClauses, loadPublishedDisplayName, loadStartingItems, loadUserSettings, newReport, refreshReports, saveReport } from "@/lib/storage";
+import { loadCompanySafetyClauses, loadPublishedDisplayName, loadStartingItems, loadUserSettings, cachedReports, newReport, refreshReports, saveReport } from "@/lib/storage";
 import { startSyncEngine } from "@/lib/sync-engine";
 import { welfareInspectorPrefill } from "@/lib/welfare-prefill";
 import { form8ExpertPrefill, form8IdentityMissing } from "@/lib/form8-prefill";
 import { busStopIdentity, busStopStartingItems } from "@/lib/bus-stop";
 import { safetyControllerPrefill } from "@/lib/safety-controller";
-import { SURVEY_TYPES, SurveyReport, SurveyType, SurveyTypeConfig } from "@/lib/types";
+import { SURVEY_TYPES, SurveyReport, SurveyType, SurveyTypeConfig, getSurveyType } from "@/lib/types";
+import { surveyColor } from "@/lib/survey-colors";
+import { reportDisplayNameOr } from "@/lib/report-name";
 import { REPORT_CATEGORIES, categoryTypes, uncategorizedTypes } from "@/lib/report-categories";
 import { toast } from "sonner";
 import { Loader2 } from "lucide-react";
@@ -30,6 +32,16 @@ import { greeting } from "@/lib/display-name";
 import { ConsultantSettings } from "@/lib/types";
 import logoDark from "@/assets/logo-shemer-dark.webp";
 import logoLight from "@/assets/logo-shemer-light.webp";
+
+/** How many of the latest reports the home screen offers to go back to. */
+const RECENT_ON_HOME = 3;
+
+/** The quiet tiles under the main button, and the recent reports' rows. */
+const tileStyle = { background: "var(--home-surface)", borderColor: "var(--home-surface-border)" };
+const tileClass =
+  "flex min-h-[84px] flex-col items-center justify-center gap-2 rounded-[22px] border px-2 py-3 text-center text-[14px] font-bold leading-tight " +
+  "transition-[transform,filter] hover:brightness-110 active:scale-[0.98] " +
+  "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--home-cta-top)]";
 
 const Index = () => {
   const navigate = useNavigate();
@@ -51,6 +63,8 @@ const Index = () => {
   const [settings, setSettings] = useState<ConsultantSettings | null>(null);
   /** The name the owner recorded on this account, for the greeting. */
   const [profileName, setProfileName] = useState<string | null>(null);
+  /** The consultant's own latest reports, to pick up where they left off. */
+  const [recent, setRecent] = useState<SurveyReport[]>([]);
   // True only while the first refresh is still in flight, so an empty cache
   // says "loading" rather than "you have no reports".
 
@@ -62,7 +76,8 @@ const Index = () => {
   // when the names arrive, once when the recent reports have been pulled
   // down in full for offline use. See lib/storage.
   useEffect(() => {
-    // Nothing on this screen shows a report, so nothing here waits for one.
+    // Nothing here waits for a report: the screen and its buttons are drawn
+    // first, and the short list of recent reports fills in when it is ready.
     // Two things still happen, both out of sight:
     //
     // The sync engine starts, so work written on site with no signal goes up
@@ -75,8 +90,22 @@ const Index = () => {
     // a list would make no sense on a screen that shows no list, and the
     // list screen reports them where they mean something.
     startSyncEngine();
-    refreshReports().catch((err) => console.warn("[home] background refresh failed", err));
-  }, []);
+    // The recent reports under the buttons: from the device at once, and
+    // again when the refresh has brought down whatever was written elsewhere.
+    let cancelled = false;
+    const showRecent = () =>
+      cachedReports()
+        .then((all) => {
+          if (cancelled) return;
+          setRecent(all.filter((r) => !r.ownerId || r.ownerId === user?.id).slice(0, RECENT_ON_HOME));
+        })
+        .catch(() => {});
+    showRecent();
+    refreshReports()
+      .then(showRecent)
+      .catch((err) => console.warn("[home] background refresh failed", err));
+    return () => { cancelled = true; };
+  }, [user?.id]);
 
   // The greeting's name, from the two places it can come from: what the
   // consultant chose for themselves, and what the owner typed when the
@@ -314,61 +343,75 @@ const Index = () => {
           </span>
         </button>
 
-        {/* The schedule, which is a separate app kept by the operations
-            manager. The same button as the two around it, because from here
-            it is the same kind of thing: somewhere you go to work.
-            It carried a small arrow to mark that it leaves the app, and that
-            is gone at the owner's call — three identical buttons is the look
-            he wants, and the people using this know whose app the schedule
-            is. The note for screen readers stays, since it costs nothing on
-            screen. See lib/sibling-apps for why it is linked and not
-            framed. */}
-        <a
-          href={SCHEDULE_APP_URL}
-          target="_blank"
-          rel="noopener noreferrer"
-          className="home-cta mt-3 flex h-16 w-full items-center justify-center rounded-[28px] text-[21px] font-extrabold text-white transition-[transform,filter] active:scale-[0.99] active:brightness-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:ring-[var(--home-cta-top)] focus-visible:ring-offset-[hsl(var(--home-bg-top))]"
-        >
-          <span className="home-cta-row">
-            <span aria-hidden className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-white/15">
-              <CalendarDays className="h-5 w-5" />
-            </span>
-            <span className="whitespace-nowrap">לוח זמנים</span>
-          </span>
-          <span className="sr-only">(נפתח בלשונית חדשה)</span>
-        </a>
+        {/* The three other places to go, as quiet tiles in one row under the
+            button. They were three more copies of the blue button, which left
+            the screen with four of them and nothing that read as the one to
+            press. The blue is now "יצירת דוח חדש" alone — the hero the
+            redesign plan asks for (docs/home-redesign-plan.md).
+            This reverses the earlier call for identical buttons; it stands
+            on a branch for the owner to look at, and is his to keep or drop.
 
-        {/* Hours, where the bottom bar used to carry it.
-            The same button as the one above it, down to the gradient, the
-            height and the icon chip — this screen has exactly two things you
-            start from, and making the second one quieter only made it look
-            like it belonged to a different app. */}
-        <Link
-          to="/hours"
-          className="home-cta mt-3 flex h-16 w-full items-center justify-center rounded-[28px] text-[21px] font-extrabold text-white transition-[transform,filter] active:scale-[0.99] active:brightness-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:ring-[var(--home-cta-top)] focus-visible:ring-offset-[hsl(var(--home-bg-top))]"
-        >
-          <span className="home-cta-row">
-            <span aria-hidden className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-white/15">
-              <Clock className="h-5 w-5" />
-            </span>
-            <span className="whitespace-nowrap">שעות נוספות</span>
-          </span>
-        </Link>
-
-        {/* Projects (SHEMER Bridge, stage 4): only where the build turns the
+            The schedule is a separate app kept by the operations manager:
+            linked, not framed (lib/sibling-apps), and the note that it opens
+            in a new tab is kept for screen readers.
+            Projects (SHEMER Bridge, stage 4): only where the build turns the
             module on, and never against the live database (projects/enabled). */}
-        {projectsEnabled() && (
-          <Link
-            to="/projects"
-            className="home-cta mt-3 flex h-16 w-full items-center justify-center rounded-[28px] text-[21px] font-extrabold text-white transition-[transform,filter] active:scale-[0.99] active:brightness-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:ring-[var(--home-cta-top)] focus-visible:ring-offset-[hsl(var(--home-bg-top))]"
-          >
-            <span className="home-cta-row">
-              <span aria-hidden className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-white/15">
-                <FolderKanban className="h-5 w-5" />
-              </span>
-              <span className="whitespace-nowrap">פרויקטים</span>
-            </span>
+        <nav aria-label="קיצורי דרך" className="mt-3 grid gap-2.5" style={{ gridTemplateColumns: `repeat(${projectsEnabled() ? 3 : 2}, minmax(0, 1fr))` }}>
+          <a href={SCHEDULE_APP_URL} target="_blank" rel="noopener noreferrer" className={tileClass} style={tileStyle}>
+            <CalendarDays className="h-6 w-6" style={{ color: "var(--home-cta-top)" }} aria-hidden />
+            <span>לוח זמנים</span>
+            <span className="sr-only">(נפתח בלשונית חדשה)</span>
+          </a>
+          <Link to="/hours" className={tileClass} style={tileStyle}>
+            <Clock className="h-6 w-6" style={{ color: "var(--home-cta-top)" }} aria-hidden />
+            <span>שעות נוספות</span>
           </Link>
+          {projectsEnabled() && (
+            <Link to="/projects" className={tileClass} style={tileStyle}>
+              <FolderKanban className="h-6 w-6" style={{ color: "var(--home-cta-top)" }} aria-hidden />
+              <span>פרויקטים</span>
+            </Link>
+          )}
+        </nav>
+
+        {/* The other half of what this screen is for: going back to the
+            report worked on yesterday. The newest few of the consultant's own
+            reports, from what the device already holds, so they are here with
+            no signal too. Nothing is shown when there are none. */}
+        {recent.length > 0 && (
+          <section aria-labelledby="home-recent" className="mt-7">
+            <div className="flex items-baseline justify-between gap-3 px-1">
+              <h2 id="home-recent" className="text-[15px] font-bold">המשך מאיפה שעצרת</h2>
+              <Link to="/my-reports" className="text-[13px] font-semibold hover:underline" style={{ color: "var(--home-cta-top)" }}>
+                כל הדוחות
+              </Link>
+            </div>
+            <ul className="mt-2.5 space-y-2">
+              {recent.map((r) => {
+                const color = surveyColor(r.surveyType, isDark);
+                return (
+                  <li key={r.id}>
+                    <Link
+                      to={`/report/${r.id}`}
+                      className="relative flex items-center gap-3 overflow-hidden rounded-2xl border px-4 py-3 transition-colors hover:brightness-110 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--home-cta-top)]"
+                      style={tileStyle}
+                    >
+                      <span aria-hidden className="absolute inset-y-0 start-0 w-[3px]" style={{ background: color }} />
+                      <span className="min-w-0 flex-1">
+                        <span className="block truncate text-[15px] font-bold leading-snug">{reportDisplayNameOr(r, "דוח ללא שם")}</span>
+                        <span className="mt-0.5 flex items-center gap-2 text-[12px] text-[var(--home-muted)]">
+                          <span className="shrink-0 font-semibold" style={{ color }}>{getSurveyType(r.surveyType).shortLabel}</span>
+                          <span aria-hidden>·</span>
+                          <span className="truncate tabular-nums">עודכן {new Date(r.updatedAt).toLocaleDateString("he-IL", { day: "2-digit", month: "2-digit" })}</span>
+                        </span>
+                      </span>
+                      <ChevronLeft className="h-5 w-5 shrink-0" style={{ color: "var(--home-muted)" }} aria-hidden />
+                    </Link>
+                  </li>
+                );
+              })}
+            </ul>
+          </section>
         )}
 
       </div>
