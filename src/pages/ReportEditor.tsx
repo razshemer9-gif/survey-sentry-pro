@@ -2646,7 +2646,7 @@ export default function ReportEditor() {
                         ? "הנוסח נערך ידנית ולכן אינו מתעדכן עוד מפרטי הדוח."
                         : report.elementIntroDetail?.trim()
                           ? "מתעדכן אוטומטית מתאריך הבדיקה, שם הסקר והמיקום. אפשר לערוך את המשפט כולו."
-                          : "ההקדמה תופיע בדוח אחרי שימולא מה נבדק. אפשר גם לערוך את המשפט כולו."}
+                          : "מתעדכן אוטומטית מתאריך הבדיקה, שם הסקר והמיקום. כדאי להוסיף מה נבדק; אפשר גם לערוך את המשפט כולו."}
                     </Hint>
                     {introOverridden && (
                       <button type="button" onClick={() => update({ elementIntroText: undefined })} className="text-xs font-semibold text-primary hover:underline">
