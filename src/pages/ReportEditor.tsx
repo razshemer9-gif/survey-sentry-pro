@@ -1,5 +1,5 @@
 import { reportDisplayNameOr } from "@/lib/report-name";
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal, flushSync } from "react-dom";
 import { useNavigate, useParams } from "react-router-dom";
 import { AlertTriangle, ArrowRight, Camera, Check, ChevronDown, ChevronLeft, Download, RotateCcw, Eye, FileDown, Images, Loader2, Plus, RotateCw, Save, Search, Share2, Trash2, X } from "lucide-react";
@@ -114,6 +114,29 @@ function ClausesFold({ count, onOpen }: { count: number; onOpen: () => void }) {
   );
 }
 
+/**
+ * How tall a pinned bar stands, kept in a variable on the page for whatever
+ * has to stand clear of it: the steps under the toolbar, a notice, a field
+ * the browser brings into view (index.css reads them). Measured, not
+ * assumed — a phone set to larger text makes the title taller than any
+ * figure written down here would know.
+ */
+function usePinnedHeight(name: string) {
+  const watch = useRef<ResizeObserver | null>(null);
+  return useCallback((el: HTMLElement | null) => {
+    watch.current?.disconnect();
+    watch.current = null;
+    const root = document.documentElement;
+    if (!el) { root.style.removeProperty(name); return; }
+    const set = () => root.style.setProperty(name, `${el.getBoundingClientRect().height}px`);
+    set();
+    if (typeof ResizeObserver !== "undefined") {
+      watch.current = new ResizeObserver(set);
+      watch.current.observe(el, { box: "border-box" });
+    }
+  }, [name]);
+}
+
 export default function ReportEditor() {
   const { id } = useParams();
   const navigate = useNavigate();
@@ -130,6 +153,8 @@ export default function ReportEditor() {
     root.classList.add("editor-surface");
     return () => root.classList.remove("editor-surface");
   }, []);
+  const toolbarRef = usePinnedHeight("--editor-toolbar-h");
+  const stepsBarRef = usePinnedHeight("--editor-steps-h");
   // The new design (preview users only): a pinned toolbar, and number
   // fields that select their value on focus.
   const selectOnFocus = (e: React.FocusEvent<HTMLInputElement>) => e.currentTarget.select();
@@ -785,7 +810,7 @@ export default function ReportEditor() {
       {/* Header */}
       {/* A pinned toolbar: back, save and the save state stay in reach
           while scrolling a long report. */}
-      <header className="brand-gradient editor-toolbar sticky top-0 z-20 text-white">
+      <header ref={toolbarRef} className={cn("brand-gradient editor-toolbar sticky top-0 z-20 text-white", stepping && "editor-toolbar-stepped")}>
         <div className="flex items-center gap-2">
           <button
             onClick={handleExit}
@@ -829,9 +854,14 @@ export default function ReportEditor() {
             </>
           )}
         </p>
-        {/* The steps, pinned with the toolbar: where you are, what is
-            already filled in, and one tap to any other part. */}
-        {stepping && (
+      </header>
+      {/* The steps: where you are, what is already filled in, and one tap to
+          any other part. A bar of its own, pinned under the toolbar — and
+          let go of where the screen is short (a phone on its side), so that
+          what stays pinned there is no taller than back, save and the save
+          state ever were. */}
+      {stepping && (
+        <div ref={stepsBarRef} className="editor-steps-bar">
           <nav className="editor-steps" aria-label="שלבי הדוח">
             {steps.map((s) => (
               <button
@@ -848,8 +878,8 @@ export default function ReportEditor() {
               </button>
             ))}
           </nav>
-        )}
-      </header>
+        </div>
+      )}
 
       <div className="ds-stack px-4 pt-4">
 

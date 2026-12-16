@@ -884,6 +884,41 @@ html.eng-ui:not(.dark) {
   border-bottom: 1px solid hsl(0 0% 100% / 0.1);
   box-shadow: 0 10px 22px -14px hsl(0 0% 0% / 0.7);
 }
+/* With steps under it, the toolbar's lower edge is the steps' bar's. */
+.eng-ui header.editor-toolbar.editor-toolbar-stepped {
+  padding-bottom: 0;
+  border-bottom: 0;
+  box-shadow: none;
+}
+/* The steps' bar: the toolbar's third row to the eye, pinned right under
+   it — at the toolbar's own measured height (--editor-toolbar-h, set by
+   the editor), and one pixel beneath its edge so that no line of the page
+   can show between the two. */
+.editor-steps-bar {
+  position: sticky;
+  top: calc(var(--editor-toolbar-h, calc(max(0.5rem, env(safe-area-inset-top, 0px)) + 3.625rem)) - 1px);
+  z-index: 19;
+  margin-top: -1px;
+  padding: 1px 1rem 0.5rem;
+  background-color: hsl(var(--header-bg));
+  border-bottom: 1px solid hsl(0 0% 100% / 0.1);
+  box-shadow: 0 10px 22px -14px hsl(0 0% 0% / 0.7);
+}
+/* A short screen — a phone on its side, a small phone with its keyboard
+   up: three pinned rows would leave a slit to work in. The steps go up
+   with the page there (they are at its top, and "המשך" is at the foot of
+   every step); back, save and the save state stay pinned, as they always
+   were. Pinned or not, the bar keeps its place in the page, so nothing
+   moves when a screen crosses the line. */
+@media (max-height: 520px) {
+  .editor-steps-bar {
+    position: static;
+    box-shadow: none;
+  }
+  .eng-ui header.editor-toolbar.editor-toolbar-stepped {
+    box-shadow: 0 10px 22px -14px hsl(0 0% 0% / 0.7);
+  }
+}
 /* Back stays an outline and Save stays the filled one (see above); Back's
    outline is the quiet one of the two, so the eye lands on Save. */
 .toolbar-action.toolbar-action-quiet {
@@ -1213,14 +1248,21 @@ html.editor-surface [data-sonner-toast][class~="toast"] {
 }
 /* The word that the report was saved comes in under the toolbar, not over
    it: over it, it covered Back and Save — the two things pressed next — for
-   as long as it stayed. The two heights are the toolbar's, with its steps
-   and without. A browser that does not know :has() drops both rules and the
-   word appears where it always did. */
-html.editor-surface:has(.editor-steps) [data-sonner-toaster][data-y-position="top"] {
-  top: calc(max(0.5rem, env(safe-area-inset-top, 0px)) + 7.9375rem);
+   as long as it stayed. The heights are the toolbar's and its steps', as
+   the editor measures them. */
+html.editor-surface [data-sonner-toaster][data-y-position="top"] {
+  top: calc(var(--editor-toolbar-h, calc(max(0.5rem, env(safe-area-inset-top, 0px)) + 4.1875rem)) + var(--editor-steps-h, 0px) + 0.5rem);
 }
-html.editor-surface:not(:has(.editor-steps)) [data-sonner-toaster][data-y-position="top"] {
-  top: calc(max(0.5rem, env(safe-area-inset-top, 0px)) + 4.6875rem);
+/* What the browser brings into view — a stop just added, the next field
+   on the keyboard's "next" — comes to rest under what is pinned, not
+   behind it. */
+html.editor-surface {
+  scroll-padding-top: calc(var(--editor-toolbar-h, 4.75rem) + var(--editor-steps-h, 0px) + 0.75rem);
+}
+@media (max-height: 520px) {
+  html.editor-surface {
+    scroll-padding-top: calc(var(--editor-toolbar-h, 4.75rem) + 0.75rem);
+  }
 }
 
 
