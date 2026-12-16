@@ -81,8 +81,8 @@ export interface EventElement {
  * without it is a legacy project and keeps the old fields and checks.
  */
 export interface EventDetails {
-  /** 2 = the event form; "storage" = the storage-system form (a storage project only, storageForm.ts). */
-  form?: 2 | "storage";
+  /** 2 = the event form; "storage" = the storage-system form (storageForm.ts); "business" = the business-licence form (businessForm.ts). */
+  form?: 2 | "storage" | "business";
   products?: { plan?: boolean; binder?: boolean };
   date_mode?: "date" | "single" | "range" | "multi" | "multi_year";
   date_to?: string;
@@ -160,6 +160,26 @@ export interface EventDetails {
   location?: Maybe<"outdoor_near" | "outdoor_far" | "roof" | "indoor">;
   /** The 3" hydrant: marked in the drawing instructions, or the office finds one. */
   hydrant?: Maybe<"marked" | "you_place">;
+  // Business-licence form (owner, 15.12.2026): the company template's sheet "ריכוז נתוני תוכניות לרשיון עסק".
+  // A project of type "business_license" only (+ gush, helka, client_number above).
+  licence_file_no?: string;   // מס' תיק רישוי
+  info_no?: string;           // מספר מידע
+  building_file_no?: string;  // מס' תיק בניין
+  mall_name?: string;         // שם מרכז מסחרי
+  shop_no?: string;           // מס' חנות
+  neighborhood?: string;      // שכונה
+  floor_in_building?: string; // קומה (e.g. "קרקע וא'")
+  business_phone?: string;    // טלפון בעסק
+  business_kind?: string;     // מהות העסק
+  building_floors?: Maybe<number>; // מס' קומות בבניין
+  area_m2?: Maybe<number>;    // שטח מבוקש לרשיון
+  occupancy?: Maybe<number>;  // סה"כ תפוסת קהל
+  employees?: Maybe<number>;  // מס' עובדים
+  owner_name?: string;        // שם בעל העסק
+  owner_address?: string;     // כתובת פרטית
+  owner_phone?: string;       // טלפון
+  /** טבלת שטחים: one row per floor and use. */
+  areas?: { floor?: string; use?: string; area?: number; vent?: "natural" | "mechanical" | "unknown" }[];
 }
 
 export type FileRole =
@@ -273,6 +293,7 @@ export interface Person {
 /** The mass event is the first type the app opens (stage 4). */
 export const MASS_EVENT = "mass_event";
 export const STORAGE = "storage";
+export const BUSINESS = "business_license";
 
 const db = () => supabase.schema("projects");
 
@@ -663,4 +684,14 @@ export async function finalBlockers(projectId: string): Promise<Blocker[]> {
 
 export async function addMember(projectId: string, userId: string, role: "requester" | "field"): Promise<void> {
   await rpc<null>("add_member", { p_project: projectId, p_user: userId, p_role: role });
+}
+
+// ── The SHEMER Bridge switch (owner, 15.12.2026) ──
+export type BridgeStatus = { on: boolean; changed_at: string | null; seen_at: string | null };
+/** Owner only: is the office PC allowed to start drawing by itself, and when it was last seen. */
+export async function bridgeStatus(): Promise<BridgeStatus> {
+  return rpc<BridgeStatus>("bridge_status", {});
+}
+export async function setBridgeLaunch(on: boolean): Promise<void> {
+  await rpc<boolean>("set_bridge_launch", { p_on: on });
 }

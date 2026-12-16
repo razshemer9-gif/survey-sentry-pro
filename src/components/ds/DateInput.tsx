@@ -25,7 +25,7 @@ export function DateInput({ value, onChange, type = "date", placeholder = "בח�
   return (
     <div
       className={cn(
-        "relative flex h-[var(--control-height)] w-full items-center gap-2 rounded-md border border-input bg-card px-3",
+        "ds-date relative flex h-[var(--control-height)] w-full items-center gap-2 rounded-md border border-input bg-card px-3",
         "transition-colors hover:border-muted-foreground/60",
         "focus-within:border-ring focus-within:shadow-[0_0_0_1px_hsl(var(--ring))]",
         className,

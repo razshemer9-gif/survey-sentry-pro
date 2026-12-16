@@ -140,10 +140,16 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     init();
 
     const { data: { subscription } } = supabase.auth.onAuthStateChange(
-      async (_event, session) => {
+      (_event, session) => {
         const u = session?.user ?? null;
         if (mounted.current) setUser(u);
-        await loadRole(u);
+        // Not awaited, and not even started inside this callback. The
+        // library calls it while it still holds its own session lock, and
+        // loadRole asks the database, which needs that same lock to read
+        // the token: awaited here, the two waited on each other until the
+        // five-second timeout in fetchRole let go — a five-second spinner
+        // on every launch, whatever the connection.
+        setTimeout(() => { void loadRole(u); }, 0);
       },
     );
 

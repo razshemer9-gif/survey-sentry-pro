@@ -425,7 +425,7 @@ export const PrintableReport = forwardRef<HTMLDivElement, Props>(({ report: full
 
     // 14pt, centred — the template's heading style for its parts.
     const Part = ({ children }: { children: React.ReactNode }) => (
-      <div style={{ fontSize: 19, textAlign: "center", margin: "26px 0 12px" }}>{children}</div>
+      <div data-pdf-keep-with-next="" style={{ fontSize: 19, textAlign: "center", margin: "26px 0 12px" }}>{children}</div>
     );
 
     // The template marks its two statements with a bullet, and the מורשה
@@ -566,7 +566,7 @@ export const PrintableReport = forwardRef<HTMLDivElement, Props>(({ report: full
               {form8Stamps.length > 0 && (
                 <span style={{ display: "flex", alignItems: "flex-end", gap: 14 }}>
                   {form8Stamps.map((src) => (
-                    <img key={src} src={src} alt="חותמת המורשה" crossOrigin="anonymous"
+                    <img key={src} src={src} alt="חותמת המורשה" data-pdf-crisp="" crossOrigin="anonymous"
                       style={{ maxHeight: 92, maxWidth: form8Stamps.length > 1 ? 200 : 240, height: "auto", display: "block" }} />
                   ))}
                 </span>
@@ -725,7 +725,7 @@ export const PrintableReport = forwardRef<HTMLDivElement, Props>(({ report: full
               <div style={{ display: "flex", alignItems: "flex-end", gap: 12, minHeight: 40 }}>
                 <strong>{report.form8ExpertName || report.form8ServiceExpertName || sigName || ""}</strong>
                 {form8Stamps.map((src) => (
-                  <img key={src} src={src} alt="חותמת המורשה" crossOrigin="anonymous"
+                  <img key={src} src={src} alt="חותמת המורשה" data-pdf-crisp="" crossOrigin="anonymous"
                     style={{ maxHeight: 86, maxWidth: form8Stamps.length > 1 ? 190 : 240, height: "auto", display: "block" }} />
                 ))}
               </div>
@@ -783,8 +783,19 @@ export const PrintableReport = forwardRef<HTMLDivElement, Props>(({ report: full
             </p>
             <div style={{ marginTop: 22, display: "flex", justifyContent: "space-between", alignItems: "flex-end" }}>
               <div style={{ textAlign: "center" }}>
+                {/* The owner's own signature when one was added; otherwise the
+                    מורשה's stamp, as the owner asked (13.12.2026). */}
                 {report.form8OwnerSignature
-                  ? <img src={report.form8OwnerSignature} alt="חתימה" crossOrigin="anonymous" style={{ maxHeight: 90, maxWidth: 260, display: "block" }} />
+                  ? <img src={report.form8OwnerSignature} alt="חתימה" data-pdf-crisp="" crossOrigin="anonymous" style={{ maxHeight: 90, maxWidth: 260, display: "block" }} />
+                  : form8Stamps.length
+                  ? (
+                    <div style={{ display: "flex", gap: 8, justifyContent: "center" }}>
+                      {form8Stamps.map((src) => (
+                        <img key={src} src={src} alt="חותמת המורשה" data-pdf-crisp="" crossOrigin="anonymous"
+                          style={{ maxHeight: 86, maxWidth: form8Stamps.length > 1 ? 190 : 240, height: "auto", display: "block" }} />
+                      ))}
+                    </div>
+                  )
                   : <div style={{ minWidth: 140, height: 30 }} />}
                 <div style={{ borderTop: line, minWidth: 140 }}>חתימה</div>
               </div>
@@ -859,7 +870,7 @@ export const PrintableReport = forwardRef<HTMLDivElement, Props>(({ report: full
         {/* Beside the text rather than under it: stacked, the stamp only had the
             leftover strip at the foot of the page and came out unreadably small. */}
         {form8Stamps.map((src) => (
-          <img key={src} src={src} alt="חותמת המורשה" crossOrigin="anonymous"
+          <img key={src} src={src} alt="חותמת המורשה" data-pdf-crisp="" crossOrigin="anonymous"
             style={{ maxHeight: 86, maxWidth: form8Stamps.length > 1 ? 210 : 260, height: "auto", display: "block", flexShrink: 0 }} />
         ))}
       </div>
@@ -1021,7 +1032,7 @@ export const PrintableReport = forwardRef<HTMLDivElement, Props>(({ report: full
           <div data-pdf-no-break="" style={{ marginTop: 24, display: "flex", alignItems: "flex-end", gap: 24 }}>
             <div style={{ flex: 1 }}>
               {report.form8OwnerSignature ? (
-                <img src={report.form8OwnerSignature} alt="חתימה" crossOrigin="anonymous" style={{ maxHeight: 112, maxWidth: 360, display: "block" }} />
+                <img src={report.form8OwnerSignature} alt="חתימה" data-pdf-crisp="" crossOrigin="anonymous" style={{ maxHeight: 112, maxWidth: 360, display: "block" }} />
               ) : (
                 <div style={{ height: 40, borderBottom: "1px solid #94a3b8" }} />
               )}
@@ -1142,11 +1153,10 @@ export const PrintableReport = forwardRef<HTMLDivElement, Props>(({ report: full
           )}
 
           {/* 3. Elements table — container may span pages; individual rows never split.
-              Every row draws its own top and bottom line, so where the table
-              runs onto another sheet it closes at the foot of one and opens at
-              the head of the next, instead of being left open (owner, 14.12.2026). */}
-          <div style={{ marginTop: 22, borderLeft: `1px solid ${accent}`, borderRight: `1px solid ${accent}`, direction: "rtl", fontSize: 13 }}>
-            <div data-pdf-keep-with-next="" data-pdf-no-break="" style={{ display: "grid", gridTemplateColumns: "60px 1.6fr 1fr", background: "#eff6ff", fontWeight: 800, borderTop: `1px solid ${accent}`, borderBottom: `1px solid ${accent}` }}>
+              Where it runs onto another sheet, pdf-generate closes it at the
+              foot of one and opens it at the head of the next. */}
+          <div style={{ marginTop: 22, border: `1px solid ${accent}`, direction: "rtl", fontSize: 13 }}>
+            <div data-pdf-keep-with-next="" data-pdf-no-break="" style={{ display: "grid", gridTemplateColumns: "60px 1.6fr 1fr", background: "#eff6ff", fontWeight: 800 }}>
               <div style={{ padding: "8px 6px", borderLeft: `1px solid ${accent}`, textAlign: "center" }}>מס׳ סד׳</div>
               <div style={{ padding: "8px 6px", borderLeft: `1px solid ${accent}`, textAlign: "center" }}>תיאור האלמנט / תמונה</div>
               <div style={{ padding: "8px 6px", textAlign: "center" }}>תקין / לא תקין</div>
@@ -1159,7 +1169,7 @@ export const PrintableReport = forwardRef<HTMLDivElement, Props>(({ report: full
               const { regular, enlarged } = splitLarge(item);
               const photos = regular.map((p) => p.src);
               return (
-                <div key={item.id} data-pdf-no-break={enlarged.length > 1 ? undefined : ""} style={{ display: "grid", gridTemplateColumns: "60px 1.6fr 1fr", borderTop: i === 0 ? undefined : `1px solid ${accent}`, borderBottom: `1px solid ${accent}` }}>
+                <div key={item.id} data-pdf-no-break={enlarged.length > 1 ? undefined : ""} style={{ display: "grid", gridTemplateColumns: "60px 1.6fr 1fr", borderTop: `1px solid ${accent}` }}>
                   <div style={{ padding: "10px 6px", borderLeft: `1px solid ${accent}`, textAlign: "center", fontWeight: 700, color: accent, gridRow: enlarged.length ? "span 2" : undefined }}>{i + 1}</div>
                   <div style={{ padding: "10px 10px", borderLeft: `1px solid ${accent}` }}>
                     {item.title && (
@@ -1231,7 +1241,7 @@ export const PrintableReport = forwardRef<HTMLDivElement, Props>(({ report: full
           {sigImg && (
             <div data-pdf-no-break="" style={{ marginTop: 48, display: "flex", justifyContent: "flex-end", direction: "rtl" }}>
               <div style={{ textAlign: "center" }}>
-                <img src={sigImg} alt="חתימה" crossOrigin="anonymous" style={{ maxHeight: 70, maxWidth: 200, height: "auto", display: "block", margin: "0 auto" }} />
+                <img src={sigImg} alt="חתימה" data-pdf-crisp="" crossOrigin="anonymous" style={{ maxHeight: 70, maxWidth: 200, height: "auto", display: "block", margin: "0 auto" }} />
                 <div style={{ borderTop: "1px solid #0f172a", marginTop: 4, paddingTop: 4, fontSize: 12, color: "#64748b" }}>
                   חתימת הבודק{inspectorName ? ` — ${inspectorName}` : ""}
                 </div>
@@ -1449,7 +1459,7 @@ export const PrintableReport = forwardRef<HTMLDivElement, Props>(({ report: full
             </div>
             <div style={{ textAlign: "center", minWidth: 200 }}>
               {stamp
-                ? <img src={stamp} alt="חתימה וחותמת" crossOrigin="anonymous" style={{ maxHeight: 96, maxWidth: 240, height: "auto", display: "block", margin: "0 auto" }} />
+                ? <img src={stamp} alt="חתימה וחותמת" data-pdf-crisp="" crossOrigin="anonymous" style={{ maxHeight: 96, maxWidth: 240, height: "auto", display: "block", margin: "0 auto" }} />
                 : <div style={{ height: 56 }} />}
               <div data-play-inspector="" style={{ borderTop: "1px solid #0f172a", marginTop: 4, paddingTop: 4, fontSize: 13, lineHeight: 1.5 }}>
                 <div style={{ fontWeight: 700 }}>{PLAY_INSPECTOR_ROLE}</div>
@@ -1733,7 +1743,7 @@ export const PrintableReport = forwardRef<HTMLDivElement, Props>(({ report: full
             </div>
             <div style={{ textAlign: "center", minWidth: 200 }}>
               {stamp
-                ? <img src={stamp} alt="חתימה וחותמת" crossOrigin="anonymous" style={{ maxHeight: 80, maxWidth: 240, height: "auto", display: "block", margin: "0 auto" }} />
+                ? <img src={stamp} alt="חתימה וחותמת" data-pdf-crisp="" crossOrigin="anonymous" style={{ maxHeight: 80, maxWidth: 240, height: "auto", display: "block", margin: "0 auto" }} />
                 : <div style={{ height: 56 }} />}
               <div style={{ borderTop: "1px solid #0f172a", marginTop: 4, paddingTop: 4, fontSize: 12, color: "#64748b" }}>
                 חתימה וחותמת{inspectorName ? ` — ${inspectorName}` : ""}
@@ -2014,7 +2024,7 @@ export const PrintableReport = forwardRef<HTMLDivElement, Props>(({ report: full
           <div data-pdf-no-break="" style={{ marginTop: 36, display: "flex", justifyContent: "space-between", alignItems: "flex-end", direction: "rtl", fontSize: 13.5 }}>
             <div style={{ textAlign: "center", minWidth: 220 }}>
               {stamp ? (
-                <img src={stamp} alt="חתימה" crossOrigin="anonymous" style={{ maxHeight: 90, maxWidth: 240, height: "auto", display: "block", margin: "0 auto" }} />
+                <img src={stamp} alt="חתימה" data-pdf-crisp="" crossOrigin="anonymous" style={{ maxHeight: 90, maxWidth: 240, height: "auto", display: "block", margin: "0 auto" }} />
               ) : (
                 <div style={{ height: 60 }} />
               )}
@@ -2190,7 +2200,7 @@ export const PrintableReport = forwardRef<HTMLDivElement, Props>(({ report: full
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-end", marginBottom: 26 }}>
               <div style={{ textAlign: "center", minWidth: 220 }}>
                 {stamp ? (
-                  <img src={stamp} alt="חתימה" crossOrigin="anonymous" style={{ maxHeight: 80, maxWidth: 220, height: "auto", display: "block", margin: "0 auto" }} />
+                  <img src={stamp} alt="חתימה" data-pdf-crisp="" crossOrigin="anonymous" style={{ maxHeight: 80, maxWidth: 220, height: "auto", display: "block", margin: "0 auto" }} />
                 ) : (
                   <div style={{ height: 50 }} />
                 )}
@@ -2375,7 +2385,7 @@ export const PrintableReport = forwardRef<HTMLDivElement, Props>(({ report: full
           {/* Signature — bottom of the report */}
           <div data-pdf-no-break="" style={{ marginTop: 32 }}>
             {(settingsSignature || report.signatureDataUrl) ? (
-              <img src={settingsSignature || report.signatureDataUrl} alt="חתימה" crossOrigin="anonymous"
+              <img src={settingsSignature || report.signatureDataUrl} alt="חתימה" data-pdf-crisp="" crossOrigin="anonymous"
                 style={{ maxHeight: 64, maxWidth: 200, display: "block" }} />
             ) : (
               <div style={{ height: 56, width: 200, borderBottom: "1px solid #94a3b8" }} />
@@ -2710,8 +2720,13 @@ export const PrintableReport = forwardRef<HTMLDivElement, Props>(({ report: full
                   reached it and the line came out blank. Taller than it was,
                   too: at 36px a stamp's registration numbers were a smudge. */}
               {(settingsSignature || report.signatureDataUrl) ? (
-                <img src={settingsSignature || report.signatureDataUrl} alt="חתימה" crossOrigin="anonymous"
-                  style={{ maxHeight: 64, maxWidth: 210, height: "auto", display: "block", borderBottom: "1px solid #000000", flexShrink: 0 }} />
+                // The line is drawn by the wrapper, not the image: the image
+                // is laid into the PDF on its own (data-pdf-crisp), and a
+                // border of its own would go with it.
+                <span style={{ display: "block", borderBottom: "1px solid #000000", flexShrink: 0 }}>
+                  <img src={settingsSignature || report.signatureDataUrl} alt="חתימה" data-pdf-crisp="" crossOrigin="anonymous"
+                    style={{ maxHeight: 64, maxWidth: 210, height: "auto", display: "block" }} />
+                </span>
               ) : (
                 <span style={{ flex: 1, borderBottom: "1px solid #000000", minHeight: 18 }} />
               )}
@@ -2945,7 +2960,8 @@ export const PrintableReport = forwardRef<HTMLDivElement, Props>(({ report: full
           {totalCost > 0 && (
             <div style={{ marginTop: 24, background: headerColor, color: "#fff", borderRadius: 12, overflow: "hidden" }}>
               {report.items.filter(i => i.includeInCost && (Number(i.estimatedCost) || 0) > 0).map((item, idx, arr) => (
-                <div key={item.id} style={{ display: "flex", justifyContent: "space-between", padding: "8px 16px", borderBottom: idx < arr.length - 1 ? "1px solid rgba(255,255,255,0.2)" : undefined, fontSize: 13 }}>
+                // The last line stays with the total under it, so the total never opens a sheet alone.
+                <div key={item.id} data-pdf-keep-with-next={idx === arr.length - 1 ? "" : undefined} style={{ display: "flex", justifyContent: "space-between", padding: "8px 16px", borderBottom: idx < arr.length - 1 ? "1px solid rgba(255,255,255,0.2)" : undefined, fontSize: 13 }}>
                   <span style={{ opacity: 0.85, flex: 1 }}>{item.title}</span>
                   {(item.quantity ?? 1) > 1 && <span style={{ opacity: 0.7, fontSize: 12 }}>{formatCurrency(item.estimatedCost)} × {item.quantity}</span>}
                   <span style={{ fontWeight: 600 }}>{formatCurrency(itemTotal(item))}</span>
@@ -3013,7 +3029,7 @@ export const PrintableReport = forwardRef<HTMLDivElement, Props>(({ report: full
           <div style={{ display: "flex", gap: 48, alignItems: "flex-end" }}>
             <div style={{ textAlign: "center" }}>
               {(settingsSignature || report.signatureDataUrl) ? (
-                <img src={settingsSignature || report.signatureDataUrl} alt="חתימה" crossOrigin="anonymous"
+                <img src={settingsSignature || report.signatureDataUrl} alt="חתימה" data-pdf-crisp="" crossOrigin="anonymous"
                   style={{ maxHeight: 78, maxWidth: 240, height: "auto", display: "block", margin: "0 auto" }} />
               ) : (
                 <div style={{ height: 68, width: 240 }} />
@@ -3372,6 +3388,8 @@ export const PrintableReport = forwardRef<HTMLDivElement, Props>(({ report: full
                 {report.items.filter((i) => i.includeInCost && (Number(i.estimatedCost) || 0) > 0).map((item, idx, arr) => (
                   <div
                     key={item.id}
+                    // The last line stays with the total under it, so the total never opens a sheet alone.
+                    data-pdf-keep-with-next={idx === arr.length - 1 ? "" : undefined}
                     style={{
                       display: "flex",
                       justifyContent: "space-between",
@@ -3406,7 +3424,10 @@ export const PrintableReport = forwardRef<HTMLDivElement, Props>(({ report: full
               </div>
             )}
 
-            <h3 data-pdf-no-break="" style={{ margin: "0 0 12px", fontSize: 18, color: "#1e3a8a" }}>פרטי עורך הדוח</h3>
+            {/* The sign-off moves as one: its heading used to be left at the
+                foot of a sheet with the name and the stamp on the next. */}
+            <div data-pdf-no-break="">
+            <h3 style={{ margin: "0 0 12px", fontSize: 18, color: "#1e3a8a" }}>פרטי עורך הדוח</h3>
             <div style={{ fontSize: 14, color: "#334155", lineHeight: 2 }}>
               {(fmt.professionalName || settings.consultantName) && (
                 <div><strong>שם:</strong> {fmt.professionalName || settings.consultantName}</div>
@@ -3428,7 +3449,7 @@ export const PrintableReport = forwardRef<HTMLDivElement, Props>(({ report: full
                       <img
                         key={src}
                         src={src}
-                        alt="חתימה"
+                        alt="חתימה" data-pdf-crisp=""
                         style={{ maxHeight: 64, height: "auto", maxWidth: 200, display: "block" }}
                         crossOrigin="anonymous"
                       />
@@ -3442,6 +3463,7 @@ export const PrintableReport = forwardRef<HTMLDivElement, Props>(({ report: full
                   {report.signatureDate ? ` • ${report.signatureDate}` : ""}
                 </div>
               </div>
+            </div>
             </div>
           </div>
         )}

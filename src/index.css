@@ -865,6 +865,214 @@ html.eng-ui:not(.dark) {
 .toolbar-action-primary:hover {
   background: hsl(0 0% 94%);
 }
+/*
+ * The top of the report editor.
+ *
+ * It had grown into seven framed boxes on a drafting grid over a bright
+ * rule: back, the title, GO, save, and three steps drawn as three more
+ * buttons — and a line about saving that came and went, moving everything
+ * under it on the first keystroke.
+ *
+ * Three rows now, each always in the same place: what this report is and
+ * the things done to it; whether it is saved; which part is on screen. The
+ * grid and the rule are left to the other screens — here the one thing in
+ * white beside Save is the step being worked on.
+ */
+.eng-ui header.editor-toolbar {
+  padding: max(0.5rem, env(safe-area-inset-top, 0px)) 1rem 0.5rem;
+  background-image: none;
+  border-bottom: 1px solid hsl(0 0% 100% / 0.1);
+  box-shadow: 0 10px 22px -14px hsl(0 0% 0% / 0.7);
+}
+/* With steps under it, the toolbar's lower edge is the steps' bar's. */
+.eng-ui header.editor-toolbar.editor-toolbar-stepped {
+  padding-bottom: 0;
+  border-bottom: 0;
+  box-shadow: none;
+}
+/* The steps' bar: the toolbar's third row to the eye, pinned right under
+   it — at the toolbar's own measured height (--editor-toolbar-h, set by
+   the editor), and one pixel beneath its edge so that no line of the page
+   can show between the two. */
+.editor-steps-bar {
+  position: sticky;
+  top: calc(var(--editor-toolbar-h, calc(max(0.5rem, env(safe-area-inset-top, 0px)) + 3.625rem)) - 1px);
+  z-index: 19;
+  margin-top: -1px;
+  padding: 1px 1rem 0.5rem;
+  background-color: hsl(var(--header-bg));
+  border-bottom: 1px solid hsl(0 0% 100% / 0.1);
+  box-shadow: 0 10px 22px -14px hsl(0 0% 0% / 0.7);
+}
+/* A short screen — a phone on its side, a small phone with its keyboard
+   up: three pinned rows would leave a slit to work in. The steps go up
+   with the page there (they are at its top, and "המשך" is at the foot of
+   every step); back, save and the save state stay pinned, as they always
+   were. Pinned or not, the bar keeps its place in the page, so nothing
+   moves when a screen crosses the line. */
+@media (max-height: 520px) {
+  .editor-steps-bar {
+    position: static;
+    box-shadow: none;
+  }
+  .eng-ui header.editor-toolbar.editor-toolbar-stepped {
+    box-shadow: 0 10px 22px -14px hsl(0 0% 0% / 0.7);
+  }
+}
+/* Back stays an outline and Save stays the filled one (see above); Back's
+   outline is the quiet one of the two, so the eye lands on Save. */
+.toolbar-action.toolbar-action-quiet {
+  border-color: hsl(0 0% 100% / 0.32);
+  background: transparent;
+}
+.toolbar-action.toolbar-action-quiet:hover {
+  background: hsl(0 0% 100% / 0.12);
+}
+/* Which type of report this is — on every editor, because people opened
+   the wrong type from the list and only found out pages in. The mark is
+   the type's own colour, the one its row carries in the lists. */
+.editor-type {
+  display: flex;
+  align-items: center;
+  gap: 0.375rem;
+  min-width: 0;
+  font-size: 0.75rem;
+  font-weight: 600;
+  line-height: 1.3;
+  color: hsl(0 0% 100% / 0.8);
+}
+.editor-type-mark {
+  flex-shrink: 0;
+  width: 0.5rem;
+  height: 0.5rem;
+  border-radius: 2px;
+}
+.editor-name {
+  font-size: 1.125rem;
+  font-weight: 800;
+  line-height: 1.3;
+  letter-spacing: -0.005em;
+}
+/* Whether it is saved. The line keeps its place while it has nothing to
+   say, so the first edit does not push the whole report down a line. */
+.editor-save-state {
+  display: flex;
+  align-items: center;
+  gap: 0.3125rem;
+  height: 1rem;
+  margin-top: 0.125rem;
+  padding-inline-start: 3rem;
+  overflow: hidden;
+  white-space: nowrap;
+  font-size: 0.6875rem;
+  line-height: 1rem;
+  color: hsl(0 0% 100% / 0.75);
+}
+.editor-save-state > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.editor-save-state > svg {
+  flex-shrink: 0;
+  width: 0.8125rem;
+  height: 0.8125rem;
+}
+.editor-save-state[data-state="saved"] > svg { color: hsl(152 68% 62%); }
+.editor-save-state[data-state="local"] { color: hsl(41 96% 76%); }
+.editor-save-state[data-state="error"] { color: hsl(0 100% 84%); font-weight: 700; }
+/* A narrow phone: the longest of the lines needs the full width. */
+@media (max-width: 345px) {
+  .editor-save-state { padding-inline-start: 0; }
+}
+/* The editor's steps: one track, and the step on screen is the piece of it
+   in white — the same white as Save. One control, so it reads as "where am
+   I" and not as three more buttons. Equal parts while the names fit; a long
+   name takes what it needs before any is cut short. */
+.editor-steps {
+  display: flex;
+  gap: 2px;
+  margin-top: 0.375rem;
+  padding: 3px;
+  overflow-x: auto;
+  scrollbar-width: none;
+  border-radius: 7px;
+  background: hsl(0 0% 0% / 0.36);
+  box-shadow: inset 0 0 0 1px hsl(0 0% 100% / 0.1);
+}
+.editor-steps::-webkit-scrollbar { display: none; }
+.editor-step {
+  display: flex;
+  flex: 1 1 0;
+  min-width: min-content;
+  align-items: center;
+  justify-content: center;
+  gap: 0.375rem;
+  min-height: var(--control-height);
+  padding: 0 0.5rem;
+  border-radius: 4px;
+  color: hsl(0 0% 100% / 0.78);
+  font-size: 0.84375rem;
+  font-weight: 700;
+  white-space: nowrap;
+  transition: background-color 0.15s, color 0.15s;
+}
+.editor-step:hover {
+  background: hsl(0 0% 100% / 0.09);
+  color: #fff;
+}
+.editor-step:focus-visible {
+  outline: 2px solid #fff;
+  outline-offset: -2px;
+}
+.editor-step-active,
+.editor-step-active:hover {
+  background: #fff;
+  color: hsl(214 70% 18%);
+  box-shadow: 0 1px 3px hsl(0 0% 0% / 0.4);
+}
+.editor-step-count {
+  min-width: 1.25rem;
+  padding: 0 0.3125rem;
+  border-radius: 9999px;
+  background: hsl(0 0% 100% / 0.17);
+  font-size: 0.6875rem;
+  line-height: 1.125rem;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+.editor-step-active .editor-step-count {
+  background: hsl(214 70% 18% / 0.12);
+}
+@media (max-width: 359px) {
+  .editor-step { gap: 0.25rem; padding: 0 0.25rem; font-size: 0.78125rem; }
+}
+/* The step that was just turned to comes in, rather than being there all at
+   once. Opacity only: a transform here would take the photo editor, which
+   opens over the whole screen from inside a step, off its place. */
+@keyframes editor-step-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+.editor-step-body { animation: editor-step-in 0.14s ease-out; }
+@media (prefers-reduced-motion: reduce) {
+  .editor-step-body { animation: none; }
+  .editor-step { transition: none; }
+}
+/* A finding's number: the one thing that tells one finding's card from the
+   next, so it is a mark and not a caption. */
+.finding-number {
+  display: inline-grid;
+  place-items: center;
+  min-width: 1.75rem;
+  height: 1.75rem;
+  padding: 0 0.375rem;
+  border-radius: 0.5rem;
+  background: hsl(var(--destructive) / 0.12);
+  color: hsl(var(--destructive));
+  font-size: 0.875rem;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+}
 /* GO, the voice assistant, between the title and Save. Green, because it is
    the one button in the bar that sets something going. */
 .toolbar-go {
@@ -971,6 +1179,109 @@ html.eng-ui:not(.dark) {
 .eng-ui .editor-total strong {
   font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   font-size: 1.125rem;
+}
+
+
+/* ── The report editor's surfaces ────────────────────────────────────────
+   On the editor the page, a section on it, the section's head and a box to
+   type in were nearly one colour — in the dark theme 7%, 10%, 10% and 10%
+   lightness — so a screen of them read as one flat sheet and the eye had
+   nothing to hold. They are four steps here: the page behind; a section
+   raised off it; the section's name on a band across its top; and a box to
+   type in, sunk into the section.
+
+   Only on the editor, which marks the page with .editor-surface while it is
+   open (as it does with .pinch-zoom): the page's own background is one of
+   the four, so it cannot be done from inside the editor's markup. Every
+   other screen keeps exactly the surfaces it had. */
+html.eng-ui.editor-surface:not(.dark) {
+  --background: 220 18% 89%;
+  --border: 220 15% 77%;
+  --input: 220 13% 64%;
+  --section-head: 220 26% 96%;
+  --field: 0 0% 100%;
+}
+html.eng-ui.editor-surface.dark {
+  --home-bg-top: 216 62% 5%;
+  --home-bg-bottom: 216 62% 4%;
+  --background: 216 62% 5%;
+  --card: 217 32% 13.5%;
+  --popover: 217 32% 13.5%;
+  --secondary: 217 30% 21%;
+  --muted: 217 30% 19%;
+  --border: 216 26% 26%;
+  --input: 216 22% 36%;
+  --section-head: 217 34% 18%;
+  --field: 218 46% 7.5%;
+}
+html.editor-surface .ds-section-head {
+  background: hsl(var(--section-head));
+  border-bottom-color: hsl(var(--border));
+}
+html.editor-surface .ds-section-title {
+  font-weight: 800;
+}
+/* An outlined button is the colour of what it sits on, with a frame. It
+   used to take the page's colour, which here is a step away from the
+   section's — and a button a shade darker than its section reads as a box
+   to type in. (:where keeps this below the hover rule.) */
+html.editor-surface button:where([class~="bg-background"]) {
+  background-color: hsl(var(--card));
+}
+/* A box to type in — one that has a ground of its own. A box that is
+   see-through on purpose (a finding's title, its solution inside the tinted
+   panel) carries neither class and stays see-through. The date box is a
+   frame around a hidden native field, so it is named rather than matched as
+   an input. */
+html.editor-surface :is(input, textarea):is([class~="bg-background"], [class~="bg-card"]),
+html.editor-surface button[role="combobox"][class~="bg-background"],
+html.editor-surface .ds-date {
+  background-color: hsl(var(--field));
+}
+/* A window over the editor — the preview, a signature, the word that the
+   report was saved — is the nearest thing to the eye, so it is the raised
+   surface. It used to take the page's colour, which here is the one
+   furthest back. */
+html.editor-surface [role="dialog"][class~="bg-background"],
+html.editor-surface [data-sonner-toast][class~="toast"] {
+  background-color: hsl(var(--card));
+}
+/* The word that the report was saved comes in under the toolbar, not over
+   it: over it, it covered Back and Save — the two things pressed next — for
+   as long as it stayed. The heights are the toolbar's and its steps', as
+   the editor measures them. */
+html.editor-surface [data-sonner-toaster][data-y-position="top"] {
+  top: calc(var(--editor-toolbar-h, calc(max(0.5rem, env(safe-area-inset-top, 0px)) + 4.1875rem)) + var(--editor-steps-h, 0px) + 0.5rem);
+}
+/* What the browser brings into view — a stop just added, the field the
+   keyboard's "next" moves to — comes to rest clear of what is pinned above
+   it and of the bar at the foot, not behind them. Asked of the report's own
+   parts and not of the page: said of the page, it counted the toolbar's own
+   buttons as out of view as well, and the report jumped under them whenever
+   one of them took the focus. */
+html.editor-surface .editor-body * {
+  scroll-margin-top: calc(var(--editor-toolbar-h, 4.75rem) + var(--editor-steps-h, 0px) + 0.75rem);
+  scroll-margin-bottom: calc(5.25rem + env(safe-area-inset-bottom, 0px));
+}
+/* A box of several lines is brought into view by its cursor, not by its
+   edges, so its own margin is never asked. While one is being written in,
+   the page keeps that room for it instead — and only then, which is what
+   keeps the toolbar's buttons out of it. */
+html.editor-surface:has(.editor-body textarea:focus) {
+  scroll-padding-top: calc(var(--editor-toolbar-h, 4.75rem) + var(--editor-steps-h, 0px) + 0.75rem);
+  scroll-padding-bottom: calc(5.25rem + env(safe-area-inset-bottom, 0px));
+}
+html.editor-surface .editor-body textarea:focus {
+  scroll-margin-top: 0;
+  scroll-margin-bottom: 0;
+}
+@media (max-height: 520px) {
+  html.editor-surface .editor-body * {
+    scroll-margin-top: calc(var(--editor-toolbar-h, 4.75rem) + 0.75rem);
+  }
+  html.editor-surface:has(.editor-body textarea:focus) {
+    scroll-padding-top: calc(var(--editor-toolbar-h, 4.75rem) + 0.75rem);
+  }
 }
 
 
