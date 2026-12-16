@@ -771,9 +771,22 @@ export default function ReportEditor() {
     : report.items.length;
 
   // The report types whose findings are the folding cards (the generic
-  // finding card below), and which of their findings fold.
+  // finding card below). Every finding of theirs folds — in an accessibility
+  // survey the ones not switched on as well.
   const usesFoldingFindings = !["bus_stop_accessibility", "risk_survey", "safety_controller"].includes(report.surveyType ?? "");
-  const foldable = isAccessibilityReport ? report.items.filter(isIncluded) : report.items;
+  /**
+   * Whether a finding has anything behind its row. One that is part of the
+   * report has its fields. One not switched on in an accessibility survey
+   * has what the template gave it — its wording, its solution, its reference
+   * photos — and when the template gave it none of them there is nothing to
+   * open, and so no arrow that would open onto nothing. (The solution box of
+   * one being rewritten from nothing still counts: it must not close under
+   * the cursor.)
+   */
+  const opensTo = (it: ChecklistItem) =>
+    !isAccessibilityReport || isIncluded(it) || !!it.notes || !!it.suggestedCorrection
+    || (it.referencePhotos?.length ?? 0) > 0 || !!it.referencePhoto || solutionEdited === it.id;
+  const foldable = report.items.filter(opensTo);
   const allFoldableOpen = foldable.length > 0 && foldable.every((it) => openItems.has(it.id));
 
   // ── The steps of this report's type (lib/editor-steps) ──
@@ -1845,12 +1858,19 @@ export default function ReportEditor() {
             const printedNumber = selectable
               ? report.items.slice(0, idx + 1).filter(isIncluded).length
               : idx + 1;
-            // A finding that is part of the report folds down to a row: its
-            // number, its title and what has been filled in so far. One not
-            // switched on in an accessibility survey stays as it was — the
-            // template's wording is what is read when choosing it.
-            const collapsible = !selectable || included;
-            const open = !collapsible || openItems.has(item.id);
+            // Every finding folds down to a row and opens when it is tapped.
+            // One that is part of the report shows its number, its title and
+            // what has been filled in so far. One not switched on in an
+            // accessibility survey shows the box that switches it on and its
+            // name: the template's wording, its solution and its reference
+            // photos are a tap away, so that a template of twenty findings is
+            // a list to choose from and not twenty screens to scroll through
+            // (owner, 16.12.2026). `inReport` is what decides whether there is
+            // anything to fill in; the box beside the name decides that, and
+            // nothing else does.
+            const inReport = !selectable || included;
+            const hasMore = opensTo(item);
+            const open = hasMore && openItems.has(item.id);
             const summary = item.fieldNotes?.trim() || (fieldPhotos.length ? "" : "טרם מולא");
             return (
               <div key={item.id} data-item-id={item.id} className={cn(
@@ -1859,10 +1879,20 @@ export default function ReportEditor() {
               )}>
 
                 {/* ── Template data: the finding as the template words it ── */}
-                <div className={cn("px-4 pt-3 pb-3 bg-muted/30", open && collapsible && "border-b border-border/60")}>
-                  <div className={cn("flex items-center gap-2", collapsible && "mb-1")}>
+                <div className={cn(
+                  "px-4 bg-muted/30",
+                  // A finding not switched on is a row of a list to choose
+                  // from, and is no taller than what it takes to tap it.
+                  inReport ? "pt-3 pb-3" : open ? "pt-1.5 pb-3" : "py-1.5",
+                  open && inReport && "border-b border-border/60",
+                )}>
+                  <div className={cn("flex items-center gap-2", inReport && "mb-1")}>
                   {selectable ? (
-                    <label className="flex min-h-[44px] min-w-0 flex-1 cursor-pointer select-none items-center gap-2.5">
+                    <>
+                    {/* The box says one thing only — whether the finding is in
+                        the report — and is as wide as itself. The rest of the
+                        row opens the finding. */}
+                    <label className="-ms-2 flex min-h-[44px] shrink-0 cursor-pointer select-none items-center gap-2.5 ps-2 pe-0.5">
                       <input
                         type="checkbox"
                         checked={included}
@@ -1874,15 +1904,27 @@ export default function ReportEditor() {
                         className="h-5 w-5 shrink-0 accent-primary"
                         aria-label={`כלול בדוח: ${item.title || "ממצא ללא כותרת"}`}
                       />
-                      {/* Not switched on: the finding's own name beside the
-                          box. "לא נכלל בדוח" on every one of a template's
-                          rows said the same thing the empty box does. */}
-                      {included ? (
-                        <span className="finding-number"><span className="sr-only">ממצא </span>{printedNumber}</span>
-                      ) : (
-                        <span className="min-w-0 py-1 text-sm font-bold leading-snug text-foreground">{item.title || "ממצא ללא כותרת"}</span>
-                      )}
+                      {included && <span className="finding-number"><span className="sr-only">ממצא </span>{printedNumber}</span>}
                     </label>
+                    {included ? (
+                      // The empty stretch of the row opens the finding too (the
+                      // arrow beside it is the control that says so aloud).
+                      <button type="button" tabIndex={-1} aria-hidden onClick={() => setItemOpen(item.id, !open)} className="h-11 min-w-0 flex-1 cursor-pointer" />
+                    ) : hasMore ? (
+                      // Not switched on: the finding's own name beside the
+                      // box. "לא נכלל בדוח" on every one of a template's rows
+                      // said the same thing the empty box does.
+                      <button
+                        type="button"
+                        onClick={() => setItemOpen(item.id, !open)}
+                        className="min-h-[44px] min-w-0 flex-1 py-1 text-start text-sm font-bold leading-snug text-foreground"
+                      >
+                        {item.title || "ממצא ללא כותרת"}
+                      </button>
+                    ) : (
+                      <span className="min-w-0 flex-1 py-1 text-sm font-bold leading-snug text-foreground">{item.title || "ממצא ללא כותרת"}</span>
+                    )}
+                    </>
                   ) : (
                     <>
                     <span className="min-w-0 flex-1"><span className="finding-number"><span className="sr-only">ממצא </span>{idx + 1}</span></span>
@@ -1891,16 +1933,16 @@ export default function ReportEditor() {
                     </button>
                     </>
                   )}
-                  {collapsible && (
-                    <button
-                      type="button"
-                      onClick={() => setItemOpen(item.id, !open)}
-                      aria-expanded={open}
-                      aria-label={open ? "סגור ממצא" : "פתח ממצא"}
-                      className="-me-2 grid h-11 w-11 shrink-0 place-items-center rounded-full text-muted-foreground hover:text-foreground"
-                    >
-                      <ChevronDown className={cn("h-5 w-5 transition-transform", open && "rotate-180")} />
-                    </button>
+                  {hasMore && (
+                  <button
+                    type="button"
+                    onClick={() => setItemOpen(item.id, !open)}
+                    aria-expanded={open}
+                    aria-label={open ? "סגור ממצא" : "פתח ממצא"}
+                    className="-me-2 grid h-11 w-11 shrink-0 place-items-center rounded-full text-muted-foreground hover:text-foreground"
+                  >
+                    <ChevronDown className={cn("h-5 w-5 transition-transform", open && "rotate-180")} />
+                  </button>
                   )}
                   </div>
                   {selectable && !included ? null : !open ? (
@@ -1939,7 +1981,7 @@ export default function ReportEditor() {
                   {/* On a finding not switched on, an empty solution box is
                       only a box; one the template filled in is still shown,
                       and stays while it is being rewritten from nothing. */}
-                  {open && (collapsible || !!item.suggestedCorrection || solutionEdited === item.id) && (
+                  {open && (inReport || !!item.suggestedCorrection || solutionEdited === item.id) && (
                   <div className="mt-1.5 rounded-lg bg-primary/5 border border-primary/15 px-2.5 py-1.5">
                     <FieldLabel className="mb-0.5 text-primary">פתרון</FieldLabel>
                     <AutoTextarea
@@ -1970,7 +2012,7 @@ export default function ReportEditor() {
                 {/* A finding not switched on has nothing to fill in yet. What
                     was already filled in is kept, and shown again once it is
                     switched back on. */}
-                {collapsible && open && (
+                {inReport && open && (
                 <div className="px-4 py-3 space-y-3">
                   {/* A finding can carry as many photos as the consultant
                       took of it. Append mode: each one joins the others. */}
