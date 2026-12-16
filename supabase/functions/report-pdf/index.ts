@@ -203,8 +203,10 @@ async function finalize(req: Request, h: Record<string, string>): Promise<Respon
 
   // Keep the report data this PDF is drawn from (the version records it), in
   // the database itself, while the file is checked and marked below.
-  const capture = admin.rpc("pdf_capture_report", { p_report_id: reportId, p_updated_at: Number(row.updated_at) });
-  capture.then(() => {}, () => {}); // awaited below; a failure before then is not unhandled
+  // (A query runs each time it is awaited: wrapped, it runs once, now.)
+  const capture = (async () =>
+    await admin.rpc("pdf_capture_report", { p_report_id: reportId, p_updated_at: Number(row.updated_at) }))();
+  capture.catch(() => {}); // awaited below; a failure before then is not unhandled
 
   const original = await body;
   t.mark("upload");
