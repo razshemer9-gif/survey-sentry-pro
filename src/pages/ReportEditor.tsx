@@ -189,6 +189,13 @@ export default function ReportEditor() {
    */
   const [openItems, setOpenItems] = useState<ReadonlySet<string>>(() => new Set());
   /**
+   * The finding whose solution is being written. A finding not switched on
+   * shows its solution box only when there is a solution in it, and the box
+   * must not be taken away the moment the consultant deletes the template's
+   * wording to write their own.
+   */
+  const [solutionEdited, setSolutionEdited] = useState<string | null>(null);
+  /**
    * The editor shows one step at a time — the details, the findings, the
    * closing part — and not one long page of boxes that all look alike. The
    * step chosen is held with the report it was chosen on, so opening another
@@ -1930,12 +1937,14 @@ export default function ReportEditor() {
                       the client reads and acts on, so it is edited here —
                       in place, in the box it is printed in. */}
                   {/* On a finding not switched on, an empty solution box is
-                      only a box; one the template filled in is still shown. */}
-                  {open && (collapsible || !!item.suggestedCorrection) && (
+                      only a box; one the template filled in is still shown,
+                      and stays while it is being rewritten from nothing. */}
+                  {open && (collapsible || !!item.suggestedCorrection || solutionEdited === item.id) && (
                   <div className="mt-1.5 rounded-lg bg-primary/5 border border-primary/15 px-2.5 py-1.5">
                     <FieldLabel className="mb-0.5 text-primary">פתרון</FieldLabel>
                     <AutoTextarea
                       value={item.suggestedCorrection || ""}
+                      onFocus={() => setSolutionEdited(item.id)}
                       onChange={(e) => updateItem(item.id, { suggestedCorrection: e.target.value || undefined })}
                       placeholder="הצעה לתיקון — אפשר לערוך או להוסיף..."
                       rows={2}
