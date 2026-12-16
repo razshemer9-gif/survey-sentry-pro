@@ -901,7 +901,7 @@ export default function ReportEditor() {
         </div>
       )}
 
-      <div className="ds-stack px-4 pt-4">
+      <div className="ds-stack editor-body px-4 pt-4">
 
         {/* COVER SECTION */}
         {showStep("details") && (

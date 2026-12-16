@@ -1253,14 +1253,33 @@ html.editor-surface [data-sonner-toast][class~="toast"] {
 html.editor-surface [data-sonner-toaster][data-y-position="top"] {
   top: calc(var(--editor-toolbar-h, calc(max(0.5rem, env(safe-area-inset-top, 0px)) + 4.1875rem)) + var(--editor-steps-h, 0px) + 0.5rem);
 }
-/* What the browser brings into view — a stop just added, the next field
-   on the keyboard's "next" — comes to rest under what is pinned, not
-   behind it. */
-html.editor-surface {
+/* What the browser brings into view — a stop just added, the field the
+   keyboard's "next" moves to — comes to rest clear of what is pinned above
+   it and of the bar at the foot, not behind them. Asked of the report's own
+   parts and not of the page: said of the page, it counted the toolbar's own
+   buttons as out of view as well, and the report jumped under them whenever
+   one of them took the focus. */
+html.editor-surface .editor-body * {
+  scroll-margin-top: calc(var(--editor-toolbar-h, 4.75rem) + var(--editor-steps-h, 0px) + 0.75rem);
+  scroll-margin-bottom: calc(5.25rem + env(safe-area-inset-bottom, 0px));
+}
+/* A box of several lines is brought into view by its cursor, not by its
+   edges, so its own margin is never asked. While one is being written in,
+   the page keeps that room for it instead — and only then, which is what
+   keeps the toolbar's buttons out of it. */
+html.editor-surface:has(.editor-body textarea:focus) {
   scroll-padding-top: calc(var(--editor-toolbar-h, 4.75rem) + var(--editor-steps-h, 0px) + 0.75rem);
+  scroll-padding-bottom: calc(5.25rem + env(safe-area-inset-bottom, 0px));
+}
+html.editor-surface .editor-body textarea:focus {
+  scroll-margin-top: 0;
+  scroll-margin-bottom: 0;
 }
 @media (max-height: 520px) {
-  html.editor-surface {
+  html.editor-surface .editor-body * {
+    scroll-margin-top: calc(var(--editor-toolbar-h, 4.75rem) + 0.75rem);
+  }
+  html.editor-surface:has(.editor-body textarea:focus) {
     scroll-padding-top: calc(var(--editor-toolbar-h, 4.75rem) + 0.75rem);
   }
 }
