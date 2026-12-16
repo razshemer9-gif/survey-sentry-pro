@@ -1041,51 +1041,115 @@ html.eng-ui:not(.dark) {
 }
 
 /* ── Liquid glass ────────────────────────────────────────────────────────
-   A material for what floats above the page, and only that: the main
-   buttons, the bottom bar, and whatever opens over the screen. Lists, forms
-   and the report editor stay solid — they are read and typed into all day,
-   and nothing should show through them.
+   One material for the whole app. Everything is a sheet of glass over a
+   softly lit page: the main buttons are clear, cards and fields are thin
+   frosted panes, and what floats (bars, headers, dialogs) blurs whatever
+   passes beneath it.
+
+   Blur is kept to the few floating pieces; the many cards and rows are
+   translucent without it, so a long list still scrolls smoothly on a phone.
 
    Colour and shape only. The printed report is styled inline and reads none
    of this. */
+
+/* Glass has soft corners: the engineering theme's square ones give way. */
+html.eng-ui {
+  --radius: 14px;
+  --r-sm: 8px;
+  --r-md: 10px;
+  --r-lg: 14px;
+  --r-xl: 16px;
+  --r-2xl: 20px;
+  --r-3xl: 26px;
+}
+
 :root {
-  /* The dark glass of the buttons: the same in both themes, as a lens is. */
-  --glass-fill: linear-gradient(180deg, rgba(52, 58, 70, 0.94) 0%, rgba(22, 25, 32, 0.96) 46%, rgba(9, 11, 15, 0.98) 100%);
-  --glass-edge: rgba(255, 255, 255, 0.16);
-  --glass-drop: 0 12px 24px -14px rgba(8, 12, 22, 0.6), 0 2px 5px -2px rgba(8, 12, 22, 0.35);
-  /* The frosted glass of the bar and the panels. */
-  --glass-float: rgba(255, 255, 255, 0.70);
+  /* Light on the page, for the glass to have something to show. */
+  --ambient:
+    radial-gradient(60% 45% at 88% 0%, rgba(46, 139, 255, 0.30) 0%, transparent 70%),
+    radial-gradient(55% 40% at 0% 36%, rgba(124, 108, 255, 0.17) 0%, transparent 70%),
+    radial-gradient(75% 45% at 62% 100%, rgba(0, 176, 204, 0.17) 0%, transparent 70%);
+  /* Panes: cards, rows, fields. */
+  --glass-card: rgba(255, 255, 255, 0.56);
+  --glass-field: rgba(255, 255, 255, 0.62);
+  --glass-line: rgba(15, 23, 42, 0.10);
+  --glass-lip: inset 0 1px 0 rgba(255, 255, 255, 0.95);
+  /* The main buttons. On a pale page clear glass would lose its white
+     label, so here it is tinted with the brand's blue. */
+  --glass-clear: linear-gradient(180deg, rgba(46, 139, 255, 0.84) 0%, rgba(16, 98, 228, 0.72) 55%, rgba(10, 84, 214, 0.80) 100%);
+  --glass-clear-edge: rgba(255, 255, 255, 0.55);
+  --glass-clear-drop: 0 14px 26px -16px rgba(12, 84, 210, 0.75);
+  --glass-tint: linear-gradient(180deg, rgba(46, 139, 255, 0.90) 0%, rgba(12, 92, 224, 0.80) 100%);
+  /* What floats. */
+  --glass-float: rgba(255, 255, 255, 0.66);
   --glass-float-edge: rgba(255, 255, 255, 0.85);
   --glass-float-lip: inset 0 1px 0 rgba(255, 255, 255, 0.9);
   --glass-float-drop: 0 14px 34px -14px rgba(15, 23, 42, 0.30), 0 2px 8px -3px rgba(15, 23, 42, 0.12);
-  --glass-panel: rgba(255, 255, 255, 0.86);
-  --glass-veil: rgba(15, 23, 42, 0.28);
+  --glass-panel: rgba(255, 255, 255, 0.70);
+  --glass-header: rgba(20, 27, 40, 0.74);
+  --glass-veil: rgba(15, 23, 42, 0.24);
+
+  --home-surface: var(--glass-card);
+  --home-surface-border: var(--glass-line);
+  --home-field: var(--glass-field);
+  --home-nav-active: rgba(29, 122, 232, 0.16);
 }
 .dark {
-  --glass-fill: linear-gradient(180deg, rgba(44, 54, 70, 0.80) 0%, rgba(14, 19, 28, 0.86) 46%, rgba(3, 6, 11, 0.92) 100%);
-  --glass-edge: rgba(255, 255, 255, 0.14);
-  --glass-drop: 0 14px 26px -14px rgba(0, 0, 0, 0.8);
-  --glass-float: rgba(16, 24, 36, 0.62);
-  --glass-float-edge: rgba(255, 255, 255, 0.12);
-  --glass-float-lip: inset 0 1px 0 rgba(255, 255, 255, 0.14);
+  --ambient:
+    radial-gradient(60% 45% at 88% 0%, rgba(29, 122, 232, 0.46) 0%, transparent 70%),
+    radial-gradient(55% 40% at 0% 38%, rgba(98, 70, 220, 0.30) 0%, transparent 70%),
+    radial-gradient(75% 45% at 65% 100%, rgba(0, 150, 190, 0.28) 0%, transparent 70%);
+  --glass-card: rgba(255, 255, 255, 0.055);
+  --glass-field: rgba(255, 255, 255, 0.065);
+  --glass-line: rgba(255, 255, 255, 0.13);
+  --glass-lip: inset 0 1px 0 rgba(255, 255, 255, 0.10);
+  --glass-clear: linear-gradient(180deg, rgba(255, 255, 255, 0.17) 0%, rgba(255, 255, 255, 0.05) 52%, rgba(255, 255, 255, 0.10) 100%);
+  --glass-clear-edge: rgba(255, 255, 255, 0.28);
+  --glass-clear-drop: 0 16px 28px -16px rgba(0, 0, 0, 0.7);
+  --glass-tint: linear-gradient(180deg, rgba(56, 146, 255, 0.86) 0%, rgba(18, 98, 228, 0.72) 100%);
+  --glass-float: rgba(16, 24, 36, 0.52);
+  --glass-float-edge: rgba(255, 255, 255, 0.14);
+  --glass-float-lip: inset 0 1px 0 rgba(255, 255, 255, 0.16);
   --glass-float-drop: 0 18px 38px -16px rgba(0, 0, 0, 0.75);
-  --glass-panel: rgba(15, 23, 35, 0.80);
-  --glass-veil: rgba(2, 6, 12, 0.5);
+  --glass-panel: rgba(18, 26, 40, 0.58);
+  --glass-header: rgba(10, 16, 26, 0.52);
+  --glass-veil: rgba(2, 6, 12, 0.42);
+  --home-nav-active: rgba(77, 163, 255, 0.24);
 }
 
-/* The main buttons. The shadow goes through Tailwind's own variable, so the
-   focus ring these buttons already have is still drawn around them. */
+/* The lit page. A fixed layer rather than a fixed background, which phones
+   repaint badly; it only ever moves on the compositor. */
+html.eng-ui:not(.no-glass) body { background: transparent; }
+body::before {
+  content: "";
+  position: fixed;
+  inset: -12%;
+  z-index: -1;
+  pointer-events: none;
+  background: var(--ambient), var(--gradient-soft);
+}
+@media (prefers-reduced-motion: no-preference) {
+  body::before { animation: glass-drift 38s ease-in-out infinite alternate; }
+}
+@keyframes glass-drift {
+  from { transform: translate3d(-2%, -1%, 0) scale(1); }
+  to   { transform: translate3d(3%, 2.5%, 0) scale(1.08); }
+}
+
+/* ── The main buttons: clear glass ──────────────────────────────────────
+   The shadow goes through Tailwind's own variable, so the focus ring these
+   buttons already have is still drawn around them. */
 .home-cta {
   position: relative;
   isolation: isolate;
-  background: var(--glass-fill);
-  border: 1px solid var(--glass-edge);
-  --tw-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.24), inset 0 -12px 18px -14px rgba(0, 0, 0, 0.7), var(--glass-drop);
+  background: var(--glass-clear);
+  border: 1px solid var(--glass-clear-edge);
+  --tw-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.50), inset 0 -1px 0 rgba(255, 255, 255, 0.12), inset 0 0 20px rgba(255, 255, 255, 0.06), var(--glass-clear-drop);
   box-shadow: var(--tw-ring-offset-shadow, 0 0 #0000), var(--tw-ring-shadow, 0 0 #0000), var(--tw-shadow);
-  -webkit-backdrop-filter: blur(14px) saturate(1.4);
-  backdrop-filter: blur(14px) saturate(1.4);
+  -webkit-backdrop-filter: blur(18px) saturate(1.8) brightness(1.08);
+  backdrop-filter: blur(18px) saturate(1.8) brightness(1.08);
 }
-/* Light caught along the top, and the helmet's blue pooled at the bottom. */
+/* Light caught on the upper edge, and a faint return along the lower one. */
 .home-cta::before {
   content: "";
   position: absolute;
@@ -1094,19 +1158,46 @@ html.eng-ui:not(.dark) {
   border-radius: inherit;
   pointer-events: none;
   background:
-    radial-gradient(120% 70% at 50% -18%, rgba(255, 255, 255, 0.20) 0%, transparent 62%),
-    radial-gradient(70% 90% at 50% 135%, rgba(29, 122, 232, 0.34) 0%, transparent 70%);
+    radial-gradient(90% 60% at 30% -12%, rgba(255, 255, 255, 0.30) 0%, transparent 62%),
+    radial-gradient(60% 55% at 78% 118%, rgba(255, 255, 255, 0.14) 0%, transparent 70%);
 }
 .home-cta .home-cta-row > span[aria-hidden] {
-  background: rgba(255, 255, 255, 0.10);
-  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.12);
+  background: rgba(255, 255, 255, 0.14);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.18);
 }
 /* The one action the screen is for keeps the brand's blue. */
 h1 + .home-cta .home-cta-row > span[aria-hidden] {
   background: linear-gradient(180deg, #2E8BFF 0%, #0B5BD8 100%);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.4), 0 4px 10px -4px rgba(11, 91, 216, 0.8);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.45), 0 4px 10px -4px rgba(11, 91, 216, 0.8);
 }
 
+/* Filled buttons everywhere else (Save, Add, Send): blue-tinted glass. */
+.eng-ui :is(button, a)[class~="bg-primary"]:not(.home-cta) {
+  background: var(--glass-tint);
+  border: 1px solid rgba(255, 255, 255, 0.30);
+  --tw-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.38), 0 10px 20px -12px rgba(12, 92, 224, 0.85);
+  box-shadow: var(--tw-ring-offset-shadow, 0 0 #0000), var(--tw-ring-shadow, 0 0 #0000), var(--tw-shadow);
+}
+
+/* ── Panes: sections, cards, rows, fields ───────────────────────────── */
+.eng-ui .ds-section {
+  background: var(--glass-card);
+  border-color: var(--glass-line);
+  box-shadow: var(--glass-lip);
+}
+.eng-ui .ds-section-head { border-bottom-color: var(--glass-line); }
+.eng-ui :is(.ds-choice:not([aria-checked="true"]), [class~="bg-card"], [class~="bg-popover"]) {
+  background: var(--glass-card);
+  border-color: var(--glass-line);
+}
+.eng-ui :is([class~="bg-muted"], [class~="bg-secondary"]) { background: var(--glass-field); }
+.eng-ui :is(input, textarea, button)[class~="bg-background"] {
+  background: var(--glass-field);
+  border-color: var(--glass-line);
+}
+.eng-ui :is(div, section, footer, form, ul, li)[class~="bg-background"] { background: var(--glass-card); }
+
+/* ── What floats ────────────────────────────────────────────────────── */
 /* The bottom bar: lifted off the edge, so the page is seen passing under it. */
 .glass-nav {
   background: transparent !important;
@@ -1125,14 +1216,31 @@ h1 + .home-cta .home-cta-row > span[aria-hidden] {
   background: var(--glass-float);
   border: 1px solid var(--glass-float-edge);
   box-shadow: var(--glass-float-lip), var(--glass-float-drop);
+  -webkit-backdrop-filter: blur(22px) saturate(1.8);
+  backdrop-filter: blur(22px) saturate(1.8);
+}
+.glass-nav a { border-radius: 20px; }
+.glass-nav a[aria-current="page"] { box-shadow: var(--glass-float-lip), inset 0 0 0 1px var(--glass-float-edge); }
+
+/* The bar at the top of the inner screens: smoked glass, in both themes,
+   so its white title is always on something dark. */
+.eng-ui :is(.brand-gradient, .hero-gradient) {
+  background-color: var(--glass-header);
+  border-bottom: 1px solid hsl(var(--primary-glow, 213 94% 56%) / 0.7);
   -webkit-backdrop-filter: blur(22px) saturate(1.7);
   backdrop-filter: blur(22px) saturate(1.7);
 }
-.glass-nav a { border-radius: 20px; }
-.glass-nav a[aria-current="page"] { box-shadow: var(--glass-float-lip); }
+/* The report editor's floating actions. */
+.eng-ui .editor-actionbar > div,
+.eng-ui [class~="bg-background"]:is(.sticky, .fixed):not(input, textarea, button) {
+  background: var(--glass-panel);
+  border-color: var(--glass-float-edge);
+  -webkit-backdrop-filter: blur(24px) saturate(1.7);
+  backdrop-filter: blur(24px) saturate(1.7);
+}
 
 /* Whatever opens over the screen: the page behind goes out of focus, and
-   the panel is a sheet of the same frosted glass. */
+   the panel is a sheet of the same glass. */
 .eng-ui .fixed.inset-0[class~="bg-black/80"] {
   background: var(--glass-veil);
   -webkit-backdrop-filter: blur(10px) saturate(1.2);
@@ -1143,16 +1251,19 @@ h1 + .home-cta .home-cta-row > span[aria-hidden] {
   background: var(--glass-panel);
   border: 1px solid var(--glass-float-edge);
   box-shadow: var(--glass-float-lip), var(--glass-float-drop);
-  -webkit-backdrop-filter: blur(28px) saturate(1.6);
-  backdrop-filter: blur(28px) saturate(1.6);
+  -webkit-backdrop-filter: blur(30px) saturate(1.8);
+  backdrop-filter: blur(30px) saturate(1.8);
 }
 
-/* Without backdrop blur the glass would be a thin wash over the page;
-   there it goes back to being solid. */
+/* Without backdrop blur the floating glass would be a thin wash over the
+   page; there it goes back to being solid. */
 @supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
   .glass-nav > ul,
+  .eng-ui .editor-actionbar > div,
+  .eng-ui :is(.brand-gradient, .hero-gradient),
   .eng-ui :is([role="dialog"], [role="alertdialog"])[data-state],
   .eng-ui [data-radix-popper-content-wrapper] > :is([role="menu"], [role="listbox"], [role="dialog"], [data-state]) {
     background: hsl(var(--card));
   }
+  .eng-ui :is(.brand-gradient, .hero-gradient) { background: hsl(var(--header-bg)); }
 }
