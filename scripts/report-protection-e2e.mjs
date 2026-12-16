@@ -402,6 +402,46 @@ r = await finalize(admin, RBA, tsBA, appPdf(1, "bus-admin"));
 const { res: { data: [{ data: dA }] } } = await update(admin, RBA, { busStopsMore: [stop("a1", "כתובת שהמנהל תיקן", "201")] });
 check("Admin: may still change a stop address after the PDF", r.status === 200 && dA.busStopsMore[0].address === "כתובת שהמנהל תיקן");
 
+// ── 10. The report data each PDF was drawn from is kept ────────────────
+const fakePhoto = (n) => `data:image/jpeg;base64,${Buffer.alloc(3000, n).toString("base64")}`;
+const RD = `${run}-data`;
+let tsD = await newReport(worker, RD, {
+  surveyType: "general_safety", placeName: "אתר הנתונים", address: "רחוב הנתונים 1", generalNotes: "הערה בזמן ההפקה הראשונה",
+  items: [{ id: "d1", title: "ממצא", fieldNotes: "מצב קיים", photo: fakePhoto(1) }, { id: "d2", title: "ממצא 2", photo: fakePhoto(2) }],
+});
+const drawnFrom = (await read(worker, RD)).data.data;
+r = await finalize(worker, RD, tsD, appPdf(2, "data-v1"));
+let det10 = (await owner.c.rpc("archive_get_report", { p_id: RD })).data;
+const v1d = det10?.versions?.[0];
+const { data: kept1 } = await owner.c.rpc("archive_get_version_data", { p_version_id: v1d?.id });
+check("Each PDF version records the report data it was drawn from", r.status === 200 && /^[0-9a-f]{64}$/.test(v1d?.report_data_sha256 ?? ""));
+check("Owner: the kept data is the report exactly as drawn, photographs included",
+      JSON.stringify(kept1) === JSON.stringify(drawnFrom), `${JSON.stringify(kept1)?.length} vs ${JSON.stringify(drawnFrom).length} chars`);
+
+// Saved during production: the PDF and its kept data are both of the copy it was drawn from.
+({ now: tsD } = await update(worker, RD, { generalNotes: "לפני ההפקה השנייה" }));
+const drawnFrom2 = (await read(worker, RD)).data.data;
+{
+  const prod = finalize(worker, RD, tsD, heavyPdf("data-v2"));
+  await new Promise((x) => setTimeout(x, raceDelay ?? 3000));
+  await update(worker, RD, { generalNotes: "נכתב בזמן ההפקה השנייה" });
+  r = await prod;
+}
+det10 = (await owner.c.rpc("archive_get_report", { p_id: RD })).data;
+const v2d = det10?.versions?.find((v) => v.version_no === 2);
+const { data: kept2 } = await owner.c.rpc("archive_get_version_data", { p_version_id: v2d?.id });
+check("A note saved while the PDF was produced: the kept data is the copy the PDF was drawn from",
+      r.status === 200 && kept2?.generalNotes === "לפני ההפקה השנייה" && JSON.stringify(kept2) === JSON.stringify(drawnFrom2)
+      && (await read(worker, RD)).data.data.generalNotes === "נכתב בזמן ההפקה השנייה", `${r.status} ${kept2?.generalNotes}`);
+check("Each version keeps its own data", v1d?.report_data_sha256 !== v2d?.report_data_sha256 && kept1?.generalNotes === "הערה בזמן ההפקה הראשונה");
+
+for (const [who, u] of [["Worker", worker], ["Admin", admin]]) {
+  const g = await u.c.rpc("archive_get_version_data", { p_version_id: v1d?.id });
+  check(`${who}: cannot read the data kept with a PDF`, !g.error && g.data === null);
+  const cap = await u.c.rpc("pdf_capture_report", { p_report_id: RD, p_updated_at: tsD });
+  check(`${who}: cannot keep report data directly`, !!cap.error, cap.error?.code);
+}
+
 const failed = results.filter((x) => !x.ok);
 console.log(`\n${results.length - failed.length}/${results.length} passed`);
 process.exit(failed.length ? 1 : 0);

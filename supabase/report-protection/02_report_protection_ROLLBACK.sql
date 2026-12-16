@@ -103,12 +103,15 @@ grant execute on function public.list_report_summaries(integer) to authenticated
 drop function if exists public.archive_list_reports(text, text, text, text, timestamptz, timestamptz, text, boolean, text, text, integer, integer);
 drop function if exists public.archive_get_report(text);
 drop function if exists public.archive_get_snapshot(bigint);
+drop function if exists public.archive_get_version_data(uuid);
 drop function if exists public.archive_restore_report(text);
 drop function if exists public.archive_find_watermark(text);
 drop function if exists public.archive_audit_check();
 drop function if exists public.pdf_reusable_version(text, text, uuid);
 drop function if exists public.pdf_record_version(uuid, text, text, uuid, text, text, text, text, bigint, integer, bigint);
 drop function if exists public.pdf_record_version(uuid, text, text, uuid, text, text, text, text, bigint, integer, bigint, text);
+drop function if exists public.pdf_record_version(uuid, text, text, uuid, text, text, text, text, bigint, integer, bigint, text, text);
+drop function if exists public.pdf_capture_report(text, bigint);
 drop function if exists public.identity_fingerprint(public.reports);
 drop function if exists public.report_check_data(public.reports);
 drop function if exists public.pdf_log_event(text, uuid, text, text, jsonb, uuid);

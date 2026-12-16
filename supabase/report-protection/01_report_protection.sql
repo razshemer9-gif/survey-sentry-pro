@@ -198,6 +198,27 @@ create table if not exists archive.report_snapshots (
 );
 create index if not exists report_snapshots_report_idx on archive.report_snapshots (report_id, taken_at);
 
+-- The report data each final PDF was made from: the evidence of what a PDF
+-- was meant to show. The PDF itself is drawn on the phone; if a PDF ever
+-- does not match its report, the owner compares the two in the archive.
+-- Same data, one row (keyed by its hash). The photographs are kept apart,
+-- once per report, so a new version that only changed a sentence does not
+-- store every photograph again.
+create table if not exists archive.pdf_report_data (
+  sha256      text        primary key,   -- of the report data exactly as stored in public.reports
+  report_id   text        not null,
+  captured_at timestamptz not null default clock_timestamp(),
+  data        jsonb       not null       -- the same data, each photograph as 'sb-image:<sha256>'
+);
+create index if not exists pdf_report_data_report_idx on archive.pdf_report_data (report_id);
+create table if not exists archive.pdf_images (
+  report_id text not null,
+  sha256    text not null,
+  data      text not null,               -- the photograph as the report held it (a data: URL)
+  primary key (report_id, sha256)
+);
+alter table archive.pdf_versions add column if not exists report_data_sha256 text;
+
 -- Immutable, except for a purge the owner runs deliberately from the SQL
 -- editor (archive.purge_report below sets the flag it checks).
 create or replace function archive.forbid_change()
@@ -224,6 +245,18 @@ create trigger snapshots_immutable before update or delete on archive.report_sna
   for each row execute function archive.forbid_change();
 drop trigger if exists snapshots_no_truncate on archive.report_snapshots;
 create trigger snapshots_no_truncate before truncate on archive.report_snapshots
+  for each statement execute function audit.forbid_change();
+drop trigger if exists pdf_report_data_immutable on archive.pdf_report_data;
+create trigger pdf_report_data_immutable before update or delete on archive.pdf_report_data
+  for each row execute function archive.forbid_change();
+drop trigger if exists pdf_report_data_no_truncate on archive.pdf_report_data;
+create trigger pdf_report_data_no_truncate before truncate on archive.pdf_report_data
+  for each statement execute function audit.forbid_change();
+drop trigger if exists pdf_images_immutable on archive.pdf_images;
+create trigger pdf_images_immutable before update or delete on archive.pdf_images
+  for each row execute function archive.forbid_change();
+drop trigger if exists pdf_images_no_truncate on archive.pdf_images;
+create trigger pdf_images_no_truncate before truncate on archive.pdf_images
   for each statement execute function audit.forbid_change();
 
 revoke all on all tables    in schema audit   from public, anon, authenticated, service_role;
@@ -983,6 +1016,26 @@ begin
 end;
 $$;
 
+-- The report as it was when a PDF version was produced, photographs included.
+create or replace function public.archive_get_version_data(p_version_id uuid)
+returns jsonb
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_report text;
+  v_data   jsonb;
+begin
+  if not archive.allow('archive_get_version_data') then return null; end if;
+  select d.report_id, d.data into v_report, v_data
+    from archive.pdf_versions v join archive.pdf_report_data d on d.sha256 = v.report_data_sha256
+   where v.id = p_version_id;
+  if v_data is null then return null; end if;
+  return archive.join_images(v_report, v_data);
+end;
+$$;
+
 create or replace function public.archive_restore_report(p_id text)
 returns boolean
 language plpgsql
@@ -1041,12 +1094,14 @@ $$;
 revoke execute on function public.archive_list_reports(text, text, text, text, timestamptz, timestamptz, text, boolean, text, text, integer, integer) from public, anon;
 revoke execute on function public.archive_get_report(text)       from public, anon;
 revoke execute on function public.archive_get_snapshot(bigint)   from public, anon;
+revoke execute on function public.archive_get_version_data(uuid) from public, anon;
 revoke execute on function public.archive_restore_report(text)   from public, anon;
 revoke execute on function public.archive_find_watermark(text)   from public, anon;
 revoke execute on function public.archive_audit_check()          from public, anon;
 grant  execute on function public.archive_list_reports(text, text, text, text, timestamptz, timestamptz, text, boolean, text, text, integer, integer) to authenticated;
 grant  execute on function public.archive_get_report(text)       to authenticated;
 grant  execute on function public.archive_get_snapshot(bigint)   to authenticated;
+grant  execute on function public.archive_get_version_data(uuid) to authenticated;
 grant  execute on function public.archive_restore_report(text)   to authenticated;
 grant  execute on function public.archive_find_watermark(text)   to authenticated;
 grant  execute on function public.archive_audit_check()          to authenticated;
@@ -1066,8 +1121,93 @@ as $$
    order by v.version_no desc limit 1;
 $$;
 
--- The version this replaces had no p_identity_fp; it must not linger.
+-- Photographs out of the report data and into archive.pdf_images (once per
+-- report), and back. Anything that is a long data: URL counts as one.
+create or replace function archive.split_images(p_report_id text, j jsonb)
+returns jsonb
+language plpgsql
+volatile
+set search_path = ''
+as $$
+declare
+  t   text := jsonb_typeof(j);
+  s   text;
+  sha text;
+begin
+  if t = 'object' then
+    return coalesce((select jsonb_object_agg(e.key, archive.split_images(p_report_id, e.value)) from jsonb_each(j) e), '{}'::jsonb);
+  elsif t = 'array' then
+    return coalesce((select jsonb_agg(archive.split_images(p_report_id, e.value) order by e.n)
+                       from jsonb_array_elements(j) with ordinality as e(value, n)), '[]'::jsonb);
+  elsif t = 'string' then
+    s := j #>> '{}';
+    if length(s) > 512 and left(s, 5) = 'data:' then
+      sha := encode(sha256(convert_to(s, 'UTF8')), 'hex');
+      insert into archive.pdf_images (report_id, sha256, data) values (p_report_id, sha, s)
+        on conflict do nothing;
+      return to_jsonb('sb-image:' || sha);
+    end if;
+  end if;
+  return j;
+end;
+$$;
+
+create or replace function archive.join_images(p_report_id text, j jsonb)
+returns jsonb
+language plpgsql
+stable
+set search_path = ''
+as $$
+declare
+  t text := jsonb_typeof(j);
+  s text;
+begin
+  if t = 'object' then
+    return coalesce((select jsonb_object_agg(e.key, archive.join_images(p_report_id, e.value)) from jsonb_each(j) e), '{}'::jsonb);
+  elsif t = 'array' then
+    return coalesce((select jsonb_agg(archive.join_images(p_report_id, e.value) order by e.n)
+                       from jsonb_array_elements(j) with ordinality as e(value, n)), '[]'::jsonb);
+  elsif t = 'string' then
+    s := j #>> '{}';
+    if left(s, 9) = 'sb-image:' then
+      return coalesce((select to_jsonb(i.data) from archive.pdf_images i
+                        where i.report_id = p_report_id and i.sha256 = substr(s, 10)), j);
+    end if;
+  end if;
+  return j;
+end;
+$$;
+
+-- Keeps the report data the PDF is being drawn from: the row as it is at
+-- p_updated_at, the time the app sent with the PDF. If the report has been
+-- saved again since, the PDF was not drawn from it: RP409, nothing kept.
+create or replace function public.pdf_capture_report(p_report_id text, p_updated_at bigint)
+returns text
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_data jsonb;
+  v_sha  text;
+begin
+  select r.data into v_data from public.reports r where r.id = p_report_id and r.updated_at = p_updated_at;
+  if not found then
+    raise exception 'report changed before its data could be kept' using errcode = 'RP409';
+  end if;
+  v_sha := encode(sha256(convert_to(v_data::text, 'UTF8')), 'hex');
+  if not exists (select 1 from archive.pdf_report_data d where d.sha256 = v_sha) then
+    insert into archive.pdf_report_data (sha256, report_id, data)
+    values (v_sha, p_report_id, archive.split_images(p_report_id, v_data))
+    on conflict do nothing;
+  end if;
+  return v_sha;
+end;
+$$;
+
+-- Earlier forms (without p_identity_fp, without p_data_sha) must not linger.
 drop function if exists public.pdf_record_version(uuid, text, text, uuid, text, text, text, text, bigint, integer, bigint);
+drop function if exists public.pdf_record_version(uuid, text, text, uuid, text, text, text, text, bigint, integer, bigint, text);
 create or replace function public.pdf_record_version(
   p_id                uuid,
   p_report_id         text,
@@ -1080,7 +1220,8 @@ create or replace function public.pdf_record_version(
   p_size              bigint,
   p_pages             integer,
   p_report_updated_at bigint,
-  p_identity_fp       text)
+  p_identity_fp       text,
+  p_data_sha          text default null)
 returns jsonb
 language plpgsql
 security definer
@@ -1112,11 +1253,16 @@ begin
 
   select coalesce(max(version_no), 0) + 1 into v_no from archive.pdf_versions where report_id = p_report_id;
   select coalesce(nullif(btrim(full_name), ''), email) into v_name from public.profiles where user_id = p_actor;
+  -- The report data kept for this PDF must be this report's.
+  if p_data_sha is not null and not exists (select 1 from archive.pdf_report_data d
+                                             where d.sha256 = p_data_sha and d.report_id = p_report_id) then
+    raise exception 'report data for this PDF was not kept' using errcode = 'RP422';
+  end if;
   insert into archive.pdf_versions (id, report_id, report_type, version_no, produced_by, produced_by_name, produced_at,
                                     watermark_id, file_sha256, content_sha256, storage_path, size_bytes, page_count,
-                                    report_updated_at)
+                                    report_updated_at, report_data_sha256)
   values (p_id, p_report_id, p_report_type, v_no, p_actor, v_name, v_at, p_watermark_id, p_file_sha, p_content_sha,
-          p_storage_path, p_size, p_pages, p_report_updated_at);
+          p_storage_path, p_size, p_pages, p_report_updated_at, p_data_sha);
   -- The first final PDF locks the report's identity fields for Workers; each
   -- final PDF records what is locked (the stops it showed, among others).
   update public.reports
@@ -1177,12 +1323,15 @@ as $$
 $$;
 
 revoke execute on function public.pdf_reusable_version(text, text, uuid) from public, anon, authenticated;
-revoke execute on function public.pdf_record_version(uuid, text, text, uuid, text, text, text, text, bigint, integer, bigint, text) from public, anon, authenticated;
+revoke execute on function archive.split_images(text, jsonb), archive.join_images(text, jsonb) from public, anon, authenticated, service_role;
+revoke execute on function public.pdf_capture_report(text, bigint) from public, anon, authenticated;
+revoke execute on function public.pdf_record_version(uuid, text, text, uuid, text, text, text, text, bigint, integer, bigint, text, text) from public, anon, authenticated;
 revoke execute on function public.pdf_log_event(text, uuid, text, text, jsonb, uuid) from public, anon, authenticated;
 revoke execute on function public.pdf_lookup(uuid, text, text) from public, anon, authenticated;
 revoke execute on function public.pdf_actor_role(uuid) from public, anon, authenticated;
 grant  execute on function public.pdf_reusable_version(text, text, uuid) to service_role;
-grant  execute on function public.pdf_record_version(uuid, text, text, uuid, text, text, text, text, bigint, integer, bigint, text) to service_role;
+grant  execute on function public.pdf_capture_report(text, bigint) to service_role;
+grant  execute on function public.pdf_record_version(uuid, text, text, uuid, text, text, text, text, bigint, integer, bigint, text, text) to service_role;
 grant  execute on function public.pdf_log_event(text, uuid, text, text, jsonb, uuid) to service_role;
 grant  execute on function public.pdf_lookup(uuid, text, text) to service_role;
 grant  execute on function public.pdf_actor_role(uuid) to service_role;
@@ -1242,6 +1391,8 @@ begin
   perform set_config('app.authorized_purge', 'on', true);
   delete from archive.pdf_versions where report_id = p_id;
   delete from archive.report_snapshots where report_id = p_id;
+  delete from archive.pdf_report_data where report_id = p_id;
+  delete from archive.pdf_images where report_id = p_id;
   delete from public.reports where id = p_id;
 end;
 $$;

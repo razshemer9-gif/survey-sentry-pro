@@ -20,6 +20,9 @@
 //        that the report was not deleted and that its identity (name, site,
 //        client, bus stop addresses) is still what step 2 read; otherwise
 //        nothing is issued.
+//     7. the report data the PDF was drawn from (the row at the updated_at
+//        the app sent) is kept with the version, so that the owner can
+//        compare a PDF with what its report said.
 //     The same pages produced again by the same person reuse the stored file
 //     (one copy kept, the production still logged).
 //
@@ -198,6 +201,11 @@ async function finalize(req: Request, h: Record<string, string>): Promise<Respon
     }
   }
 
+  // Keep the report data this PDF is drawn from (the version records it), in
+  // the database itself, while the file is checked and marked below.
+  const capture = admin.rpc("pdf_capture_report", { p_report_id: reportId, p_updated_at: Number(row.updated_at) });
+  capture.then(() => {}, () => {}); // awaited below; a failure before then is not unhandled
+
   const original = await body;
   t.mark("upload");
   let doc: PDFDocument;
@@ -251,6 +259,18 @@ async function finalize(req: Request, h: Record<string, string>): Promise<Respon
   if (upErr) throw new Error(`store original: ${upErr.message}`);
   t.mark("store");
 
+  const { data: dataSha, error: capErr } = await capture;
+  if (capErr?.code === "RP409") {
+    // Saved again after the server read it: this PDF was drawn from an older copy.
+    await log("pdf_refused", me.id, reportId, type, {
+      reason: "changed_during_production", problem: capErr.message,
+      storage_path: path, file_sha256: fileSha, watermark_id: code,
+    });
+    throw new Refusal(409, "changed_during_production", "the report changed while the PDF was being made");
+  }
+  if (capErr || typeof dataSha !== "string") throw new Error(`keep report data: ${capErr?.message ?? "no answer"}`);
+  t.mark("data");
+
   const { data: recorded, error: recErr } = await admin.rpc("pdf_record_version", {
     p_id: versionId, p_report_id: reportId, p_report_type: type, p_actor: me.id, p_watermark_id: code,
     p_file_sha: fileSha, p_content_sha: content, p_storage_path: path, p_size: bytes.length, p_pages: pages,
@@ -258,6 +278,8 @@ async function finalize(req: Request, h: Record<string, string>): Promise<Respon
     // What the report was about when this started: if its name, site, client
     // or a stop address changed meanwhile, the database refuses the version.
     p_identity_fp: row.identity_fingerprint,
+    // The report data this PDF was drawn from, kept for the owner to compare.
+    p_data_sha: dataSha,
   });
   if (recErr?.code === "RP409" || recErr?.code === "RP404") {
     // The stored file stays (originals are never removed) and is accounted
