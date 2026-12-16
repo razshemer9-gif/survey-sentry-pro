@@ -96,3 +96,55 @@ export function closingStepOf(surveyType: SurveyType | undefined): EditorStep {
   const names = stepNames(surveyType);
   return names.closing ? "closing" : names.findings ? "findings" : "details";
 }
+
+/**
+ * The step a report is on, remembered for as long as the page that shows
+ * it — and no longer.
+ *
+ * A phone does not always keep the page while its camera is open: an
+ * iPhone short of memory lets it go and loads it again on the way back,
+ * and the app reloads itself when a newer build is out. A report loaded
+ * again like that would start on its opening step — the findings, for
+ * someone who had just named it and gone to photograph its cover. So the
+ * step is kept in the tab's own session (it does not outlive the tab, and
+ * no other tab sees it), and leaving the editor forgets it: a report
+ * opened from the list still opens where reports open.
+ */
+const KEPT_STEP_KEY = "editor-step";
+type StepStore = Pick<Storage, "getItem" | "setItem" | "removeItem">;
+
+function sessionStore(): StepStore | null {
+  try {
+    return typeof window !== "undefined" ? window.sessionStorage : null;
+  } catch {
+    return null; // a browser that refuses storage: nothing is kept, nothing breaks
+  }
+}
+
+const isStep = (v: unknown): v is EditorStep => v === "details" || v === "findings" || v === "closing";
+
+export function keepStep(reportId: string, step: EditorStep, store: StepStore | null = sessionStore()): void {
+  try {
+    store?.setItem(KEPT_STEP_KEY, JSON.stringify({ id: reportId, step }));
+  } catch {
+    /* full, or refused: the report opens on its opening step, as it would have */
+  }
+}
+
+/** The step this report was left on by a page that was loaded again; null when there is none. */
+export function keptStep(reportId: string, store: StepStore | null = sessionStore()): EditorStep | null {
+  try {
+    const kept = JSON.parse(store?.getItem(KEPT_STEP_KEY) ?? "null") as { id?: unknown; step?: unknown } | null;
+    return kept && kept.id === reportId && isStep(kept.step) ? kept.step : null;
+  } catch {
+    return null;
+  }
+}
+
+export function forgetStep(store: StepStore | null = sessionStore()): void {
+  try {
+    store?.removeItem(KEPT_STEP_KEY);
+  } catch {
+    /* nothing to forget */
+  }
+}

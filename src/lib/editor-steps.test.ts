@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { EDITOR_STEPS, closingStepOf, editorSteps, openingStep, stepNames } from "./editor-steps";
+import { EDITOR_STEPS, closingStepOf, editorSteps, forgetStep, keepStep, keptStep, openingStep, stepNames } from "./editor-steps";
 import { newReport } from "./storage";
 import { SURVEY_TYPES, SurveyReport, SurveyType } from "./types";
 
@@ -104,5 +104,59 @@ describe("the report editor's steps", () => {
 
     // בקר בטיחות is a fixed form: a count of its lines would say nothing.
     expect(findings(newReport("safety_controller"))?.count).toBeUndefined();
+  });
+});
+
+describe("the step a reloaded page comes back on", () => {
+  const store = () => {
+    const kept = new Map<string, string>();
+    return {
+      getItem: (k: string) => kept.get(k) ?? null,
+      setItem: (k: string, v: string) => void kept.set(k, v),
+      removeItem: (k: string) => void kept.delete(k),
+      kept,
+    };
+  };
+
+  it("gives back the step that was kept, for the report it was kept on", () => {
+    const s = store();
+    expect(keptStep("a", s)).toBeNull();
+    keepStep("a", "closing", s);
+    expect(keptStep("a", s)).toBe("closing");
+    // Another report is not opened on this one's step.
+    expect(keptStep("b", s)).toBeNull();
+    // The latest step is the one kept.
+    keepStep("a", "details", s);
+    expect(keptStep("a", s)).toBe("details");
+  });
+
+  it("is forgotten on leaving the editor", () => {
+    const s = store();
+    keepStep("a", "findings", s);
+    forgetStep(s);
+    expect(keptStep("a", s)).toBeNull();
+    expect(s.kept.size).toBe(0);
+  });
+
+  it("takes nothing it does not recognise for a step", () => {
+    const s = store();
+    for (const junk of ["", "not json", "null", "[]", '"closing"', '{"id":"a"}', '{"id":"a","step":"summary"}', '{"id":7,"step":"closing"}']) {
+      s.kept.set("editor-step", junk);
+      expect(keptStep("a", s), junk).toBeNull();
+    }
+  });
+
+  it("does without storage, and with storage that refuses", () => {
+    expect(() => keepStep("a", "closing", null)).not.toThrow();
+    expect(keptStep("a", null)).toBeNull();
+    expect(() => forgetStep(null)).not.toThrow();
+    const refusing = {
+      getItem: () => { throw new Error("denied"); },
+      setItem: () => { throw new Error("full"); },
+      removeItem: () => { throw new Error("denied"); },
+    };
+    expect(() => keepStep("a", "closing", refusing)).not.toThrow();
+    expect(keptStep("a", refusing)).toBeNull();
+    expect(() => forgetStep(refusing)).not.toThrow();
   });
 });

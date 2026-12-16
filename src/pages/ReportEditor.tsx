@@ -15,7 +15,7 @@ import { GoAssistant } from "@/components/GoAssistant";
 import { PdfPageStack } from "@/components/PdfPageStack";
 import { PrintableReport } from "@/components/PrintableReport";
 import { isIncluded, usesFindingSelection } from "@/lib/finding-selection";
-import { EditorStep, closingStepOf, editorSteps, openingStep, stepNames } from "@/lib/editor-steps";
+import { EditorStep, closingStepOf, editorSteps, forgetStep, keepStep, keptStep, openingStep, stepNames } from "@/lib/editor-steps";
 import { ReferencePhotoPicker } from "@/components/ReferencePhotoPicker";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -196,6 +196,18 @@ export default function ReportEditor() {
    */
   const [stepPick, setStepPick] = useState<{ id: string; step: EditorStep } | null>(null);
   const stepDefault = useRef<{ id: string; step: EditorStep } | null>(null);
+  // The step on screen is remembered while this page lives, so that a page
+  // loaded again mid-work (back from the camera on a phone short of memory)
+  // comes back on it. Leaving the editor forgets it — see lib/editor-steps.
+  const stepShown = useRef<{ id: string; step: EditorStep } | null>(null);
+  const stepKept = useRef("");
+  useEffect(() => {
+    const now = stepShown.current;
+    if (!now || stepKept.current === `${now.id}/${now.step}`) return;
+    stepKept.current = `${now.id}/${now.step}`;
+    keepStep(now.id, now.step);
+  });
+  useEffect(() => () => forgetStep(), []);
   // Each step keeps its place: back from a look at the details, the findings
   // are where they were left. `scrollNext` is where the screen goes once the
   // step just chosen is on it.
@@ -765,10 +777,11 @@ export default function ReportEditor() {
   // Where a report opens is decided once per report, so typing its name
   // does not move the screen from under the keyboard.
   if (stepDefault.current?.id !== report.id) {
-    stepDefault.current = { id: report.id, step: openingStep(steps) };
+    stepDefault.current = { id: report.id, step: keptStep(report.id) ?? openingStep(steps) };
   }
   const pickedStep = stepPick?.id === report.id ? stepPick.step : stepDefault.current.step;
   const step: EditorStep = steps.some((s) => s.id === pickedStep) ? pickedStep : "details";
+  stepShown.current = { id: report.id, step };
   const nextStep = stepping ? steps[steps.findIndex((s) => s.id === step) + 1] : undefined;
   /** Whether a part of the editor is on screen. Only the step being worked
    *  on is rendered at all: a text box measures itself when it appears, and
