@@ -219,6 +219,28 @@ create table if not exists archive.pdf_images (
 );
 alter table archive.pdf_versions add column if not exists report_data_sha256 text;
 
+-- A final PDF is issued as soon as the server has marked it; the phone sends
+-- the whole file afterwards, in the background (see report-pdf "issue" and
+-- "upload"). Until it arrives the version has no file: file_sha256 and
+-- storage_path are empty, and fill in once, when it is stored.
+alter table archive.pdf_versions alter column file_sha256 drop not null;
+alter table archive.pdf_versions alter column storage_path drop not null;
+alter table archive.pdf_versions add column if not exists stored_at timestamptz;
+-- Whether the file that arrived is the one the server marked (its pages and
+-- marks); false is kept and logged, never hidden.
+alter table archive.pdf_versions add column if not exists upload_intact boolean;
+-- What the server marked when it had only a light copy: the bytes it added
+-- after the file, and which file they belong to (its SHA-256 and length).
+create table if not exists archive.pdf_tails (
+  version_id      uuid        primary key,
+  report_id       text        not null,
+  original_sha256 text        not null,
+  original_size   bigint      not null,
+  marked_at       timestamptz not null,
+  tail            bytea       not null
+);
+create index if not exists pdf_tails_report_idx on archive.pdf_tails (report_id);
+
 -- Immutable, except for a purge the owner runs deliberately from the SQL
 -- editor (archive.purge_report below sets the flag it checks).
 create or replace function archive.forbid_change()
@@ -234,9 +256,37 @@ begin
     using errcode = '42501';
 end;
 $$;
+-- A version is immutable, except that the file of one issued before its
+-- upload is filled in once (nothing else of the row may change then).
+create or replace function archive.pdf_versions_guard()
+returns trigger
+language plpgsql
+set search_path = ''
+as $$
+declare
+  v_fill constant text[] := array['file_sha256', 'storage_path', 'stored_at', 'upload_intact'];
+begin
+  if tg_op = 'UPDATE' and old.storage_path is null and old.file_sha256 is null
+     and new.storage_path is not null and new.file_sha256 is not null and new.stored_at is not null
+     and (to_jsonb(new) - v_fill) = (to_jsonb(old) - v_fill) then
+    return new;
+  end if;
+  if tg_op = 'DELETE' and current_setting('app.authorized_purge', true) = 'on' and auth.role() is null then
+    return old;
+  end if;
+  raise exception 'archive is immutable: % on %.% is not allowed', tg_op, tg_table_schema, tg_table_name
+    using errcode = '42501';
+end;
+$$;
 drop trigger if exists pdf_versions_immutable on archive.pdf_versions;
 create trigger pdf_versions_immutable before update or delete on archive.pdf_versions
+  for each row execute function archive.pdf_versions_guard();
+drop trigger if exists pdf_tails_immutable on archive.pdf_tails;
+create trigger pdf_tails_immutable before update or delete on archive.pdf_tails
   for each row execute function archive.forbid_change();
+drop trigger if exists pdf_tails_no_truncate on archive.pdf_tails;
+create trigger pdf_tails_no_truncate before truncate on archive.pdf_tails
+  for each statement execute function audit.forbid_change();
 drop trigger if exists pdf_versions_no_truncate on archive.pdf_versions;
 create trigger pdf_versions_no_truncate before truncate on archive.pdf_versions
   for each statement execute function audit.forbid_change();
@@ -1118,6 +1168,7 @@ set search_path = ''
 as $$
   select to_jsonb(v) from archive.pdf_versions v
    where v.report_id = p_report_id and v.content_sha256 = p_content_sha and v.produced_by = p_actor
+     and v.storage_path is not null
    order by v.version_no desc limit 1;
 $$;
 
@@ -1205,9 +1256,10 @@ begin
 end;
 $$;
 
--- Earlier forms (without p_identity_fp, without p_data_sha) must not linger.
+-- Earlier forms (without p_identity_fp, p_data_sha, the light copy's tail) must not linger.
 drop function if exists public.pdf_record_version(uuid, text, text, uuid, text, text, text, text, bigint, integer, bigint);
 drop function if exists public.pdf_record_version(uuid, text, text, uuid, text, text, text, text, bigint, integer, bigint, text);
+drop function if exists public.pdf_record_version(uuid, text, text, uuid, text, text, text, text, bigint, integer, bigint, text, text);
 create or replace function public.pdf_record_version(
   p_id                uuid,
   p_report_id         text,
@@ -1221,7 +1273,13 @@ create or replace function public.pdf_record_version(
   p_pages             integer,
   p_report_updated_at bigint,
   p_identity_fp       text,
-  p_data_sha          text default null)
+  p_data_sha          text default null,
+  -- Issued from a light copy: no file yet (p_file_sha and p_storage_path
+  -- null); what was added after the file, and which file it belongs to.
+  p_tail              bytea default null,
+  p_original_sha      text default null,
+  p_original_size     bigint default null,
+  p_marked_at         timestamptz default null)
 returns jsonb
 language plpgsql
 security definer
@@ -1258,11 +1316,21 @@ begin
                                              where d.sha256 = p_data_sha and d.report_id = p_report_id) then
     raise exception 'report data for this PDF was not kept' using errcode = 'RP422';
   end if;
+  -- Either the file is stored now, or what was marked is kept for its upload.
+  if (p_storage_path is null) <> (p_tail is not null)
+     or (p_storage_path is null) <> (p_file_sha is null)
+     or (p_tail is not null and (p_original_sha is null or p_original_size is null or p_marked_at is null)) then
+    raise exception 'a version is stored with its file or issued with its tail' using errcode = 'RP422';
+  end if;
   insert into archive.pdf_versions (id, report_id, report_type, version_no, produced_by, produced_by_name, produced_at,
                                     watermark_id, file_sha256, content_sha256, storage_path, size_bytes, page_count,
                                     report_updated_at, report_data_sha256)
   values (p_id, p_report_id, p_report_type, v_no, p_actor, v_name, v_at, p_watermark_id, p_file_sha, p_content_sha,
           p_storage_path, p_size, p_pages, p_report_updated_at, p_data_sha);
+  if p_tail is not null then
+    insert into archive.pdf_tails (version_id, report_id, original_sha256, original_size, marked_at, tail)
+    values (p_id, p_report_id, p_original_sha, p_original_size, p_marked_at, p_tail);
+  end if;
   -- The first final PDF locks the report's identity fields for Workers; each
   -- final PDF records what is locked (the stops it showed, among others).
   update public.reports
@@ -1272,9 +1340,63 @@ begin
   perform audit.append(case when v_no = 1 then 'pdf_generated' else 'pdf_regenerated' end,
                        p_report_id, p_report_type,
                        jsonb_build_object('version_no', v_no, 'watermark_id', p_watermark_id,
-                                          'file_sha256', p_file_sha, 'pages', p_pages, 'size_bytes', p_size),
+                                          'file_sha256', p_file_sha, 'pages', p_pages, 'size_bytes', p_size)
+                       || case when p_tail is null then '{}'::jsonb else jsonb_build_object('awaiting_upload', true) end,
                        p_id, p_actor);
   return jsonb_build_object('id', p_id, 'version_no', v_no, 'produced_at', v_at);
+end;
+$$;
+
+-- A version issued from a light copy: what the upload must be checked against.
+create or replace function public.pdf_pending_version(p_id uuid)
+returns jsonb
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+  select to_jsonb(v) - 'storage_path'
+         || jsonb_build_object('stored', v.storage_path is not null,
+                               'original_sha256', t.original_sha256, 'original_size', t.original_size,
+                               'marked_at', t.marked_at, 'tail', encode(t.tail, 'base64'))
+    from archive.pdf_versions v join archive.pdf_tails t on t.version_id = v.id
+   where v.id = p_id;
+$$;
+
+-- The file of an issued version has arrived and is in the bucket: record it,
+-- once. Only the person who produced it sends it.
+create or replace function public.pdf_store_version(
+  p_id uuid, p_actor uuid, p_file_sha text, p_storage_path text, p_intact boolean, p_problem text default null)
+returns jsonb
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v archive.pdf_versions%rowtype;
+begin
+  select * into v from archive.pdf_versions where id = p_id for update;
+  if not found then
+    raise exception 'no such version' using errcode = 'RP404';
+  end if;
+  if v.produced_by <> p_actor then
+    raise exception 'only the person who produced it sends its file' using errcode = 'RP403';
+  end if;
+  if v.storage_path is not null then
+    if v.file_sha256 = p_file_sha then
+      return jsonb_build_object('id', v.id, 'version_no', v.version_no, 'file_sha256', v.file_sha256, 'already', true);
+    end if;
+    raise exception 'this version already has its file' using errcode = 'RP409';
+  end if;
+  update archive.pdf_versions
+     set file_sha256 = p_file_sha, storage_path = p_storage_path, stored_at = clock_timestamp(), upload_intact = p_intact
+   where id = p_id;
+  perform audit.append('pdf_stored', v.report_id, v.report_type,
+                       jsonb_build_object('version_no', v.version_no, 'watermark_id', v.watermark_id,
+                                          'file_sha256', p_file_sha, 'intact', p_intact)
+                       || case when p_problem is null then '{}'::jsonb else jsonb_build_object('problem', p_problem) end,
+                       p_id, p_actor);
+  return jsonb_build_object('id', v.id, 'version_no', v.version_no, 'file_sha256', p_file_sha, 'already', false);
 end;
 $$;
 
@@ -1287,7 +1409,7 @@ security definer
 set search_path = ''
 as $$
 begin
-  if p_action not in ('pdf_refused', 'pdf_reissued', 'archive_access_denied', 'archive_pdf_downloaded',
+  if p_action not in ('pdf_refused', 'pdf_reissued', 'pdf_upload_refused', 'archive_access_denied', 'archive_pdf_downloaded',
                       'archive_pdf_checked') then
     raise exception 'unknown action %', p_action;
   end if;
@@ -1325,13 +1447,17 @@ $$;
 revoke execute on function public.pdf_reusable_version(text, text, uuid) from public, anon, authenticated;
 revoke execute on function archive.split_images(text, jsonb), archive.join_images(text, jsonb) from public, anon, authenticated, service_role;
 revoke execute on function public.pdf_capture_report(text, bigint) from public, anon, authenticated;
-revoke execute on function public.pdf_record_version(uuid, text, text, uuid, text, text, text, text, bigint, integer, bigint, text, text) from public, anon, authenticated;
+revoke execute on function public.pdf_record_version(uuid, text, text, uuid, text, text, text, text, bigint, integer, bigint, text, text, bytea, text, bigint, timestamptz) from public, anon, authenticated;
+revoke execute on function public.pdf_pending_version(uuid) from public, anon, authenticated;
+revoke execute on function public.pdf_store_version(uuid, uuid, text, text, boolean, text) from public, anon, authenticated;
 revoke execute on function public.pdf_log_event(text, uuid, text, text, jsonb, uuid) from public, anon, authenticated;
 revoke execute on function public.pdf_lookup(uuid, text, text) from public, anon, authenticated;
 revoke execute on function public.pdf_actor_role(uuid) from public, anon, authenticated;
 grant  execute on function public.pdf_reusable_version(text, text, uuid) to service_role;
 grant  execute on function public.pdf_capture_report(text, bigint) to service_role;
-grant  execute on function public.pdf_record_version(uuid, text, text, uuid, text, text, text, text, bigint, integer, bigint, text, text) to service_role;
+grant  execute on function public.pdf_record_version(uuid, text, text, uuid, text, text, text, text, bigint, integer, bigint, text, text, bytea, text, bigint, timestamptz) to service_role;
+grant  execute on function public.pdf_pending_version(uuid) to service_role;
+grant  execute on function public.pdf_store_version(uuid, uuid, text, text, boolean, text) to service_role;
 grant  execute on function public.pdf_log_event(text, uuid, text, text, jsonb, uuid) to service_role;
 grant  execute on function public.pdf_lookup(uuid, text, text) to service_role;
 grant  execute on function public.pdf_actor_role(uuid) to service_role;
@@ -1390,6 +1516,7 @@ begin
   perform audit.append('report_purge_authorized', p_id, null, jsonb_build_object('reason', p_reason, 'by', current_user));
   perform set_config('app.authorized_purge', 'on', true);
   delete from archive.pdf_versions where report_id = p_id;
+  delete from archive.pdf_tails where report_id = p_id;
   delete from archive.report_snapshots where report_id = p_id;
   delete from archive.pdf_report_data where report_id = p_id;
   delete from archive.pdf_images where report_id = p_id;

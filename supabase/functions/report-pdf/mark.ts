@@ -129,6 +129,36 @@ export async function contentFingerprint(doc: PDFDocument): Promise<string> {
   return sha256Hex(all);
 }
 
+/**
+ * The same idea for the light copy the app sends (see `lightFingerprint` in
+ * the app's lib/pdf-light.ts): each page image stands in as the SHA-256 of
+ * its bytes. `light` says whether `doc` is that copy (its image streams hold
+ * the digests) or a whole file (the digests are worked out here), so the
+ * light copy and the file uploaded later give the same value.
+ */
+export async function lightFingerprint(doc: PDFDocument, light: boolean): Promise<string> {
+  const digests: string[] = [];
+  const objects = doc.context.enumerateIndirectObjects()
+    .sort(([a], [b]) => a.objectNumber - b.objectNumber || a.generationNumber - b.generationNumber);
+  for (const [, obj] of objects) {
+    if (obj instanceof PDFRawStream && obj.dict.get(PDFName.of("Subtype")) === PDFName.of("Image")) {
+      digests.push(light ? latin1(obj.contents).trim() : await sha256Hex(obj.contents));
+    }
+  }
+  return "light:" + await sha256Hex(`${digests.join(",")}|pages:${doc.getPageCount()}`);
+}
+
+/**
+ * The file the mark is added to, when the server holds only a light copy of
+ * it: its length, where its last cross-reference table starts, and whether
+ * it ends with a line break. The app reads these from the file it keeps.
+ */
+export interface OriginalShape {
+  length: number;
+  prevXref: number;
+  endsWithEol: boolean;
+}
+
 // Where the printed code sits. A4 is 595.28 x 841.89 pt; 1 mm = 2.835 pt.
 // Up both outer edges of the sheet, in the margins no report layout uses,
 // far enough in (5 mm) to survive a printer's unprintable border, so that
@@ -189,7 +219,7 @@ function objectBytes(obj: { sizeInBytes(): number; copyBytesInto(b: Uint8Array, 
 }
 
 /** A PDF incremental update holding the objects that changed since `before`. */
-function incrementalUpdate(doc: PDFDocument, before: Snapshot, original: Uint8Array, prevXref: number): Uint8Array {
+function incrementalUpdate(doc: PDFDocument, before: Snapshot, original: OriginalShape): Uint8Array {
   const chunks: Uint8Array[] = [];
   let length = 0;
   const push = (b: Uint8Array | string) => {
@@ -197,8 +227,7 @@ function incrementalUpdate(doc: PDFDocument, before: Snapshot, original: Uint8Ar
     chunks.push(bytes);
     length += bytes.length;
   };
-  const lastByte = original[original.length - 1];
-  push(lastByte === 0x0a || lastByte === 0x0d ? "" : "\n");
+  push(original.endsWithEol ? "" : "\n");
 
   const offsets: Array<[number, number, number]> = []; // number, generation, offset
   const objects = doc.context.enumerateIndirectObjects()
@@ -229,7 +258,7 @@ function incrementalUpdate(doc: PDFDocument, before: Snapshot, original: Uint8Ar
   if (t.Root) trailer.set(PDFName.of("Root"), t.Root);
   if (t.Info) trailer.set(PDFName.of("Info"), t.Info);
   if (t.ID) trailer.set(PDFName.of("ID"), t.ID);
-  trailer.set(PDFName.of("Prev"), doc.context.obj(prevXref));
+  trailer.set(PDFName.of("Prev"), doc.context.obj(original.prevXref));
   push(`trailer\n${trailer.toString()}\nstartxref\n${xrefAt}\n%%EOF\n`);
 
   const out = new Uint8Array(length);
@@ -238,18 +267,30 @@ function incrementalUpdate(doc: PDFDocument, before: Snapshot, original: Uint8Ar
   return out;
 }
 
+/** The shape of a whole file at hand, or null when it does not end with a classic table. */
+export function shapeOf(original: Uint8Array): OriginalShape | null {
+  const prevXref = lastXrefTable(original);
+  if (prevXref === null) return null;
+  const last = original[original.length - 1];
+  return { length: original.length, prevXref, endsWithEol: last === 0x0a || last === 0x0d };
+}
+
 /**
  * Mark a finished report. The pages are not redrawn: the marks are added on
  * top, and everything the consultant reviewed stays exactly as it was.
- * `original` must be the bytes `doc` was loaded from.
+ * `original` must be the bytes `doc` was loaded from - or, for a light copy,
+ * the shape of the whole file the app holds (then only `appended` is
+ * meaningful: the app puts it after its file).
  */
 export async function markPdf(
   doc: PDFDocument,
-  original: Uint8Array,
+  original: Uint8Array | OriginalShape,
   opts: { code: string; signature: string; versionId: string; producedAt: Date },
 ): Promise<MarkResult> {
-  const prevXref = lastXrefTable(original);
-  const before = prevXref === null ? null : snapshot(doc);
+  const whole = original instanceof Uint8Array ? original : null;
+  const shape = whole ? shapeOf(whole) : original as OriginalShape;
+  if (!whole && !shape) throw new Error("light copy without the file's shape");
+  const before = shape === null ? null : snapshot(doc);
 
   const font = await doc.embedFont(StandardFonts.Helvetica);
   const printed = opts.code.replace(/-/g, "·").replace(/^SB·/, "SB ");
@@ -295,13 +336,14 @@ export async function markPdf(
   doc.context.trailerInfo.ID = doc.context.obj([PDFHexString.of(idHex), PDFHexString.of(idHex)]);
   doc.setModificationDate(opts.producedAt);
 
-  if (before && prevXref !== null) {
+  if (before && shape) {
     // Flush pdf-lib's pending work (embedded font, content streams) first.
     await doc.flush();
-    const appended = incrementalUpdate(doc, before, original, prevXref);
-    const bytes = new Uint8Array(original.length + appended.length);
-    bytes.set(original, 0);
-    bytes.set(appended, original.length);
+    const appended = incrementalUpdate(doc, before, shape);
+    if (!whole) return { bytes: appended, appended, appendedOnly: true, pages: pages.length };
+    const bytes = new Uint8Array(whole.length + appended.length);
+    bytes.set(whole, 0);
+    bytes.set(appended, whole.length);
     return { bytes, appended, appendedOnly: true, pages: pages.length };
   }
   // A file this code did not expect (cross-reference streams): write it whole.
