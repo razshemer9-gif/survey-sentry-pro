@@ -2,7 +2,7 @@
 // happened to it, every final PDF made of it - and, if it was deleted, the
 // way back.
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { Download, FileText, History, Loader2, RotateCcw } from "lucide-react";
+import { Download, History, Loader2, RotateCcw } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -10,7 +10,7 @@ import { PrintableReport } from "@/components/PrintableReport";
 import { cn } from "@/lib/utils";
 import { DEFAULT_SETTINGS, getSurveyType, type SurveyReport, type SurveyType } from "@/lib/types";
 import {
-  EVENT_LABELS, archiveGet, formatWhen, archiveRestore, archiveSnapshot, archiveVersionData, archiveVersionLink,
+  EVENT_LABELS, archiveGet, formatWhen, archiveRestore, archiveSnapshot, archiveVersionLink,
   type ArchiveEvent, type ArchiveReport,
 } from "@/lib/archive-api";
 
@@ -83,8 +83,6 @@ export function ArchiveReportDetail({ id, onClose, onChanged }: {
   const [restoring, setRestoring] = useState(false);
   const [opening, setOpening] = useState<string | null>(null);
   const [snapshot, setSnapshot] = useState<SurveyReport | null>(null);
-  /** What `snapshot` is: a copy kept before content was emptied, or the data of a PDF version. */
-  const [snapshotOf, setSnapshotOf] = useState<{ kind: "copy" } | { kind: "version"; no: number } | null>(null);
 
   const load = async (reportId: string) => {
     setLoading(true);
@@ -101,7 +99,6 @@ export function ArchiveReportDetail({ id, onClose, onChanged }: {
   useEffect(() => {
     setData(null);
     setSnapshot(null);
-    setSnapshotOf(null);
     if (id) void load(id);
   }, [id]);
 
@@ -135,22 +132,8 @@ export function ArchiveReportDetail({ id, onClose, onChanged }: {
   };
 
   const showSnapshot = async (snapshotId: number) => {
-    try {
-      setSnapshot(await archiveSnapshot(snapshotId));
-      setSnapshotOf({ kind: "copy" });
-    } catch { toast.error("לא ניתן היה לטעון את העותק"); }
+    try { setSnapshot(await archiveSnapshot(snapshotId)); } catch { toast.error("לא ניתן היה לטעון את העותק"); }
   };
-
-  const showVersionData = async (versionId: string, no: number) => {
-    try {
-      const d = await archiveVersionData(versionId);
-      if (!d) { toast.error("לגרסה זו לא נשמרו נתוני הדוח"); return; }
-      setSnapshot(d);
-      setSnapshotOf({ kind: "version", no });
-      document.getElementById("archive-report-content")?.scrollIntoView({ behavior: "smooth", block: "start" });
-    } catch { toast.error("לא ניתן היה לטעון את נתוני הדוח"); }
-  };
-  const backToCurrent = () => { setSnapshot(null); setSnapshotOf(null); };
 
   const r = data?.report;
   const shown = snapshot ?? r?.data ?? null;
@@ -202,13 +185,7 @@ export function ArchiveReportDetail({ id, onClose, onChanged }: {
                       <span>{v.produced_by_name || v.produced_by}</span>
                       <span className="text-muted-foreground">{v.page_count} עמ׳ · {(v.size_bytes / 1e6).toFixed(1)}MB</span>
                       <span className="font-mono text-[11px] text-muted-foreground" dir="ltr">{v.watermark_id}</span>
-                      {v.report_data_sha256 && (
-                        <Button size="sm" variant="ghost" className="ms-auto gap-1" data-version-data={v.version_no}
-                                onClick={() => showVersionData(v.id, v.version_no)}>
-                          <FileText className="h-3.5 w-3.5" /> נתוני הדוח בהפקה
-                        </Button>
-                      )}
-                      <Button size="sm" variant="outline" className={cn("gap-1", !v.report_data_sha256 && "ms-auto")} disabled={opening === v.id} onClick={() => openVersion(v.id)}>
+                      <Button size="sm" variant="outline" className="ms-auto gap-1" disabled={opening === v.id} onClick={() => openVersion(v.id)}>
                         {opening === v.id ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Download className="h-3.5 w-3.5" />} פתיחה
                       </Button>
                     </div>
@@ -241,21 +218,14 @@ export function ArchiveReportDetail({ id, onClose, onChanged }: {
                     {formatWhen(s.taken_at)} ({s.units_before} → {s.units_after})
                   </Button>
                 ))}
+                {snapshot && <Button size="sm" variant="ghost" onClick={() => setSnapshot(null)}>חזרה לגרסה הנוכחית</Button>}
               </section>
             )}
 
-            <section id="archive-report-content" className="space-y-2">
-              <div className="flex flex-wrap items-center gap-2">
-                <h3 className="font-bold" data-content-of={snapshotOf?.kind === "version" ? `version-${snapshotOf.no}` : snapshotOf?.kind ?? "current"}>
-                  {snapshotOf?.kind === "version" ? `תוכן הדוח כפי שהיה בהפקת גרסה ${snapshotOf.no}`
-                    : snapshot ? "תוכן העותק השמור" : "תוכן הדוח"}
-                </h3>
-                {snapshot && <Button size="sm" variant="ghost" onClick={backToCurrent}>חזרה לגרסה הנוכחית</Button>}
-              </div>
+            <section className="space-y-2">
+              <h3 className="font-bold">{snapshot ? "תוכן העותק השמור" : "תוכן הדוח"}</h3>
               <p className="text-[11px] text-muted-foreground">
-                {snapshotOf?.kind === "version"
-                  ? "הנתונים שמהם הופק קובץ ה-PDF של גרסה זו, כפי שנשמרו בשרת ברגע ההפקה. ניתן להשוות לקובץ עצמו (כפתור פתיחה)."
-                  : "תצוגת התוכן כפי שהוא שמור כעת (כולל תמונות). המסמך המקורי שנמסר הוא קובץ ה-PDF של הגרסה המתאימה."}
+                תצוגת התוכן כפי שהוא שמור כעת (כולל תמונות). המסמך המקורי שנמסר הוא קובץ ה-PDF של הגרסה המתאימה.
               </p>
               {shown && (
                 <FitWidth>

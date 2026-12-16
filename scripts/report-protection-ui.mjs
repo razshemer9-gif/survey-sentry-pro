@@ -176,12 +176,6 @@ await o.page.waitForSelector("text=גרסאות PDF", { timeout: 20_000 });
 await sleep(2000);
 await o.page.screenshot({ path: `${OUT}/owner-detail.png` });
 check("Owner: detail shows the version and the history", (await o.page.locator("text=גרסה 1").count()) > 0 && (await o.page.locator("text=הופק PDF סופי").count()) > 0);
-await o.page.click('[data-version-data="1"]');
-await o.page.waitForSelector('[data-content-of="version-1"]', { timeout: 20_000 }).catch(() => {});
-await sleep(1500);
-await o.page.screenshot({ path: `${OUT}/owner-version-data.png` });
-check("Owner: the report as it was when version 1 was produced can be shown",
-      (await o.page.locator('[data-content-of="version-1"]').count()) > 0 && (await o.page.locator("text=אתר בדיקת ממשק").count()) > 0);
 await o.page.keyboard.press("Escape");
 await o.page.setInputFiles('input[type="file"]', path);
 await o.page.waitForSelector("text=זהה בדיוק למקור", { timeout: 30_000 }).catch(() => {});

@@ -68,8 +68,6 @@ export interface PdfVersion {
   file_sha256: string;
   size_bytes: number;
   page_count: number;
-  /** The report data this PDF was drawn from was kept (versions made since it existed). */
-  report_data_sha256?: string | null;
   place_name?: string | null;
   client_name?: string | null;
   report_deleted?: boolean;
@@ -122,13 +120,6 @@ export async function archiveGet(id: string): Promise<ArchiveReport | null> {
 
 export async function archiveSnapshot(snapshotId: number): Promise<SurveyReport | null> {
   const { data, error } = await supabase.rpc("archive_get_snapshot", { p_snapshot_id: snapshotId });
-  if (error) throw error;
-  return (data ?? null) as SurveyReport | null;
-}
-
-/** The report as it was when this PDF version was produced, photographs included. */
-export async function archiveVersionData(versionId: string): Promise<SurveyReport | null> {
-  const { data, error } = await supabase.rpc("archive_get_version_data", { p_version_id: versionId });
   if (error) throw error;
   return (data ?? null) as SurveyReport | null;
 }
