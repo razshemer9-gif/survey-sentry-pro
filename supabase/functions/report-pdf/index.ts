@@ -26,6 +26,16 @@
 //     The same pages produced again by the same person reuse the stored file
 //     (one copy kept, the production still logged).
 //
+//   issue     the same as finalize, from a light copy of the drawn file
+//             (its images replaced by their SHA-256): the marks come back as
+//             a few bytes the app puts after its file, so the person has the
+//             final PDF at once even on a weak connection. The version is
+//             recorded without its file (awaiting upload).
+//   upload    (the person who produced it) the whole drawn file of an issued
+//             version, sent in the background: it must be the file the light
+//             copy was made from; the file as handed out is stored, checked
+//             (pages, marks) and recorded once.
+//
 //   download  (owner only)  { version_id }   -> a link valid for 60 seconds
 //   verify    (owner only)  a PDF as the body -> what this system knows of it
 //
@@ -36,7 +46,8 @@ import { createClient } from "jsr:@supabase/supabase-js@2";
 import { PDFDocument } from "npm:pdf-lib@1.17.1";
 import { isRestrictedRole, readinessMessage, reportReadiness, surveyTypeOf } from "../_shared/report-rules.ts";
 import {
-  bindingSignature, codeIsGenuine, contentFingerprint, markPdf, newCode, normalizeCode, readMarks, sha256Hex,
+  bindingSignature, codeIsGenuine, contentFingerprint, fileCodes, lightFingerprint, markPdf, newCode, normalizeCode,
+  readMarks, sha256Hex, type OriginalShape,
 } from "./mark.ts";
 
 const BUCKET = "report-pdfs";
@@ -55,9 +66,10 @@ function cors(req: Request) {
   return {
     "Access-Control-Allow-Origin": ORIGINS.includes(o) ? o : ORIGINS[0],
     "Access-Control-Allow-Headers":
-      "authorization, x-client-info, apikey, content-type, x-report-id, x-report-updated-at, x-accept-append",
+      "authorization, x-client-info, apikey, content-type, x-report-id, x-report-updated-at, x-accept-append, " +
+      "x-original-length, x-original-xref, x-original-eol, x-original-sha256, x-pdf-version",
     "Access-Control-Allow-Methods": "POST, OPTIONS",
-    "Access-Control-Expose-Headers": "x-pdf-version, x-pdf-version-no, x-pdf-reused, x-pdf-mode, x-pdf-sha256, server-timing",
+    "Access-Control-Expose-Headers": "x-pdf-version, x-pdf-version-no, x-pdf-reused, x-pdf-mode, x-pdf-sha256, x-pdf-tail-sha256, server-timing",
     "Timing-Allow-Origin": ORIGINS.includes(o) ? o : ORIGINS[0],
     Vary: "Origin",
   };
@@ -152,18 +164,22 @@ function pdfResponse(h: Record<string, string>, body: Uint8Array, mode: "append"
   });
 }
 
-async function finalize(req: Request, h: Record<string, string>): Promise<Response> {
-  const t = timer();
+type Timer = ReturnType<typeof timer>;
+
+/**
+ * What every production starts with (steps 1-4, and 7 begun): who asks, the
+ * report as they may see it, in step with the app's copy, ready if they are
+ * a Worker - and the report data being kept meanwhile.
+ */
+async function prepare(req: Request, t: Timer) {
   const reportId = req.headers.get("x-report-id") ?? "";
   const clientUpdatedAt = Number(req.headers.get("x-report-updated-at") ?? "NaN");
   if (!reportId) throw new Refusal(400, "no_report", "report id missing");
   const jwt = jwtOf(req);
 
-  // Three things at once, none acted on before the user is verified: the
-  // file keeps arriving, the user's token is checked, and the report is read
-  // with that same token (row security decides what it may see).
-  const body = readBody(req);
-  body.catch(() => {}); // awaited below; a failure before then is not unhandled
+  // Two things at once, none acted on before the user is verified: the
+  // user's token is checked, and the report is read with that same token
+  // (row security decides what it may see).
   const [me, read] = await Promise.all([
     caller(req),
     // The report as checked: photographs and other images stand in as a
@@ -202,26 +218,75 @@ async function finalize(req: Request, h: Record<string, string>): Promise<Respon
   }
 
   // Keep the report data this PDF is drawn from (the version records it), in
-  // the database itself, while the file is checked and marked below.
+  // the database itself, while the file is checked and marked.
   // (A query runs each time it is awaited: wrapped, it runs once, now.)
   const capture = (async () =>
     await admin.rpc("pdf_capture_report", { p_report_id: reportId, p_updated_at: Number(row.updated_at) }))();
   capture.catch(() => {}); // awaited below; a failure before then is not unhandled
+  return { me, reportId, row, type, capture };
+}
+type Prepared = Awaited<ReturnType<typeof prepare>>;
+
+/** The kept report data's hash, or a refusal if the report was saved again meanwhile. */
+async function keptData(p: Prepared, refusalDetails: Record<string, unknown>): Promise<string> {
+  const { data: dataSha, error: capErr } = await p.capture;
+  if (capErr?.code === "RP409") {
+    // Saved again after the server read it: this PDF was drawn from an older copy.
+    await log("pdf_refused", p.me.id, p.reportId, p.type,
+              { reason: "changed_during_production", problem: capErr.message, ...refusalDetails });
+    throw new Refusal(409, "changed_during_production", "the report changed while the PDF was being made");
+  }
+  if (capErr || typeof dataSha !== "string") throw new Error(`keep report data: ${capErr?.message ?? "no answer"}`);
+  return dataSha;
+}
+
+/** Step 6: the version, recorded under the report's row lock. */
+async function recordVersion(p: Prepared, args: Record<string, unknown>, refusalDetails: Record<string, unknown>) {
+  const { data: recorded, error: recErr } = await admin.rpc("pdf_record_version", {
+    p_report_id: p.reportId, p_report_type: p.type, p_actor: p.me.id,
+    p_report_updated_at: Number(p.row.updated_at),
+    // What the report was about when this started: if its name, site, client
+    // or a stop address changed meanwhile, the database refuses the version.
+    p_identity_fp: p.row.identity_fingerprint,
+    ...args,
+  });
+  if (recErr?.code === "RP409" || recErr?.code === "RP404") {
+    // A stored file stays (originals are never removed) and is accounted
+    // for here; no PDF is returned.
+    await log("pdf_refused", p.me.id, p.reportId, p.type,
+              { reason: "changed_during_production", problem: recErr.message, ...refusalDetails });
+    throw new Refusal(409, "changed_during_production", "the report changed while the PDF was being made");
+  }
+  if (recErr || !recorded) throw new Error(`record version: ${recErr?.message ?? "no answer"}`);
+  return recorded as { id: string; version_no: number };
+}
+
+/** A PDF that is not one: logged, refused. */
+async function loadPdf(p: Prepared, bytes: Uint8Array, light: boolean) {
+  try {
+    const doc = await PDFDocument.load(bytes, { updateMetadata: false });
+    const pageCount = doc.getPageCount();
+    if (pageCount < 1 || pageCount > MAX_PAGES) throw new Error(`page count ${pageCount}`);
+    const content = light ? await lightFingerprint(doc, true) : await contentFingerprint(doc);
+    return { doc, content };
+  } catch (err) {
+    await log("pdf_refused", p.me.id, p.reportId, p.type,
+              { reason: "not_a_pdf", light, bytes: bytes.length, problem: String((err as Error)?.message ?? err).slice(0, 200) });
+    throw new Refusal(400, "not_a_pdf", "not a PDF");
+  }
+}
+
+async function finalize(req: Request, h: Record<string, string>): Promise<Response> {
+  const t = timer();
+  // The file keeps arriving while the person and the report are checked.
+  const body = readBody(req);
+  body.catch(() => {}); // awaited below; a failure before then is not unhandled
+  const p = await prepare(req, t);
+  const { me, reportId, type } = p;
 
   const original = await body;
   t.mark("upload");
-  let doc: PDFDocument;
-  let content: string;
-  try {
-    doc = await PDFDocument.load(original, { updateMetadata: false });
-    const pageCount = doc.getPageCount();
-    if (pageCount < 1 || pageCount > MAX_PAGES) throw new Error(`page count ${pageCount}`);
-    content = await contentFingerprint(doc);
-  } catch (err) {
-    await log("pdf_refused", me.id, reportId, type,
-              { reason: "not_a_pdf", bytes: original.length, problem: String((err as Error)?.message ?? err).slice(0, 200) });
-    throw new Refusal(400, "not_a_pdf", "not a PDF");
-  }
+  const { doc, content } = await loadPdf(p, original, false);
   t.mark("load");
 
   // The same pages, produced again by the same person: the stored file.
@@ -261,42 +326,178 @@ async function finalize(req: Request, h: Record<string, string>): Promise<Respon
   if (upErr) throw new Error(`store original: ${upErr.message}`);
   t.mark("store");
 
-  const { data: dataSha, error: capErr } = await capture;
-  if (capErr?.code === "RP409") {
-    // Saved again after the server read it: this PDF was drawn from an older copy.
-    await log("pdf_refused", me.id, reportId, type, {
-      reason: "changed_during_production", problem: capErr.message,
-      storage_path: path, file_sha256: fileSha, watermark_id: code,
-    });
-    throw new Refusal(409, "changed_during_production", "the report changed while the PDF was being made");
-  }
-  if (capErr || typeof dataSha !== "string") throw new Error(`keep report data: ${capErr?.message ?? "no answer"}`);
+  const accounted = { storage_path: path, file_sha256: fileSha, watermark_id: code };
+  const dataSha = await keptData(p, accounted);
   t.mark("data");
 
-  const { data: recorded, error: recErr } = await admin.rpc("pdf_record_version", {
-    p_id: versionId, p_report_id: reportId, p_report_type: type, p_actor: me.id, p_watermark_id: code,
-    p_file_sha: fileSha, p_content_sha: content, p_storage_path: path, p_size: bytes.length, p_pages: pages,
-    p_report_updated_at: Number(row.updated_at),
-    // What the report was about when this started: if its name, site, client
-    // or a stop address changed meanwhile, the database refuses the version.
-    p_identity_fp: row.identity_fingerprint,
+  const recorded = await recordVersion(p, {
+    p_id: versionId, p_watermark_id: code, p_file_sha: fileSha, p_content_sha: content, p_storage_path: path,
+    p_size: bytes.length, p_pages: pages,
     // The report data this PDF was drawn from, kept for the owner to compare.
     p_data_sha: dataSha,
-  });
-  if (recErr?.code === "RP409" || recErr?.code === "RP404") {
-    // The stored file stays (originals are never removed) and is accounted
-    // for here; no PDF is returned.
-    await log("pdf_refused", me.id, reportId, type, {
-      reason: "changed_during_production", problem: recErr.message,
-      storage_path: path, file_sha256: fileSha, watermark_id: code,
-    });
-    throw new Refusal(409, "changed_during_production", "the report changed while the PDF was being made");
-  }
-  if (recErr || !recorded) throw new Error(`record version: ${recErr?.message ?? "no answer"}`);
+  }, accounted);
   t.mark("record");
   const append = marked.appendedOnly && req.headers.get("x-accept-append") === "1";
   return pdfResponse(h, append ? marked.appended : bytes, append ? "append" : "full", fileSha,
-                     recorded as { id: string; version_no: number }, false, t.header());
+                     recorded, false, t.header());
+}
+
+/** The shape of the file the app keeps, from its headers. */
+function shapeFrom(req: Request): { shape: OriginalShape; originalSha: string } {
+  const length = Number(req.headers.get("x-original-length") ?? "NaN");
+  const prevXref = Number(req.headers.get("x-original-xref") ?? "NaN");
+  const eol = req.headers.get("x-original-eol");
+  const originalSha = (req.headers.get("x-original-sha256") ?? "").toLowerCase();
+  if (!Number.isSafeInteger(length) || length <= 0 || length > MAX_BYTES
+      || !Number.isSafeInteger(prevXref) || prevXref <= 0 || prevXref >= length
+      || (eol !== "1" && eol !== "0") || !/^[0-9a-f]{64}$/.test(originalSha)) {
+    throw new Refusal(400, "no_shape", "the file's shape is missing");
+  }
+  return { shape: { length, prevXref, endsWithEol: eol === "1" }, originalSha };
+}
+
+/**
+ * issue: the same production as finalize, from a light copy of the drawn
+ * file (each image replaced by its SHA-256, see the app's lib/pdf-light.ts).
+ * The marks are added after the file, so the server needs only its
+ * structure; the app puts the returned bytes after the file it keeps and
+ * hands that out at once. The whole file follows with "upload".
+ */
+async function issue(req: Request, h: Record<string, string>): Promise<Response> {
+  const t = timer();
+  const { shape, originalSha } = shapeFrom(req);
+  const body = readBody(req);
+  body.catch(() => {});
+  const p = await prepare(req, t);
+  const { reportId } = p;
+  const light = await body;
+  t.mark("upload");
+  const { doc, content } = await loadPdf(p, light, true);
+  t.mark("load");
+
+  const s = secret();
+  const versionId = crypto.randomUUID();
+  const code = await newCode(s);
+  const producedAt = new Date();
+  const marked = await markPdf(doc, shape, {
+    code, versionId, producedAt, signature: await bindingSignature(s, code, versionId, reportId),
+  });
+  const tail = marked.appended;
+  t.mark("mark");
+
+  const accounted = { watermark_id: code, awaiting_upload: true };
+  const dataSha = await keptData(p, accounted);
+  t.mark("data");
+
+  const recorded = await recordVersion(p, {
+    p_id: versionId, p_watermark_id: code, p_file_sha: null, p_content_sha: content, p_storage_path: null,
+    p_size: shape.length + tail.length, p_pages: marked.pages, p_data_sha: dataSha,
+    p_tail: "\\x" + [...tail].map((b) => b.toString(16).padStart(2, "0")).join(""),
+    p_original_sha: originalSha, p_original_size: shape.length, p_marked_at: producedAt.toISOString(),
+  }, accounted);
+  t.mark("record");
+  return new Response(tail as unknown as BodyInit, {
+    status: 200,
+    headers: {
+      ...h,
+      "Server-Timing": t.header(),
+      "Content-Type": "application/octet-stream",
+      "Cache-Control": "no-store",
+      "x-pdf-mode": "append",
+      "x-pdf-tail-sha256": await sha256Hex(tail),
+      "x-pdf-version": recorded.id,
+      "x-pdf-version-no": String(recorded.version_no),
+      "x-pdf-reused": "0",
+    },
+  });
+}
+
+function fromBase64(b64: string): Uint8Array {
+  const bin = atob(b64);
+  const out = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+  return out;
+}
+
+/**
+ * upload: the whole drawn file of a version issued from a light copy, sent
+ * by the phone that produced it, in the background. It must be the very
+ * file the light copy was made from (its SHA-256); the version's file is
+ * then that file followed by the marks the server issued - exactly what
+ * the person was handed - stored and recorded once. Whether its pages and
+ * marks are what the server marked is checked and recorded with it.
+ */
+async function upload(req: Request, h: Record<string, string>): Promise<Response> {
+  const versionId = req.headers.get("x-pdf-version") ?? "";
+  if (!/^[0-9a-f-]{36}$/i.test(versionId)) throw new Refusal(400, "no_version", "version id missing");
+  const body = readBody(req);
+  body.catch(() => {});
+  const me = await caller(req);
+  const { data: pending, error } = await admin.rpc("pdf_pending_version", { p_id: versionId });
+  if (error) throw new Error(`pending version: ${error.message}`);
+  const v = pending as null | {
+    id: string; report_id: string; report_type: string | null; version_no: number; produced_by: string;
+    watermark_id: string; content_sha256: string; file_sha256: string | null; stored: boolean;
+    original_sha256: string; original_size: number; tail: string;
+  };
+  if (!v) throw new Refusal(404, "not_found", "no such version");
+  if (v.produced_by !== me.id) {
+    await log("pdf_upload_refused", me.id, v.report_id, v.report_type, { reason: "not_the_producer" }, v.id);
+    throw new Refusal(403, "not_the_producer", "only the person who produced it sends its file");
+  }
+  const original = await body;
+  const originalSha = await sha256Hex(original);
+  if (original.length !== Number(v.original_size) || originalSha !== v.original_sha256) {
+    await log("pdf_upload_refused", me.id, v.report_id, v.report_type,
+              { reason: "not_the_issued_file", bytes: original.length, sha256: originalSha }, v.id);
+    throw new Refusal(422, "not_the_issued_file", "this is not the file the PDF was issued for");
+  }
+  const tail = fromBase64(v.tail);
+  const full = new Uint8Array(original.length + tail.length);
+  full.set(original, 0);
+  full.set(tail, original.length);
+  const fileSha = await sha256Hex(full);
+  if (v.stored) {
+    if (v.file_sha256 === fileSha) {
+      return new Response(JSON.stringify({ stored: true, already: true, file_sha256: fileSha, version_no: v.version_no }),
+                          { headers: { ...h, "Content-Type": "application/json" } });
+    }
+    throw new Refusal(409, "already_stored", "this version already has its file");
+  }
+
+  // The file as handed out: its pages are the ones the light copy described,
+  // and it carries the marks the server issued.
+  const problems: string[] = [];
+  try {
+    const doc = await PDFDocument.load(full, { updateMetadata: false });
+    if ((await lightFingerprint(doc, false)) !== v.content_sha256) problems.push("pages differ from the light copy");
+    const codes = fileCodes(doc);
+    if (codes.info !== v.watermark_id || codes.catalog !== v.watermark_id) problems.push("marks not found");
+  } catch (err) {
+    problems.push(`not readable: ${String((err as Error)?.message ?? err).slice(0, 120)}`);
+  }
+
+  const path = `${v.report_id}/${v.id}.pdf`;
+  const { error: upErr } = await admin.storage.from(BUCKET)
+    .upload(path, full, { contentType: "application/pdf", upsert: false });
+  // Already there: an earlier attempt stored it and did not get to record it.
+  // The same path can only hold this version's file, checked below by its hash.
+  if (upErr && !/exist|duplicate/i.test(upErr.message)) throw new Error(`store original: ${upErr.message}`);
+  if (upErr) {
+    const { data: blob, error: dlErr } = await admin.storage.from(BUCKET).download(path);
+    if (dlErr || !blob || (await sha256Hex(new Uint8Array(await blob.arrayBuffer()))) !== fileSha) {
+      throw new Error("stored file differs from the upload");
+    }
+  }
+  const { data: stored, error: stErr } = await admin.rpc("pdf_store_version", {
+    p_id: v.id, p_actor: me.id, p_file_sha: fileSha, p_storage_path: path,
+    p_intact: problems.length === 0, p_problem: problems.length ? problems.join("; ") : null,
+  });
+  if (stErr?.code === "RP409") throw new Refusal(409, "already_stored", "this version already has its file");
+  if (stErr || !stored) throw new Error(`store version: ${stErr?.message ?? "no answer"}`);
+  return new Response(JSON.stringify({ stored: true, already: false, file_sha256: fileSha, version_no: v.version_no,
+                                       intact: problems.length === 0 }),
+                      { headers: { ...h, "Content-Type": "application/json" } });
 }
 
 async function requireOwner(req: Request, what: string) {
@@ -313,8 +514,10 @@ async function download(req: Request, h: Record<string, string>): Promise<Respon
   const { version_id } = await req.json().catch(() => ({}));
   if (typeof version_id !== "string") throw new Refusal(400, "no_version", "version id missing");
   const { data } = await admin.rpc("pdf_lookup", { p_version: version_id });
-  const v = (data as Array<{ id: string; report_id: string; report_type: string; storage_path: string; version_no: number }> | null)?.[0];
+  const v = (data as Array<{ id: string; report_id: string; report_type: string; storage_path: string | null; version_no: number }> | null)?.[0];
   if (!v) throw new Refusal(404, "not_found", "no such version");
+  // Issued from a light copy, and its phone has not sent the file yet.
+  if (!v.storage_path) throw new Refusal(409, "awaiting_upload", "the file has not arrived from the phone yet");
   const { data: link, error } = await admin.storage.from(BUCKET).createSignedUrl(v.storage_path, 60, {
     download: `${v.report_id}-v${v.version_no}.pdf`,
   });
@@ -376,6 +579,8 @@ Deno.serve(async (req: Request) => {
   const action = new URL(req.url).searchParams.get("action") ?? "finalize";
   try {
     if (action === "finalize") return await finalize(req, h);
+    if (action === "issue") return await issue(req, h);
+    if (action === "upload") return await upload(req, h);
     if (action === "download") return await download(req, h);
     if (action === "verify") return await verify(req, h);
     return json({ error: "unknown action" }, 400);

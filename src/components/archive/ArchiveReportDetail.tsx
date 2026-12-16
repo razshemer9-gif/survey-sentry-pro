@@ -185,9 +185,20 @@ export function ArchiveReportDetail({ id, onClose, onChanged }: {
                       <span>{v.produced_by_name || v.produced_by}</span>
                       <span className="text-muted-foreground">{v.page_count} עמ׳ · {(v.size_bytes / 1e6).toFixed(1)}MB</span>
                       <span className="font-mono text-[11px] text-muted-foreground" dir="ltr">{v.watermark_id}</span>
-                      <Button size="sm" variant="outline" className="ms-auto gap-1" disabled={opening === v.id} onClick={() => openVersion(v.id)}>
-                        {opening === v.id ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Download className="h-3.5 w-3.5" />} פתיחה
-                      </Button>
+                      {v.upload_intact === false && (
+                        <span className="text-xs text-amber-700 dark:text-amber-300" data-version-mismatch={v.version_no}>
+                          הקובץ שהגיע מהמכשיר אינו תואם במלואו להפקה (נרשם ביומן)
+                        </span>
+                      )}
+                      {v.file_sha256 ? (
+                        <Button size="sm" variant="outline" className="ms-auto gap-1" disabled={opening === v.id} onClick={() => openVersion(v.id)}>
+                          {opening === v.id ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Download className="h-3.5 w-3.5" />} פתיחה
+                        </Button>
+                      ) : (
+                        <span className="ms-auto text-xs text-muted-foreground" data-version-awaiting={v.version_no}>
+                          ממתין לקובץ מהמכשיר שהפיק אותו
+                        </span>
+                      )}
                     </div>
                   ))}
                 </div>

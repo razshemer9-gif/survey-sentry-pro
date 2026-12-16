@@ -10,6 +10,7 @@ import { supabase } from "./supabase";
 import { remoteDeleteReport, remoteSaveReport, SaveOutcome } from "./reports-remote";
 import { isOutOfSpace } from "./storage-pressure";
 import { SurveyReport } from "./types";
+import { startPdfUploads } from "./pdf-upload-queue";
 
 export interface SyncStatus {
   syncing: boolean;
@@ -156,4 +157,6 @@ export function startSyncEngine(): void {
   setInterval(() => void syncPendingReports(), 30_000);
 
   void syncPendingReports();
+  // Final PDFs whose file has not reached the archive yet (lib/final-pdf.ts).
+  startPdfUploads();
 }

@@ -121,6 +121,29 @@ const ev = (await eventsOf(id)).map((e) => e.action);
 // that refusal is not in the server's log (an API attempt is - see
 // report-protection-e2e.mjs).
 check("History: created → edited → PDF generated", ["report_created", "report_edited", "pdf_generated"].every((a) => ev.includes(a)), ev.join(","));
+
+// The whole file goes to the archive in the background. With the connection
+// to the archive cut, the person still gets the final PDF; the file waits on
+// the device and is sent when the app is opened again.
+const versionsOf = async (rid) => (await ownerApi.c.rpc("archive_get_report", { p_id: rid })).data?.versions ?? [];
+await w.page.route((u) => u.href.includes("report-pdf?action=upload"), (r) => r.abort());
+await w.page.reload();
+await w.page.waitForSelector("text=הפק PDF", { timeout: 30_000 });
+await sleep(1500);
+const [download2] = await Promise.all([w.page.waitForEvent("download", { timeout: 120_000 }), w.page.click("text=הפק PDF")]);
+await download2.saveAs(`${OUT}/worker-final-2.pdf`);
+await sleep(3000);
+let v2 = (await versionsOf(id)).find((v) => v.version_no === 2);
+check("Worker: with the upload cut, the final PDF is still handed out; the archive waits for its file",
+      readFileSync(`${OUT}/worker-final-2.pdf`).subarray(0, 5).toString() === "%PDF-" && !!v2 && v2.file_sha256 === null);
+await w.page.close();
+const w2 = await w.ctx.newPage();
+await w2.goto(`${APP}/#/`);
+for (let i = 0; i < 30 && !v2?.file_sha256; i++) { await sleep(2000); v2 = (await versionsOf(id)).find((v) => v.version_no === 2); }
+const { createHash } = await import("node:crypto");
+check("Worker: the app opened again sends the waiting file; the archive holds exactly the PDF handed out",
+      v2?.file_sha256 === createHash("sha256").update(readFileSync(`${OUT}/worker-final-2.pdf`)).digest("hex") && v2?.upload_intact === true,
+      v2?.file_sha256 ? "arrived" : "still waiting");
 await w.ctx.close();
 
 // ── Admin ───────────────────────────────────────────────────────────────

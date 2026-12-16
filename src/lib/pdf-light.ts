@@ -47,6 +47,14 @@ export function shapeOf(original: Uint8Array): OriginalShape | null {
   return { length: original.length, prevXref: at, endsWithEol: last === 0x0a || last === 0x0d };
 }
 
+/**
+ * Starts loading the PDF library (a chunk of its own) so that it is there by
+ * the time the pages are drawn. Safe to call more than once.
+ */
+export function preloadLightPdf(): void {
+  void import("pdf-lib").catch(() => undefined);
+}
+
 /** The light copy of `original`, or null when the file is not one this can lighten. */
 export async function makeLightPdf(original: Uint8Array): Promise<LightPdf | null> {
   const shape = shapeOf(original);

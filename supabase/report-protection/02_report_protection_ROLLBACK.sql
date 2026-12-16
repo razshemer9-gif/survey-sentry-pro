@@ -111,6 +111,9 @@ drop function if exists public.pdf_reusable_version(text, text, uuid);
 drop function if exists public.pdf_record_version(uuid, text, text, uuid, text, text, text, text, bigint, integer, bigint);
 drop function if exists public.pdf_record_version(uuid, text, text, uuid, text, text, text, text, bigint, integer, bigint, text);
 drop function if exists public.pdf_record_version(uuid, text, text, uuid, text, text, text, text, bigint, integer, bigint, text, text);
+drop function if exists public.pdf_record_version(uuid, text, text, uuid, text, text, text, text, bigint, integer, bigint, text, text, bytea, text, bigint, timestamptz);
+drop function if exists public.pdf_pending_version(uuid);
+drop function if exists public.pdf_store_version(uuid, uuid, text, text, boolean, text);
 drop function if exists public.pdf_capture_report(text, bigint);
 drop function if exists public.identity_fingerprint(public.reports);
 drop function if exists public.report_check_data(public.reports);
@@ -123,6 +126,8 @@ drop function if exists public.reports_audit();
 
 -- The columns deleted_at, deleted_by, identity_locked_at and locked_identity stay: the old
 -- app ignores them, and dropping them would lose who deleted what.
+-- Versions issued from a light copy whose phone never sent the file keep
+-- their row (and archive.pdf_tails its marks); they simply have no file.
 -- The bucket stays private and closed to app users (its restrictive
 -- policy is kept), so nothing stored becomes reachable.
 

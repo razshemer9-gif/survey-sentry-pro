@@ -94,6 +94,8 @@ async function once(app, rep, profile) {
   // The PDF engine is a separate chunk the installed app already holds; load
   // it before throttling so the dev server's module loading is not timed.
   await page.evaluate(() => import("/src/lib/pdf-generate.ts"));
+  // The same for the library that makes the light copy (new app only).
+  if (app === "new") await page.evaluate(() => import("/src/lib/pdf-light.ts").then((m) => m.preloadLightPdf?.()));
   await sleep(6000); // loaded, photos decoded, background sync settled
   const cdp = await ctx.newCDPSession(page);
   await cdp.send("Emulation.setCPUThrottlingRate", { rate: profile.cpu });

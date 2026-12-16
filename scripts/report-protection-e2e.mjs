@@ -442,6 +442,132 @@ for (const [who, u] of [["Worker", worker], ["Admin", admin]]) {
   check(`${who}: cannot keep report data directly`, !!cap.error, cap.error?.code);
 }
 
+// ── 11. Issued from a light copy, the file sent afterwards ─────────────
+// The app sends the drawn file with each image replaced by its SHA-256
+// (src/lib/pdf-light.ts) and gets back the marks; the whole file follows.
+async function lightOf(original) {
+  const tail = Buffer.from(original.subarray(original.length - 2048)).toString("latin1");
+  const at = Number(/startxref\s+(\d+)\s+%%EOF\s*$/.exec(tail)[1]);
+  const doc = await PDFDocument.load(original, { updateMetadata: false });
+  const { PDFName, PDFRawStream } = await import("pdf-lib");
+  for (const [ref, obj] of doc.context.enumerateIndirectObjects()) {
+    if (obj instanceof PDFRawStream && obj.dict.get(PDFName.of("Subtype")) === PDFName.of("Image")) {
+      doc.context.assign(ref, PDFRawStream.of(obj.dict.clone(doc.context), new TextEncoder().encode(sha(obj.contents))));
+    }
+  }
+  const last = original[original.length - 1];
+  return { light: await doc.save({ useObjectStreams: false, addDefaultPage: false }),
+           shape: { length: original.length, prevXref: at, eol: last === 0x0a || last === 0x0d }, sha: sha(original) };
+}
+async function issueLight(u, reportId, updatedAt, original, { as = original } = {}) {
+  const l = await lightOf(original);
+  const declared = as === original ? l : await lightOf(as);
+  const t = Date.now();
+  const res = await fetch(`${FN}?action=issue`, {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${u.token}`, apikey: KEY, "Content-Type": "application/pdf",
+      "x-report-id": reportId, "x-report-updated-at": String(updatedAt),
+      "x-original-length": String(declared.shape.length), "x-original-xref": String(declared.shape.prevXref),
+      "x-original-eol": declared.shape.eol ? "1" : "0", "x-original-sha256": declared.sha,
+    },
+    body: l.light,
+  });
+  const body = new Uint8Array(await res.arrayBuffer());
+  const ms = Date.now() - t;
+  if (!res.ok) return { status: res.status, json: JSON.parse(new TextDecoder().decode(body) || "{}"), ms };
+  const ok = sha(body) === res.headers.get("x-pdf-tail-sha256");
+  return { status: res.status, ok, ms, lightBytes: l.light.length, tail: body, version: res.headers.get("x-pdf-version"),
+           versionNo: Number(res.headers.get("x-pdf-version-no")), file: Buffer.concat([Buffer.from(as), Buffer.from(body)]) };
+}
+async function uploadFile(u, versionId, bytes) {
+  const res = await fetch(`${FN}?action=upload`, {
+    method: "POST",
+    headers: { Authorization: `Bearer ${u.token}`, apikey: KEY, "Content-Type": "application/pdf", "x-pdf-version": versionId },
+    body: bytes,
+  });
+  return { status: res.status, json: await res.json().catch(() => ({})) };
+}
+
+const RL = `${run}-light`;
+const tsL = await newReport(worker, RL, { surveyType: "general_safety", placeName: "אתר ההפקה המהירה", address: "רחוב הקליטה 3",
+                                         items: [{ id: "l1", title: "ממצא", fieldNotes: "מצב קיים" }] });
+const drawnL = heavyPdf("light");
+const iss = await issueLight(worker, RL, tsL, drawnL);
+check("Light copy: a final PDF is issued from kilobytes, not the whole file",
+      iss.status === 200 && iss.ok && iss.lightBytes < drawnL.length / 50 && iss.tail.length < 20000,
+      `${iss.status} light ${iss.lightBytes} B of ${drawnL.length} B, marks ${iss.tail?.length} B, ${iss.ms} ms`);
+const marksL = await PDFDocument.load(iss.file ?? new Uint8Array());
+check("Light copy: the drawn file + the marks is a whole PDF with the code", marksL.getPageCount() > 0
+      && Buffer.from(iss.file).toString("latin1").includes("SBMark"));
+check("Light copy: the report's identity is locked from the moment it is issued", !!(await lockedNow(RL)));
+
+let detL = (await owner.c.rpc("archive_get_report", { p_id: RL })).data;
+let vL = detL?.versions?.[0];
+check("Archive: the version is listed, awaiting its file", vL?.version_no === 1 && vL?.file_sha256 === null && vL?.stored_at === null);
+let dwL = await ownerCall(owner, "download", { version_id: iss.version });
+check("Archive: no download before the file arrives", dwL.status === 409 && dwL.json?.error === "awaiting_upload", dwL.status);
+let vfL = await ownerCall(owner, "verify", iss.file, false);
+check("Owner check before the upload: the code is found, the file is not there to compare",
+      vfL.json?.identical_to_original === false && vfL.json?.versions?.[0]?.id === iss.version && vfL.json?.versions?.[0]?.file_sha256 === null);
+
+let up = await uploadFile(worker2, iss.version, drawnL);
+check("Upload: another worker cannot send the file", up.status === 403 && up.json?.error === "not_the_producer", up.status);
+up = await uploadFile(owner, iss.version, drawnL);
+check("Upload: not even the owner (only the phone that produced it)", up.status === 403, up.status);
+up = await uploadFile(worker, iss.version, appPdf(1, "not-the-drawn-file"));
+check("Upload: a different file is refused", up.status === 422 && up.json?.error === "not_the_issued_file", up.status);
+up = await uploadFile(worker, iss.version, drawnL);
+check("Upload: the drawn file is stored; the archive holds exactly the file handed out",
+      up.status === 200 && up.json?.file_sha256 === sha(iss.file) && up.json?.intact === true, JSON.stringify(up.json));
+up = await uploadFile(worker, iss.version, drawnL);
+check("Upload: sending it again changes nothing", up.status === 200 && up.json?.already === true);
+
+detL = (await owner.c.rpc("archive_get_report", { p_id: RL })).data;
+vL = detL?.versions?.[0];
+dwL = await ownerCall(owner, "download", { version_id: iss.version });
+const gotL = dwL.json?.url ? Buffer.from(await (await fetch(dwL.json.url)).arrayBuffer()) : Buffer.alloc(0);
+check("Archive: after the upload, the stored file opens and is identical", vL?.file_sha256 === sha(iss.file) && vL?.upload_intact === true
+      && sha(gotL) === sha(iss.file));
+vfL = await ownerCall(owner, "verify", iss.file, false);
+check("Owner check after the upload: identical to the original", vfL.json?.identical_to_original === true);
+const actL = (detL?.events ?? []).map((e) => e.action);
+check("Log: production and the file's arrival are both recorded", actL.includes("pdf_generated") && actL.includes("pdf_stored")
+      && actL.includes("pdf_upload_refused"), actL.join(","));
+
+// A light copy of one drawing, declared as another file: issued, but the
+// file that arrives does not match what was marked - stored and flagged.
+const { now: tsL2 } = await update(worker, RL, { generalNotes: "הפקה שנייה" });
+const drawnA = heavyPdf("light-a"), drawnB = heavyPdf("light-b");
+const bad = await issueLight(worker, RL, tsL2, drawnA, { as: drawnB });
+up = bad.status === 200 ? await uploadFile(worker, bad.version, drawnB) : { status: 0, json: {} };
+detL = (await owner.c.rpc("archive_get_report", { p_id: RL })).data;
+const vBad = detL?.versions?.find((v) => v.id === bad.version);
+check("A file that is not the one marked is stored and flagged, not hidden", up.status === 200 && up.json?.intact === false
+      && vBad?.upload_intact === false, JSON.stringify(up.json));
+
+const RL2 = `${run}-light-empty`;
+const tsL3 = await newReport(worker, RL2, { surveyType: "general_safety", items: [] });
+const inc = await issueLight(worker, RL2, tsL3, appPdf(1, "light-empty"));
+check("Light copy: an incomplete report is still refused for a Worker", inc.status === 422 && inc.json?.error === "incomplete", inc.status);
+const noShape = await fetch(`${FN}?action=issue`, { method: "POST", headers: { Authorization: `Bearer ${worker.token}`, apikey: KEY,
+  "Content-Type": "application/pdf", "x-report-id": RL, "x-report-updated-at": String(tsL2) }, body: appPdf(1, "x") });
+check("Light copy: without the file's shape nothing is issued", noShape.status === 400);
+
+for (const [fn, args] of [
+  ["pdf_store_version", { p_id: iss.version, p_actor: worker.id, p_file_sha: "0".repeat(64), p_storage_path: "x", p_intact: true }],
+  ["pdf_pending_version", { p_id: iss.version }],
+  ["pdf_record_version", { p_id: randomUUID(), p_report_id: RL, p_report_type: "general_safety", p_actor: worker.id,
+    p_watermark_id: "SB-X", p_file_sha: null, p_content_sha: "x", p_storage_path: null, p_size: 1, p_pages: 1,
+    p_report_updated_at: tsL2, p_identity_fp: "x", p_tail: "\\x00", p_original_sha: "x", p_original_size: 1,
+    p_marked_at: new Date().toISOString() }],
+]) {
+  const res = await worker.c.rpc(fn, args);
+  check(`Worker: cannot call ${fn}`, !!res.error, res.error?.code);
+}
+const { data: chainL } = await owner.c.rpc("archive_audit_check");
+check("Log chain still intact", chainL?.intact === true, `${chainL?.events} events`);
+
 const failed = results.filter((x) => !x.ok);
 console.log(`\n${results.length - failed.length}/${results.length} passed`);
 process.exit(failed.length ? 1 : 0);

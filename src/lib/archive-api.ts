@@ -65,9 +65,12 @@ export interface PdfVersion {
   produced_by_name: string | null;
   produced_at: string;
   watermark_id: string;
-  file_sha256: string;
+  /** Empty while the producing phone has not sent the file yet (issued from a light copy). */
+  file_sha256: string | null;
   size_bytes: number;
   page_count: number;
+  /** Whether the file that arrived is the one the server marked (null: not checked that way). */
+  upload_intact?: boolean | null;
   place_name?: string | null;
   client_name?: string | null;
   report_deleted?: boolean;
@@ -185,6 +188,8 @@ export const EVENT_LABELS: Record<string, string> = {
   pdf_generated: "הופק PDF סופי",
   pdf_regenerated: "הופקה גרסת PDF נוספת",
   pdf_reissued: "הונפק שוב PDF קיים",
+  pdf_stored: "קובץ ה-PDF הגיע לארכיון",
+  pdf_upload_refused: "קובץ PDF שנשלח לארכיון נדחה",
   pdf_refused: "הפקת PDF נחסמה",
   tamper_attempt: "ניסיון שינוי חסום",
   archive_access_denied: "ניסיון גישה לארכיון",

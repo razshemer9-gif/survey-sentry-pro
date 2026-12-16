@@ -130,8 +130,8 @@ export async function contentFingerprint(doc: PDFDocument): Promise<string> {
 }
 
 /**
- * The same idea for the light copy the app sends (see `lightFingerprint` in
- * the app's lib/pdf-light.ts): each page image stands in as the SHA-256 of
+ * The same idea for the light copy the app sends (made by the app's
+ * lib/pdf-light.ts): each page image stands in as the SHA-256 of
  * its bytes. `light` says whether `doc` is that copy (its image streams hold
  * the digests) or a whole file (the digests are worked out here), so the
  * light copy and the file uploaded later give the same value.
@@ -384,6 +384,15 @@ function stringsIn(content: string): string {
 function textOf(v: unknown): string | null {
   if (v instanceof PDFString || v instanceof PDFHexString) return v.decodeText();
   return null;
+}
+
+/** The code in a loaded file's metadata layers (the document info and the catalog). */
+export function fileCodes(doc: PDFDocument): { info: string | null; catalog: string | null } {
+  const mark = doc.catalog.lookupMaybe(PDFName.of("SBMark"), PDFDict);
+  return {
+    info: normalizeCode(textOf(infoDict(doc).get(PDFName.of("SBRef"))) ?? ""),
+    catalog: mark ? normalizeCode(textOf(mark.get(PDFName.of("Ref"))) ?? "") : null,
+  };
 }
 
 /** Every trace of a code in a PDF, from each layer separately. */

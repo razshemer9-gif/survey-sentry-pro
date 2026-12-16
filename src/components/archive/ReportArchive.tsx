@@ -238,6 +238,8 @@ function PdfCheckPanel({ onOpenReport }: { onOpenReport: (id: string) => void })
           <div className="font-semibold">{name}</div>
           {result.identical_to_original ? (
             <p className="text-emerald-700 dark:text-emerald-300">הקובץ זהה בדיוק למקור השמור (טביעת SHA-256 תואמת).</p>
+          ) : v && !v.file_sha256 ? (
+            <p className="text-amber-700 dark:text-amber-300">נמצא בקובץ מזהה של גרסה שהופקה במערכת. קובץ המקור של גרסה זו עוד לא הגיע מהמכשיר שהפיק אותו, ולכן אי אפשר עדיין להשוות אליו.</p>
           ) : v ? (
             <p className="text-amber-700 dark:text-amber-300">הקובץ אינו זהה למקור השמור, אך נמצא בו מזהה של גרסה שהופקה במערכת — ייתכן שנערך, נדחס או הומר.</p>
           ) : result.codes.length ? (
