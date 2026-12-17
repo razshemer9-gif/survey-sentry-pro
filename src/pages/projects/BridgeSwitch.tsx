@@ -1,11 +1,12 @@
 /**
- * Shemer CAD on/off (owner, 15.12.2026: named "Shemer CAD", a plain on/off button).
+ * Shemer CAD on/off (owner, 15.12.2026: named "Shemer CAD", a plain on/off button; 16.12.2026: one quiet row with a
+ * real switch, at the very bottom of the projects list).
  * On: after "אישור התחלת עבודה" the office PC starts drawing by itself. Off: it starts nothing new by itself;
  * the work waits until the switch is on again. Owner only (the database checks it too).
  */
 import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Loader2, Power } from "lucide-react";
+import { Loader2 } from "lucide-react";
 import { toast } from "sonner";
 import { bridgeStatus, setBridgeLaunch } from "@/lib/projects/api";
 import { cn } from "@/lib/utils";
@@ -43,25 +44,38 @@ export function BridgeSwitch() {
   }
 
   return (
-    <div className={cn("flex items-center gap-3 rounded-2xl border p-3", on ? "border-emerald-500/40 bg-emerald-500/10" : "border-red-500/40 bg-red-500/10")}>
+    <div className="flex items-center gap-3 rounded-2xl border border-border bg-card p-3">
+      <span aria-hidden className={cn("h-2.5 w-2.5 shrink-0 rounded-full", on ? "bg-emerald-500 shadow-[0_0_0_4px_rgb(16_185_129/0.18)]" : "bg-muted-foreground/50")} />
+      <div className="min-w-0 flex-1">
+        <p className="text-sm font-bold">Shemer CAD: {on ? "פועל" : "כבוי"}</p>
+        <p className="text-xs leading-snug text-muted-foreground">
+          {on ? "משרטט לבד אחרי אישור התחלת עבודה." : "לא מתחיל עבודה לבד. העבודות מחכות."}
+        </p>
+        <p className="text-xs leading-snug text-muted-foreground">{seenText(st.data.seen_at)}</p>
+      </div>
+      {/* A real switch: its place says the state, the tap flips it (turning off asks first). */}
       <button
+        type="button"
         onClick={flip}
         disabled={busy}
         role="switch"
         aria-checked={on}
         aria-label={on ? "כיבוי Shemer CAD" : "הדלקה Shemer CAD"}
-        className={cn("flex h-11 shrink-0 items-center gap-1.5 rounded-full px-4 text-sm font-bold text-white", on ? "bg-red-600" : "bg-emerald-600")}
+        className={cn(
+          "relative h-8 w-[3.25rem] shrink-0 rounded-full transition-colors disabled:opacity-60",
+          "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background",
+          on ? "bg-emerald-500" : "bg-muted-foreground/40",
+        )}
       >
-        {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Power className="h-4 w-4" />}
-        {on ? "כיבוי" : "הדלקה"}
+        <span
+          className={cn(
+            "absolute top-1 grid h-6 w-6 place-items-center rounded-full bg-white shadow transition-[inset-inline-start]",
+            on ? "start-[1.5rem]" : "start-1",
+          )}
+        >
+          {busy && <Loader2 className="h-3.5 w-3.5 animate-spin text-muted-foreground" />}
+        </span>
       </button>
-      <div className="min-w-0 flex-1">
-        <p className="text-sm font-bold">Shemer CAD: {on ? "פועל" : "כבוי"}</p>
-        <p className="text-xs text-muted-foreground">
-          {on ? "אחרי אישור התחלת עבודה, המחשב במשרד מתחיל לשרטט לבד." : "המחשב במשרד לא מתחיל עבודה לבד. העבודות מחכות."}
-          {" · "}{seenText(st.data.seen_at)}
-        </p>
-      </div>
     </div>
   );
 }

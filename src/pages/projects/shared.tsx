@@ -37,6 +37,11 @@ export const QUIET =
   "flex h-12 w-full items-center justify-center gap-2 rounded-2xl border border-border bg-card text-[15px] font-bold " +
   "text-foreground transition active:scale-[0.99] disabled:opacity-50";
 
+/** The one button that sends what was just written (a correction, a note, a question): filled, so it never looks like "cancel". */
+export const SEND =
+  "flex h-12 w-full items-center justify-center gap-2 rounded-2xl bg-primary text-[15px] font-bold text-primary-foreground " +
+  "transition active:scale-[0.99] disabled:opacity-50";
+
 export const DANGER =
   "flex h-12 w-full items-center justify-center gap-2 rounded-2xl border border-red-300 bg-card text-[15px] font-bold " +
   "text-red-600 transition active:scale-[0.99] disabled:opacity-50 dark:border-red-900 dark:text-red-400";

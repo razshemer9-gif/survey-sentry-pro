@@ -834,7 +834,7 @@ function UploadLine({ f, local, up }: { f: ProjectFile; local?: LocalFile; up?: 
 }
 
 /** Opens a product of the office (a version for review, the final files) through a 15-minute link. */
-function OpenProduct({ f }: { f: ProjectFile }) {
+export function OpenProduct({ f }: { f: ProjectFile }) {
   const [busy, setBusy] = useState(false);
   if (!f.storage_path) return null;
   async function open() {

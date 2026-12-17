@@ -1,7 +1,9 @@
 import { describe, expect, it } from "vitest";
 import { createHash } from "node:crypto";
 import { sendName, sha256Plain, uuid } from "./files";
-import { categoryOf, FINAL_MOVES, leaksInternal, matchesFilter, ownerActions, ROLE_LABEL, workerCanAddFiles } from "./labels";
+import {
+  ago, categoryOf, FINAL_MOVES, leaksInternal, ownerActions, ownerRowLabel, ownerStage, ownerTurn, ROLE_LABEL, workerCanAddFiles, workerStage,
+} from "./labels";
 import { projectsEnabled } from "./enabled";
 import type { ProjectStatus } from "./api";
 
@@ -43,11 +45,41 @@ describe("owner actions", () => {
       expect(c?.askNote).toBe(true);
     }
   });
-  it("filters", () => {
-    expect(matchesFilter("submitted", "attention")).toBe(true);
-    expect(matchesFilter("in_work", "attention")).toBe(false);
-    expect(matchesFilter("closed", "done")).toBe(true);
-    expect(matchesFilter("closed", "active")).toBe(false);
+  it("folds the list by whose move it is", () => {
+    expect(ownerTurn("submitted")).toBe("mine");
+    expect(ownerTurn("awaiting_signoff")).toBe("mine");
+    expect(ownerTurn("in_work")).toBe("office");
+    expect(ownerTurn("corrections")).toBe("office");
+    expect(ownerTurn("draft")).toBe("worker");
+    expect(ownerTurn("on_hold")).toBe("hold");
+    expect(ownerTurn("closed")).toBe("done");
+    expect(ownerTurn("cancelled")).toBe("done");
+  });
+  it("names the owner's move in a list row, and the round of a correction", () => {
+    expect(ownerRowLabel("in_review", 2)).toBe("לבדוק גרסה");
+    expect(ownerRowLabel("corrections", 3)).toBe("בתיקון · סבב 3");
+    expect(ownerRowLabel("cancelled", 0)).toBe("בוטל");
+  });
+  it("places a status on the line of stages; a hold stays where it was", () => {
+    expect(ownerStage("submitted", null)).toEqual({ at: 0, done: false });
+    expect(ownerStage("in_review", null)).toEqual({ at: 2, done: false });
+    expect(ownerStage("on_hold", "in_work")).toEqual({ at: 1, done: false });
+    expect(ownerStage("closed", null)).toEqual({ at: 4, done: true });
+    expect(ownerStage("cancelled", null).at).toBe(-1);
+  });
+  it("a worker's stage comes from the label the database gave him", () => {
+    expect(workerStage("טיוטה").at).toBe(0);
+    expect(workerStage("יש שאלות אליך").at).toBe(1);
+    expect(workerStage("בבדיקה מקצועית").at).toBe(2);
+    expect(workerStage("נמסר")).toEqual({ at: 3, done: true });
+    expect(workerStage(null).at).toBe(-1);
+  });
+  it("says how long ago in a few words", () => {
+    const now = new Date("2026-12-16T12:00:00Z").getTime();
+    expect(ago("2026-12-16T11:55:00Z", now)).toBe("לפני 5 דק'");
+    expect(ago("2026-12-16T09:00:00Z", now)).toBe("לפני 3 שע'");
+    expect(ago("2026-12-15T10:00:00Z", now)).toBe("אתמול");
+    expect(ago(null, now)).toBe("");
   });
 });
 

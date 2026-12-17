@@ -7,13 +7,14 @@ import { Pencil, Plus, X } from "lucide-react";
 import { useNavigate } from "react-router-dom";
 import { ChoiceGroup, Field, FieldPair, Hint, Section } from "@/components/ds";
 import { Input } from "@/components/ui/input";
-import type { EventDetails, Project, ProjectFile } from "@/lib/projects/api";
+import type { EventDetails, Project } from "@/lib/projects/api";
 import { UNKNOWN } from "@/lib/projects/eventForm";
 import { areaTotal, TEXT_LIMITS, VENT_LABEL, type AreaRow } from "@/lib/projects/businessForm";
 import { wizardUrl, type StepId } from "@/lib/projects/wizard";
 import type { FormValue } from "./DetailsForm";
 import { NumberBox } from "./EventForm";
-import { FilesOverview, ResumeForm, StartWork } from "./EventProject";
+import { ResumeForm } from "./EventProject";
+import { NotEntered, Rows, Unk } from "./SummaryRows";
 import { QUIET } from "./shared";
 
 export type BusinessPart = "business" | "address" | "data" | "owner" | "areas";
@@ -151,8 +152,6 @@ export function BusinessFields({ value, onChange, part }: { value: FormValue; on
 
 // ── Summary on the project page ──────────────────────────────
 
-const Unk = () => <span className="rounded bg-amber-100 px-1 font-semibold text-amber-900 dark:bg-amber-500/20 dark:text-amber-200">לא ידוע</span>;
-const NotEntered = () => <span className="font-normal text-red-600">לא הוזן</span>;
 
 function show(v: unknown): React.ReactNode {
   if (v === undefined || v === null || v === "") return <NotEntered />;
@@ -161,23 +160,7 @@ function show(v: unknown): React.ReactNode {
   return String(v);
 }
 
-function Rows({ rows }: { rows: [string, React.ReactNode][] }) {
-  return (
-    <dl className="space-y-2">
-      {rows.map(([k, v]) => (
-        <div key={k} className="flex gap-3 text-sm">
-          <dt className="w-32 shrink-0 text-muted-foreground">{k}</dt>
-          <dd className="min-w-0 flex-1 whitespace-pre-wrap font-semibold" dir="auto">{v}</dd>
-        </div>
-      ))}
-    </dl>
-  );
-}
-
-export function BusinessSummary({ p, files, missing, canEdit, isOwner, unsent, onChanged, startEditing }: {
-  p: Project; files: ProjectFile[]; missing: string[] | null; canEdit: boolean; isOwner: boolean;
-  unsent: number; onChanged: () => void; startEditing?: boolean;
-}) {
+export function BusinessSummary({ p, canEdit, startEditing }: { p: Project; canEdit: boolean; startEditing?: boolean }) {
   const navigate = useNavigate();
   const d = p.details ?? {};
   const total = areaTotal(d.areas);
@@ -190,7 +173,6 @@ export function BusinessSummary({ p, files, missing, canEdit, isOwner, unsent, o
 
   return (
     <>
-      {isOwner && <StartWork p={p} missing={missing} unsent={unsent} onChanged={onChanged} />}
       {canEdit && <ResumeForm p={p} prominent={!!startEditing} />}
 
       <Section title="פרטי העסק" actions={edit("bl_business")}>
@@ -201,7 +183,7 @@ export function BusinessSummary({ p, files, missing, canEdit, isOwner, unsent, o
           ["מס' תיק רישוי", ltr(d.licence_file_no)],
           ["מספר מידע", ltr(d.info_no)],
           ["מס' תיק בניין", ltr(d.building_file_no)],
-          ["גוש / חלקה", <span key="g" dir="auto">{[d.gush, d.helka].map((x) => x ?? "–").join(" / ")}</span>],
+          ["גוש / חלקה", d.gush || d.helka ? <span key="g" dir="auto">{[d.gush, d.helka].map((x) => x ?? "–").join(" / ")}</span> : <NotEntered key="g" />],
         ]} />
       </Section>
 
@@ -247,8 +229,6 @@ export function BusinessSummary({ p, files, missing, canEdit, isOwner, unsent, o
       <Section title="מלל חופשי" actions={edit("notes")}>
         <p className="whitespace-pre-wrap text-sm" dir="auto">{p.notes ?? <span className="text-muted-foreground">אין</span>}</p>
       </Section>
-
-      <FilesOverview files={files} />
     </>
   );
 }

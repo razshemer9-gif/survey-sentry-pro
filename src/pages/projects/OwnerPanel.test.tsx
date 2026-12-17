@@ -1,4 +1,7 @@
 /**
+ * The owner's "next step" card (owner, 16.12.2026): one filled button for what moves the project on, what holds a
+ * button back written beside it, hold and cancel away in the header's menu, and one clear "send" when writing.
+ *
  * "Continue with the answers" may carry free corrections the owner noticed on the way (owner, 15.12.2026):
  * optional; with none it just continues; with some, each goes out as a correction after the move.
  */
@@ -14,19 +17,29 @@ const api = vi.hoisted(() => ({
   listApprovals: vi.fn(async () => []), listBuildFiles: vi.fn(async () => []), listBuildMails: vi.fn(async () => []),
   listBuilds: vi.fn(async () => []), listCorrectionFiles: vi.fn(async () => []), listEvents: vi.fn(async () => []),
   setMessageStatus: vi.fn(),
+  bridgeStatus: vi.fn(async () => ({ on: false, changed_at: null, seen_at: null })),
 }));
 vi.mock("@/lib/projects/api", () => api);
-vi.mock("./FilesSection", () => ({ addFileGetId: vi.fn(async () => ({ result: "added", fileId: "f1" })) }));
+vi.mock("./FilesSection", () => ({
+  addFileGetId: vi.fn(async () => ({ result: "added", fileId: "f1" })),
+  OpenProduct: () => null,
+  OfficeFilesSection: () => null,
+}));
+vi.mock("./MessagesSection", () => ({ QuestionsSection: () => null, questionsFor: () => [] }));
 vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn(), message: vi.fn() } }));
 
-import { OwnerPanel } from "./OwnerPanel";
+import { OwnerNextStep, useOwnerDesk, type OwnerProps } from "./OwnerPanel";
 
 const project = { id: "p1", code: "ST-TEST", status: "in_review", current_round: 4, row_version: 1, details: {} } as unknown as Project;
 
-function show(messages: ProjectMessage[] = []) {
+function Card(props: OwnerProps) {
+  return <OwnerNextStep desk={useOwnerDesk(props)} />;
+}
+
+function show(messages: ProjectMessage[] = [], over: Partial<OwnerProps> = {}) {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   return render(<QueryClientProvider client={qc}>
-    <OwnerPanel project={project} files={[]} messages={messages} missing={[]} unsent={0} onChanged={() => undefined} />
+    <Card project={project} files={[]} messages={messages} missing={[]} unsent={0} onChanged={() => undefined} {...over} />
   </QueryClientProvider>);
 }
 
@@ -52,5 +65,63 @@ describe("continue with the answers + free corrections", () => {
     expect(api.setStatus).toHaveBeenCalledWith(project, "ready_for_work", "להזיז את הברז");
     expect(api.postMessage).toHaveBeenCalledWith(expect.objectContaining({ kind: "correction", body: "להזיז את הברז", refCode: "C2" }));
     expect(api.setStatus.mock.invocationCallOrder[0]).toBeLessThan(api.postMessage.mock.invocationCallOrder[0]);
+  });
+});
+
+describe("the next step card", () => {
+  beforeEach(() => { api.setStatus.mockClear(); api.postMessage.mockClear(); });
+
+  it("keeps hold and cancel out of the daily buttons", () => {
+    show();
+    expect(screen.getByRole("button", { name: "הגרסה תקינה: להפיק קבצים סופיים" })).toBeTruthy();
+    expect(screen.queryByText("השהיה")).toBeNull();
+    expect(screen.queryByText("ביטול הפרויקט")).toBeNull();
+  });
+
+  it("sending to correction: one send button, closed until something is written; the X backs out without sending", async () => {
+    show();
+    fireEvent.click(screen.getByText("שליחה לתיקון"));
+    const send = screen.getByRole("button", { name: "שליחת התיקון למשרד" }) as HTMLButtonElement;
+    expect(send.disabled).toBe(true);
+    expect(screen.queryByRole("button", { name: "ביטול" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "סגירה בלי לשלוח" }));
+    expect(screen.getByText("שליחה לתיקון")).toBeTruthy();
+    expect(api.setStatus).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByText("שליחה לתיקון"));
+    fireEvent.change(screen.getByPlaceholderText(/מה לתקן/), { target: { value: "להזיז את השער" } });
+    fireEvent.click(screen.getByRole("button", { name: "שליחת התיקון למשרד" }));
+    await waitFor(() => expect(api.postMessage).toHaveBeenCalledTimes(1));
+    expect(api.setStatus).toHaveBeenCalledWith(project, "corrections", "להזיז את השער");
+    expect(api.postMessage).toHaveBeenCalledWith(expect.objectContaining({ kind: "correction", body: "להזיז את השער", refCode: "C1" }));
+  });
+
+  it("the start of work is locked while a required detail is missing, and the list sits beside the button", () => {
+    const submitted = { ...project, status: "submitted" } as Project;
+    show([], { project: submitted, missing: ["יום / לילה"] });
+    expect((screen.getByRole("button", { name: /אישור התחלת עבודה/ }) as HTMLButtonElement).disabled).toBe(true);
+    expect(screen.getByText("חסר לפני שאפשר להתחיל לעבוד:")).toBeTruthy();
+    expect(screen.getByText("יום / לילה")).toBeTruthy();
+  });
+
+  it("stays locked while what is missing is not known yet, and opens when nothing is", () => {
+    const submitted = { ...project, status: "submitted" } as Project;
+    const { unmount } = show([], { project: submitted, missing: null });
+    expect((screen.getByRole("button", { name: /אישור התחלת עבודה/ }) as HTMLButtonElement).disabled).toBe(true);
+    unmount();
+    show([], { project: submitted, missing: [] });
+    expect((screen.getByRole("button", { name: /אישור התחלת עבודה/ }) as HTMLButtonElement).disabled).toBe(false);
+  });
+
+  it("an approved job with Shemer CAD off says it will not start by itself", async () => {
+    show([], { project: { ...project, status: "ready_for_work" } as Project });
+    expect(await screen.findByText(/Shemer CAD כבוי/)).toBeTruthy();
+  });
+
+  it("a cancelled project offers nothing to press", () => {
+    show([], { project: { ...project, status: "cancelled" } as Project });
+    expect(screen.getByText(/נשאר לקריאה בלבד/)).toBeTruthy();
+    expect(screen.getByText("מה קורה עכשיו")).toBeTruthy();
+    expect(screen.queryAllByRole("button").length).toBe(0);
   });
 });

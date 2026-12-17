@@ -9,13 +9,14 @@ import { Pencil } from "lucide-react";
 import { useNavigate } from "react-router-dom";
 import { ChoiceGroup, Field, FieldPair, Hint, Section } from "@/components/ds";
 import { Input } from "@/components/ui/input";
-import type { EventDetails, Project, ProjectFile } from "@/lib/projects/api";
+import type { EventDetails, Project } from "@/lib/projects/api";
 import { UNKNOWN } from "@/lib/projects/eventForm";
 import { HYDRANT_LABEL, LOCATION_LABEL, totalKwh } from "@/lib/projects/storageForm";
 import { wizardUrl, type StepId } from "@/lib/projects/wizard";
 import type { FormValue } from "./DetailsForm";
 import { NumberBox } from "./EventForm";
-import { FilesOverview, ResumeForm, StartWork } from "./EventProject";
+import { ResumeForm } from "./EventProject";
+import { NotEntered, Rows, Unk } from "./SummaryRows";
 
 export type StoragePart = "site" | "client" | "system" | "hydrant";
 
@@ -108,8 +109,6 @@ export function StorageFields({ value, onChange, part }: { value: FormValue; onC
 
 // ── Summary on the project page ──────────────────────────────
 
-const Unk = () => <span className="rounded bg-amber-100 px-1 font-semibold text-amber-900 dark:bg-amber-500/20 dark:text-amber-200">לא ידוע</span>;
-const NotEntered = () => <span className="font-normal text-red-600">לא הוזן</span>;
 
 function show(v: unknown, map?: Record<string, string>): React.ReactNode {
   if (v === undefined || v === null || v === "") return <NotEntered />;
@@ -118,23 +117,7 @@ function show(v: unknown, map?: Record<string, string>): React.ReactNode {
   return map?.[String(v)] ?? String(v);
 }
 
-function Rows({ rows }: { rows: [string, React.ReactNode][] }) {
-  return (
-    <dl className="space-y-2">
-      {rows.map(([k, v]) => (
-        <div key={k} className="flex gap-3 text-sm">
-          <dt className="w-32 shrink-0 text-muted-foreground">{k}</dt>
-          <dd className="min-w-0 flex-1 whitespace-pre-wrap font-semibold" dir="auto">{v}</dd>
-        </div>
-      ))}
-    </dl>
-  );
-}
-
-export function StorageSummary({ p, files, missing, canEdit, isOwner, unsent, onChanged, startEditing }: {
-  p: Project; files: ProjectFile[]; missing: string[] | null; canEdit: boolean; isOwner: boolean;
-  unsent: number; onChanged: () => void; startEditing?: boolean;
-}) {
+export function StorageSummary({ p, canEdit, startEditing }: { p: Project; canEdit: boolean; startEditing?: boolean }) {
   const navigate = useNavigate();
   const d = p.details ?? {};
   const total = totalKwh(d);
@@ -146,22 +129,14 @@ export function StorageSummary({ p, files, missing, canEdit, isOwner, unsent, on
 
   return (
     <>
-      {missing && missing.length > 0 && (
-        <div className="rounded-2xl border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900 dark:border-amber-500/40 dark:bg-amber-500/10 dark:text-amber-200" role="status">
-          <p className="font-bold">חסר לפני שאפשר להתחיל לשרטט:</p>
-          <ul className="mt-1 list-disc space-y-0.5 ps-5">{missing.map((m) => <li key={m}>{m}</li>)}</ul>
-        </div>
-      )}
-
-      {isOwner && <StartWork p={p} missing={missing} unsent={unsent} onChanged={onChanged} />}
-
       {canEdit && <ResumeForm p={p} prominent={!!startEditing} />}
 
       <Section title="האתר" actions={edit("st_site")}>
         <Rows rows={[
           ["סוג", "תוכנית בטיחות למערכת אגירה"],
           ["כתובת", p.site_address ?? <NotEntered />],
-          ["גוש / חלקה / מגרש", <span key="g" dir="auto">{[d.gush, d.helka, d.migrash].map((x) => x ?? "–").join(" / ")}</span>],
+          ["גוש / חלקה / מגרש", d.gush || d.helka || d.migrash
+            ? <span key="g" dir="auto">{[d.gush, d.helka, d.migrash].map((x) => x ?? "–").join(" / ")}</span> : <NotEntered key="g" />],
         ]} />
       </Section>
 
@@ -187,8 +162,6 @@ export function StorageSummary({ p, files, missing, canEdit, isOwner, unsent, on
       <Section title="מלל חופשי" actions={edit("notes")}>
         <p className="whitespace-pre-wrap text-sm" dir="auto">{p.notes ?? <span className="text-muted-foreground">אין</span>}</p>
       </Section>
-
-      <FilesOverview files={files} />
     </>
   );
 }

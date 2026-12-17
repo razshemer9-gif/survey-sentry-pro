@@ -19,21 +19,29 @@ import { useAuth } from "@/contexts/AuthContext";
 import { uuid } from "@/lib/projects/files";
 import { categoryOf, leaksInternal, shortDate } from "@/lib/projects/labels";
 import { cn } from "@/lib/utils";
-import { errorText, QUIET, StatusChip } from "./shared";
+import { errorText, QUIET, SEND, StatusChip } from "./shared";
 import { addFileGetId, markupName, useBaseMarkup } from "./FilesSection";
 
-export function QuestionsSection({ project, messages, files, isOwner, onChanged }: {
+/** The questions this reader sees: the owner his own (one passed on to the worker shows under it), a worker those sent to him. */
+export function questionsFor(messages: ProjectMessage[], isOwner: boolean): ProjectMessage[] {
+  return messages.filter((m) => m.kind === "question" && m.status !== "withdrawn"
+    && (isOwner ? !m.parent_id : m.audience === "worker"));
+}
+
+export function QuestionsSection({ project, messages, files, isOwner, onChanged, only }: {
   project: Project;
   messages: ProjectMessage[];
   /** The project's files: the base plans to mark on, and the files sent with answers. */
   files: ProjectFile[];
   isOwner: boolean;
   onChanged: () => void;
+  /** Only the questions still open (what waits for an answer), or only those already answered. Default: all. */
+  only?: "open" | "answered";
 }) {
   const { user } = useAuth();
   // A question the owner passed on to the worker (5a) has his question as parent: the owner sees it under his own.
-  const questions = messages.filter((m) => m.kind === "question" && m.status !== "withdrawn"
-    && (isOwner ? !m.parent_id : m.audience === "worker"));
+  const questions = questionsFor(messages, isOwner)
+    .filter((q) => !only || (only === "open") === (q.status === "open"));
   const passedOn = (id: string) => messages.filter((m) => m.kind === "question" && m.parent_id === id && m.status !== "withdrawn");
   const answerIds = messages.filter((m) => m.kind === "answer").map((m) => m.id);
   // Files sent with answers (4e). Row level security: the one who answered, the owner and the PC.
@@ -57,7 +65,7 @@ export function QuestionsSection({ project, messages, files, isOwner, onChanged 
 
   return (
     <Section
-      title={isOwner ? "שאלות" : open.length ? "שאלות אליך" : "שאלות ותשובות"}
+      title={only === "answered" ? "שאלות שנענו" : isOwner ? "שאלות" : open.length ? "שאלות אליך" : "שאלות ותשובות"}
       icon={HelpCircle}
       actions={open.length > 0 ? <StatusChip tone="attention">{open.length} פתוחות</StatusChip> : undefined}
     >
@@ -160,7 +168,7 @@ function ForwardBox({ project, q, onDone }: { project: Project; q: ProjectMessag
       <p className="text-xs font-semibold">הנוסח שהעובד יראה (אפשר לערוך):</p>
       <Textarea rows={3} value={text} maxLength={10000} onChange={(e) => setText(e.target.value)} />
       <div className="flex flex-wrap gap-2">
-        <button className={QUIET} disabled={busy || !text.trim()} onClick={send}>
+        <button className={SEND} disabled={busy || !text.trim()} onClick={send}>
           {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Send className="h-4 w-4" />} שליחה לעובד
         </button>
         <button className={QUIET} disabled={busy} onClick={() => setText(null)}>ביטול</button>
@@ -364,7 +372,7 @@ function AnswerBox({ project, q, files, onDone }: { project: Project; q: Project
           {unit && <span className="shrink-0 text-sm font-semibold">{unit}</span>}
         </div>
         <div className="grid grid-cols-2 gap-2">
-          <button className={QUIET} disabled={busy || !text} onClick={() => answer(`${text}${unit ? ` ${unit}` : ""}`, "number_unit", { value: Number(text), unit: rawUnit })}>
+          <button className={SEND} disabled={busy || !text} onClick={() => answer(`${text}${unit ? ` ${unit}` : ""}`, "number_unit", { value: Number(text), unit: rawUnit })}>
             {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Send className="h-4 w-4" />} שליחה
           </button>
           {unknown}
@@ -378,7 +386,7 @@ function AnswerBox({ project, q, files, onDone }: { project: Project; q: Project
         placeholder={q.answer_type === "mark" ? "סמנו על התוכנית או צרפו תמונה. אפשר גם לכתוב" : "התשובה שלך"} />
       <AnswerFiles project={project} q={q} files={files} att={att} setAtt={setAtt} busy={busy} />
       <div className="grid grid-cols-2 gap-2">
-        <button className={QUIET} disabled={busy || (!text.trim() && att.length === 0)}
+        <button className={SEND} disabled={busy || (!text.trim() && att.length === 0)}
           onClick={() => answer(text, q.answer_type === "mark" || q.answer_type === "photo" ? q.answer_type : "text")}>
           {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Send className="h-4 w-4" />} שליחה
         </button>
@@ -389,10 +397,12 @@ function AnswerBox({ project, q, files, onDone }: { project: Project; q: Project
 }
 
 /** Short messages between the worker and the office (kind "note"). */
-export function NotesSection({ project, messages, onChanged }: {
+export function NotesSection({ project, messages, onChanged, isOwner = false }: {
   project: Project;
   messages: ProjectMessage[];
   onChanged: () => void;
+  /** The owner writes to the worker; a worker writes to the office. */
+  isOwner?: boolean;
 }) {
   const notes = messages.filter((m) => m.kind === "note" && m.audience === "worker");
   const [text, setText] = useState("");
@@ -426,8 +436,8 @@ export function NotesSection({ project, messages, onChanged }: {
       ))}
       {!closed && (
         <div className="space-y-2">
-          <Textarea rows={2} value={text} maxLength={10000} onChange={(e) => setText(e.target.value)} placeholder="הודעה קצרה למשרד" />
-          <button className={QUIET} disabled={busy || !text.trim()} onClick={send}>
+          <Textarea rows={2} value={text} maxLength={10000} onChange={(e) => setText(e.target.value)} placeholder={isOwner ? "הודעה קצרה לעובד" : "הודעה קצרה למשרד"} />
+          <button className={SEND} disabled={busy || !text.trim()} onClick={send}>
             {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Send className="h-4 w-4" />} שליחת הודעה
           </button>
         </div>

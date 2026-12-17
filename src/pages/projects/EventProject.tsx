@@ -30,6 +30,7 @@ import { cn } from "@/lib/utils";
 import { formOf, PLACEMENTS, type FormValue } from "./DetailsForm";
 import { EF_TITLE, EventForm, sectionsOf, type EfSection } from "./EventForm";
 import { CTA, errorText, QUIET } from "./shared";
+import { NotEntered, Rows, Unk } from "./SummaryRows";
 import { useNavigate } from "react-router-dom";
 import { savedStep, STEP_OF_SECTION, wizardSteps, wizardUrl, type StepId } from "@/lib/projects/wizard";
 import { cleanStorage, isStorage } from "@/lib/projects/storageForm";
@@ -176,9 +177,6 @@ export function EventEditor({ p, isOwner, sections, onDone, onSaved }: {
 
 // ── Summary ──────────────────────────────────────────────────
 
-const Unk = () => <span className="rounded bg-amber-100 px-1 font-semibold text-amber-900 dark:bg-amber-500/20 dark:text-amber-200">לא ידוע</span>;
-const NotEntered = () => <span className="font-normal text-red-600">לא הוזן</span>;
-
 function show(v: unknown, map?: Record<string, string>): React.ReactNode {
   if (v === undefined || v === null || v === "" || (Array.isArray(v) && v.length === 0)) return <NotEntered />;
   if (v === UNKNOWN) return <Unk />;
@@ -196,19 +194,6 @@ const SEAT: Record<string, string> = { chairs: "כיסאות", benches: "ספס�
 const PLACE_HE: Record<string, string> = { marked: "מסומן בהוראות", you_place: "המשרד ימקם", none: "לא לשרטט (החלטת המשרד)" };
 const LIC: Record<string, string> = Object.fromEntries([...LICENSING, ...STANDARDS].map((l) => [l.code, l.label]));
 
-function Rows({ rows }: { rows: [string, React.ReactNode][] }) {
-  return (
-    <dl className="space-y-2">
-      {rows.map(([k, v]) => (
-        <div key={k} className="flex gap-3 text-sm">
-          <dt className="w-32 shrink-0 text-muted-foreground">{k}</dt>
-          <dd className="min-w-0 flex-1 whitespace-pre-wrap font-semibold" dir="auto">{v}</dd>
-        </div>
-      ))}
-    </dl>
-  );
-}
-
 function dims(e: { length?: unknown; width?: unknown; height?: unknown }): React.ReactNode {
   const parts = [e.length, e.width, e.height];
   if (parts.every((x) => x === undefined)) return <NotEntered />;
@@ -216,11 +201,14 @@ function dims(e: { length?: unknown; width?: unknown; height?: unknown }): React
   return <span dir="ltr">{parts.map((x) => (typeof x === "number" ? x : x === UNKNOWN ? "?" : "–")).join(" × ")} מ'</span>;
 }
 
-export function EventSummary({ p, files, missing, canEdit, isOwner, canSeeIds, unsent, onChanged, startEditing }: {
-  p: Project; files: ProjectFile[]; missing: string[] | null; canEdit: boolean; isOwner: boolean;
+export function EventSummary({ p, missing, canEdit, isOwner, canSeeIds, onChanged, startEditing }: {
+  p: Project;
+  /** What blocks the start of work now: listed in the page's "next step" card, so it is left out of "before the final" here. */
+  missing: string[] | null;
+  canEdit: boolean; isOwner: boolean;
   /** The owner and the project's opener: they alone read and type ID numbers. */
   canSeeIds: boolean;
-  unsent: number; onChanged: () => void;
+  onChanged: () => void;
   /** Open with the whole form (a worker's new draft). */
   startEditing?: boolean;
 }) {
@@ -257,11 +245,7 @@ export function EventSummary({ p, files, missing, canEdit, isOwner, canSeeIds, u
     <>
       <ProductsBar d={d} canEdit={canEdit} onEdit={() => setEditing(["products"])} />
 
-      {(missing?.length ?? 0) > 0 || (finalList.data?.length ?? 0) > 0 ? (
-        <MissingPanels now={missing ?? []} final={finalList.data ?? []} />
-      ) : null}
-
-      {isOwner && <StartWork p={p} missing={missing} unsent={unsent} onChanged={onChanged} />}
+      <FinalMissing final={(finalList.data ?? []).filter((x) => !(missing ?? []).includes(x))} />
 
       {canEdit && <ResumeForm p={p} prominent={!!startEditing} />}
 
@@ -381,8 +365,6 @@ export function EventSummary({ p, files, missing, canEdit, isOwner, canSeeIds, u
       <Section title={EF_TITLE.notes} actions={edit("notes")}>
         <p className="whitespace-pre-wrap text-sm" dir="auto">{p.notes ?? <span className="text-muted-foreground">אין</span>}</p>
       </Section>
-
-      <FilesOverview files={files} />
     </>
   );
 }
@@ -414,28 +396,19 @@ function ProductsBar({ d, canEdit, onEdit }: { d: EventDetails; canEdit: boolean
   );
 }
 
-function MissingPanels({ now, final }: { now: string[]; final: string[] }) {
-  const later = final.filter((x) => !now.includes(x));
+/** What may wait until the final approval ("לא ידוע" is allowed meanwhile). */
+function FinalMissing({ final }: { final: string[] }) {
+  if (final.length === 0) return null;
   return (
-    <div className="space-y-2">
-      {now.length > 0 && (
-        <div className="rounded-2xl border border-amber-300 bg-amber-50 p-3 dark:border-amber-500/40 dark:bg-amber-500/10" role="status">
-          <p className="text-sm font-bold text-amber-900 dark:text-amber-200">חסר לפני שאפשר להתחיל לעבוד:</p>
-          <ul className="mt-1.5 list-disc space-y-0.5 ps-5 text-sm text-amber-900 dark:text-amber-200">{now.map((m) => <li key={m}>{m}</li>)}</ul>
-        </div>
-      )}
-      {later.length > 0 && (
-        <details className="rounded-2xl border border-border/70 bg-card p-3">
-          <summary className="cursor-pointer text-sm font-bold">חסר לפני אישור סופי ({later.length})</summary>
-          <Hint className="mt-1">אפשר להתחיל בלי אלה. "לא ידוע" מותר עכשיו, אבל צריך להשלים לפני האישור הסופי.</Hint>
-          <ul className="mt-1.5 list-disc space-y-0.5 ps-5 text-sm">{later.map((m) => <li key={m}>{m}</li>)}</ul>
-        </details>
-      )}
-    </div>
+    <details className="rounded-2xl border border-border/70 bg-card p-3">
+      <summary className="cursor-pointer text-sm font-bold">חסר לפני אישור סופי ({final.length})</summary>
+      <Hint className="mt-1">אפשר להתחיל בלי אלה. "לא ידוע" מותר עכשיו, אבל צריך להשלים לפני האישור הסופי.</Hint>
+      <ul className="mt-1.5 list-disc space-y-0.5 ps-5 text-sm">{final.map((m) => <li key={m}>{m}</li>)}</ul>
+    </details>
   );
 }
 
-/** The owner's "start of work" approval, here beside the summary; the same move as in the management panel. */
+/** The owner's "start of work" approval at the end of the wizard; the same move as in the project page's "next step" card. */
 export function StartWork({ p, missing, unsent, onChanged }: { p: Project; missing: string[] | null; unsent: number; onChanged: () => void }) {
   const [busy, setBusy] = useState(false);
   const action = ownerActions(p.status, p.status_before_hold).find((a) => a.to === "ready_for_work" && a.tone === "primary");
@@ -506,7 +479,7 @@ export function FilesOverview({ files }: { files: ProjectFile[] }) {
   const byRole = new Map<string, ProjectFile[]>();
   for (const f of files) byRole.set(f.role, [...(byRole.get(f.role) ?? []), f]);
   return (
-    <Section title="קבצים וסימונים">
+    <Section title="כל הקבצים והסימונים">
       <ul className="space-y-1.5 text-sm">
         {[...byRole.entries()].map(([role, list]) => (
           <li key={role}>
@@ -523,7 +496,7 @@ export function FilesOverview({ files }: { files: ProjectFile[] }) {
           </li>
         ))}
       </ul>
-      <Hint>הקבצים עצמם, והכלי לסימון, בחלקים "תוכנית בסיס" ו"הוראות שרטוט" למטה.</Hint>
+      <Hint>כל מה שצורף לפרויקט, ומה כבר התקבל במשרד.</Hint>
     </Section>
   );
 }

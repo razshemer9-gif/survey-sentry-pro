@@ -1,6 +1,6 @@
 /**
  * Event form v2 (owner, 7.12.2026): fields show only when they apply, several elements of a type, saving by itself,
- * the summary marks "לא ידוע" and "לא הוזן", the owner's start-of-work button, and ID numbers only to whom may see them.
+ * the summary marks "לא ידוע" and folds the empty fields away, and ID numbers only to whom may see them.
  */
 import { describe, expect, it, vi, beforeEach } from "vitest";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
@@ -99,32 +99,38 @@ describe("event form v2", () => {
     await waitFor(() => expect(screen.getByText("נשמר")).toBeTruthy());
   });
 
-  it("summary: marks unknown and not entered, shows both exit formulas and the start-of-work button to the owner", async () => {
+  it("summary: marks unknown, folds the empty fields away (grey, never red), and shows both exit formulas to the owner", async () => {
     const p = project({ form: 2, products: { plan: true, binder: true }, bar: "unknown", exits: 3 });
-    wrap(<EventSummary p={p} files={[]} missing={["יום / לילה"]} canEdit isOwner canSeeIds unsent={0} onChanged={() => undefined} />);
+    wrap(<EventSummary p={p} missing={["יום / לילה"]} canEdit isOwner canSeeIds onChanged={() => undefined} />);
     expect(screen.getByText("תוכנית בטיחות + אוגדן בטיחות")).toBeTruthy();
     expect(screen.getAllByText("לא ידוע").length).toBeGreaterThan(0);
-    expect(screen.getAllByText("לא הוזן").length).toBeGreaterThan(0);
     expect(screen.getByText("נוסחה א' (החברה):")).toBeTruthy();
-    const start = screen.getByRole("button", { name: /אישור התחלת עבודה/ });
-    expect((start as HTMLButtonElement).disabled).toBe(true);
-    expect(screen.getByText("חסר לפני שאפשר להתחיל לעבוד:")).toBeTruthy();
+    // What was entered shows; a field nobody filled waits behind one quiet line per group.
+    const event = within(screen.getByText("פרטי האירוע").closest("section")!);
+    expect(event.getByText("הרצל 1, אזור")).toBeTruthy();
+    expect(event.queryByText("לא הוזן")).toBeNull();
+    fireEvent.click(event.getByRole("button", { name: /שדות ריקים|שדה ריק אחד/ }));
+    const empty = event.getAllByText("לא הוזן");
+    expect(empty.length).toBeGreaterThan(0);
+    expect(empty.every((e) => !e.className.includes("red"))).toBe(true);
+    // The start of work and what blocks it live in the page's "next step" card, not in the summary.
+    expect(screen.queryByRole("button", { name: /אישור התחלת עבודה/ })).toBeNull();
+    expect(screen.queryByText("חסר לפני שאפשר להתחיל לעבוד:")).toBeNull();
   });
 
-  it("a worker sees no exits formulas and no start-of-work button", () => {
+  it("a worker sees no exits formulas", () => {
     const p = project({ form: 2, products: { plan: true } });
-    wrap(<EventSummary p={p} files={[]} missing={[]} canEdit={false} isOwner={false} canSeeIds={false} unsent={0} onChanged={() => undefined} />);
+    wrap(<EventSummary p={p} missing={[]} canEdit={false} isOwner={false} canSeeIds={false} onChanged={() => undefined} />);
     expect(screen.queryByText("נוסחה א' (החברה):")).toBeNull();
-    expect(screen.queryByRole("button", { name: /אישור התחלת עבודה/ })).toBeNull();
   });
 
   it("the ID number box shows only to the owner and the project's opener", async () => {
     const p = project({ form: 2, products: { binder: true } });
-    const { unmount } = wrap(<EventSummary p={p} files={[]} missing={[]} canEdit isOwner={false} canSeeIds={false} unsent={0} onChanged={() => undefined} />);
+    const { unmount } = wrap(<EventSummary p={p} missing={[]} canEdit isOwner={false} canSeeIds={false} onChanged={() => undefined} />);
     fireEvent.click(within(screen.getByText("בעלי תפקידים").closest("section")!).getByText("עריכה"));
     expect(screen.queryByText('ת"ז / ח"פ')).toBeNull();
     unmount();
-    wrap(<EventSummary p={p} files={[]} missing={[]} canEdit isOwner={false} canSeeIds unsent={0} onChanged={() => undefined} />);
+    wrap(<EventSummary p={p} missing={[]} canEdit isOwner={false} canSeeIds onChanged={() => undefined} />);
     fireEvent.click(within(screen.getByText("בעלי תפקידים").closest("section")!).getByText("עריכה"));
     expect(screen.getAllByText('ת"ז / ח"פ').length).toBe(2);
   });

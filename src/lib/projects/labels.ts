@@ -29,14 +29,78 @@ export const OWNER_STATUS: Record<ProjectStatus, string> = {
 /** Statuses that need the owner to act. */
 export const OWNER_ATTENTION: ProjectStatus[] = ["submitted", "waiting_answers", "in_review", "awaiting_signoff"];
 
-export type OwnerFilter = "attention" | "active" | "done" | "all";
+/** Before drawing starts, the list of missing details matters; after, it is history. */
+export const BEFORE_DRAWING: ProjectStatus[] = ["draft", "submitted", "waiting_answers", "on_hold"];
 
-export function matchesFilter(s: ProjectStatus, f: OwnerFilter): boolean {
-  if (f === "all") return true;
-  if (f === "attention") return OWNER_ATTENTION.includes(s);
-  if (f === "done") return ["approved", "delivered", "closed", "cancelled"].includes(s);
-  return !["approved", "delivered", "closed", "cancelled"].includes(s);
+/** What each kind of project is called (the code's prefix says the same: EV, ST, BL). */
+export const TYPE_LABEL: Record<string, string> = {
+  mass_event: "אירוע המוני", storage: "מערכת אגירה", business_license: "רישוי עסקים",
+};
+
+/**
+ * Whose move it is: the owner's list is folded by it, so "what waits for me" is one glance.
+ * `mine` is exactly OWNER_ATTENTION; nothing here opens or closes a move (the database does).
+ */
+export type Turn = "mine" | "office" | "worker" | "hold" | "done";
+
+export function ownerTurn(s: ProjectStatus): Turn {
+  if (OWNER_ATTENTION.includes(s)) return "mine";
+  if (s === "draft") return "worker";
+  if (s === "on_hold") return "hold";
+  if (["approved", "delivered", "closed", "cancelled"].includes(s)) return "done";
+  return "office";
 }
+
+/** One short line for a list row: what the owner has to do, or where the project stands. */
+export function ownerRowLabel(s: ProjectStatus, round: number): string {
+  switch (s) {
+    case "submitted": return "לאשר התחלת עבודה";
+    case "waiting_answers": return "לענות על שאלות";
+    case "in_review": return "לבדוק גרסה";
+    case "awaiting_signoff": return "לאשר קבצים סופיים";
+    case "ready_for_work": return "ממתין למחשב המשרד";
+    case "in_work": return "בעבודה";
+    case "corrections": return round > 0 ? `בתיקון · סבב ${round}` : "בתיקון";
+    case "final_requested": return "מפיק קבצים סופיים";
+    case "draft": return "טיוטה";
+    default: return OWNER_STATUS[s];
+  }
+}
+
+/**
+ * The stages a project goes through, for the line of dots under its status. The owner sees five; a worker sees
+ * four, and his are read from the label the database gave him (never from the full status).
+ */
+export const OWNER_STAGES = ["בקשה", "שרטוט", "בדיקה", "סופי", "נמסר"];
+export const WORKER_STAGES = ["בקשה", "הכנה", "בדיקה", "מסירה"];
+
+/** The stage a status is at (0-based); `done` when the whole line is behind it. -1: no place on the line. */
+export function ownerStage(s: ProjectStatus, beforeHold: string | null): { at: number; done: boolean } {
+  const of = (x: string): number => {
+    if (x === "draft" || x === "submitted") return 0;
+    if (["ready_for_work", "in_work", "waiting_answers", "corrections"].includes(x)) return 1;
+    if (x === "in_review") return 2;
+    if (["final_requested", "awaiting_signoff", "approved"].includes(x)) return 3;
+    if (x === "delivered" || x === "closed") return 4;
+    return -1;
+  };
+  if (s === "on_hold") return { at: beforeHold ? of(beforeHold) : -1, done: false };
+  return { at: of(s), done: s === "delivered" || s === "closed" };
+}
+
+export function workerStage(label: string | null | undefined): { at: number; done: boolean } {
+  switch (label) {
+    case "טיוטה": case "נשלח לבדיקה": return { at: 0, done: false };
+    case "בהכנה": case "יש שאלות אליך": case "בטיפול המשרד": case "בתיקון": return { at: 1, done: false };
+    case "בבדיקה מקצועית": return { at: 2, done: false };
+    case "בהכנה למסירה": case "מוכן למסירה": return { at: 3, done: false };
+    case "נמסר": return { at: 3, done: true };
+    default: return { at: -1, done: false };
+  }
+}
+
+/** Labels of the database's `worker_label` that mean "your move". */
+export const WORKER_MINE = ["טיוטה", "יש שאלות אליך"];
 
 export interface OwnerAction {
   to: ProjectStatus;
@@ -163,6 +227,22 @@ export function shortDate(iso: string | null): string {
   const d = new Date(iso.length === 10 ? iso + "T00:00:00" : iso);
   if (Number.isNaN(d.getTime())) return "לא ידוע";
   return d.toLocaleDateString("he-IL", { day: "2-digit", month: "2-digit", year: "numeric" });
+}
+
+/** "לפני 5 דק'" for a list line: how long since the project last changed. */
+export function ago(iso: string | null, now = Date.now()): string {
+  if (!iso) return "";
+  const t = new Date(iso).getTime();
+  if (Number.isNaN(t)) return "";
+  const min = Math.max(0, Math.round((now - t) / 60000));
+  if (min < 1) return "עכשיו";
+  if (min < 60) return `לפני ${min} דק'`;
+  const h = Math.round(min / 60);
+  if (h < 24) return `לפני ${h} שע'`;
+  const d = Math.round(h / 24);
+  if (d === 1) return "אתמול";
+  if (d < 30) return `לפני ${d} ימים`;
+  return shortDate(iso);
 }
 
 export function fileSize(n: number): string {
