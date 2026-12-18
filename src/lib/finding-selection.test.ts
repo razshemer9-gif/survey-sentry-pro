@@ -8,10 +8,11 @@ const item = (id: string, extra: Partial<ChecklistItem> = {}): ChecklistItem => 
 });
 
 describe("finding selection — סקר נגישות מתו\"ס ושירות", () => {
-  it("applies to the accessibility survey only", () => {
+  it("applies to the accessibility and education surveys only", () => {
     expect(usesFindingSelection("accessibility")).toBe(true);
     expect(usesFindingSelection(undefined)).toBe(true); // reports from before types
-    expect(usesFindingSelection("education_safety")).toBe(false);
+    expect(usesFindingSelection("education_safety")).toBe(true);
+    expect(usesFindingSelection("welfare_inspection")).toBe(false);
     expect(usesFindingSelection("general_safety")).toBe(false);
     expect(usesFindingSelection("bus_stop_accessibility")).toBe(false);
   });
@@ -28,7 +29,7 @@ describe("finding selection — סקר נגישות מתו\"ס ושירות", ()
   });
 
   it("leaves the other report types as they were", () => {
-    for (const type of ["education_safety", "general_safety", "welfare_inspection", "element_stability", "bus_stop_accessibility", "safety_controller"] as const) {
+    for (const type of ["general_safety", "welfare_inspection", "element_stability", "bus_stop_accessibility", "safety_controller"] as const) {
       expect(newReport(type).items.every((it) => it.included === undefined)).toBe(true);
     }
   });
@@ -60,7 +61,20 @@ describe("finding selection — סקר נגישות מתו\"ס ושירות", ()
   });
 
   it("never drops a finding of another report type", () => {
-    const report = { ...newReport("education_safety"), items: [item("a", { included: false })] };
+    const report = { ...newReport("general_safety"), items: [item("a", { included: false })] };
     expect(printedReport(report)).toBe(report);
+  });
+
+  it("a new education survey opens on its standing list, every finding switched off", () => {
+    const r = newReport("education_safety");
+    expect(r.items).toHaveLength(16);
+    expect(r.items.every((it) => it.included === false)).toBe(true);
+    const fingers = r.items.find((it) => it.clause === "5.21");
+    expect(fingers).toMatchObject({ title: "דלתות", notes: "מגיני אצבעות" });
+  });
+
+  it("prints only the education findings switched on", () => {
+    const report = { ...newReport("education_safety"), items: [item("a", { included: false }), item("b", { included: true })] };
+    expect(printedReport(report).items.map((it) => it.id)).toEqual(["b"]);
   });
 });

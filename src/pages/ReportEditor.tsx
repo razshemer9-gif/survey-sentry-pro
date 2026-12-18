@@ -46,6 +46,7 @@ import { RONIT_APPROVAL_STATUS_LABELS, RONIT_ELECTRICIAN_TOPIC, RONIT_GAS_TOPIC,
 import { form8HasSeats, withForm8Attendance, withForm8HasSeats, withForm8Requirement } from "@/lib/form8-derived";
 import { accessibilityScopeOf, accessibilityScopeLabel, scopeChecks, scopeFromChecks } from "@/lib/accessibility-scope";
 import { STANDARDS_DATA } from "@/lib/standards-data";
+import { eduFindingLabel } from "@/lib/edu-findings";
 import { reportIdentitySync } from "@/lib/report-identity";
 import { settingsAccountFor } from "@/lib/report-author-settings";
 import { getReport, loadCompanySafetyClauses, loadUserSettings, loadUserSettingsResult, saveCompanySafetyClauses, saveReferencePhotos, saveReport } from "@/lib/storage";
@@ -467,13 +468,19 @@ export default function ReportEditor() {
     editReport((r) => (r ? { ...r, ...patch } : r));
   };
 
+  /** An education finding not yet ticked is ticked by whatever is written into it. */
+  const filledIn = (r: SurveyReport, it: ChecklistItem): ChecklistItem =>
+    r.surveyType === "education_safety" && it.included === false ? { ...it, included: true } : it;
+
   const updateItem = (itemId: string, patch: Partial<ChecklistItem>) => {
     editReport((r) => {
       if (!r) return r;
       const items = r.items.map((it) => {
         if (it.id !== itemId) return it;
         const updated = { ...it, ...patch };
-        return updated;
+        // An education finding filled in is a finding in the report: writing
+        // in it ticks its box (owner, 18.12.2026). Only the box takes it out.
+        return "included" in patch ? updated : filledIn(r, updated);
       });
       return { ...r, items };
     });
@@ -510,7 +517,7 @@ export default function ReportEditor() {
     editReport((r) => {
       if (!r) return r;
       const items = r.items.map((it) =>
-        it.id === itemId ? { ...it, ...appendItemPhotosPatch(it, urls, large) } : it,
+        it.id === itemId ? filledIn(r, { ...it, ...appendItemPhotosPatch(it, urls, large) }) : it,
       );
       return { ...r, items };
     });
@@ -764,7 +771,16 @@ export default function ReportEditor() {
     .filter((i) => i.includeInCost)
     .reduce((s, i) => s + (Number(i.estimatedCost) || 0) * (i.quantity ?? 1), 0);
 
-  const isAccessibilityReport = !report.surveyType || report.surveyType === "accessibility";
+  // The types whose findings are a standing list, each switched on or off
+  // for this report: the accessibility survey and the education survey
+  // (lib/finding-selection).
+  const isAccessibilityReport = usesFindingSelection(report.surveyType);
+  const isEduReport = report.surveyType === "education_safety";
+  /** A finding's name in the list. An education finding is named the way the
+   *  owner's list words it — "5.21 מגיני אצבעות - דלתות" — since its title
+   *  alone is only the area, which several findings share. */
+  const findingName = (it: ChecklistItem) =>
+    (isEduReport ? eduFindingLabel(it) : it.title) || "ממצא ללא כותרת";
   const findingTerms = searchTerms(findingQuery);
   const matchingCount = findingTerms.length
     ? report.items.filter((it) => findingMatches(it, findingTerms)).length
@@ -1869,6 +1885,11 @@ export default function ReportEditor() {
             // anything to fill in; the box beside the name decides that, and
             // nothing else does.
             const inReport = !selectable || included;
+            // An education finding opens onto its fields even before its box
+            // is ticked — photos and text go straight in, and filling one in
+            // ticks it (owner, 18.12.2026). An accessibility finding still
+            // waits for its box.
+            const fillable = inReport || isEduReport;
             const hasMore = opensTo(item);
             const open = hasMore && openItems.has(item.id);
             const summary = item.fieldNotes?.trim() || (fieldPhotos.length ? "" : "טרם מולא");
@@ -1902,7 +1923,7 @@ export default function ReportEditor() {
                           if (e.target.checked) setItemOpen(item.id, true);
                         }}
                         className="h-5 w-5 shrink-0 accent-primary"
-                        aria-label={`כלול בדוח: ${item.title || "ממצא ללא כותרת"}`}
+                        aria-label={`כלול בדוח: ${findingName(item)}`}
                       />
                       {included && <span className="finding-number"><span className="sr-only">ממצא </span>{printedNumber}</span>}
                     </label>
@@ -1919,10 +1940,10 @@ export default function ReportEditor() {
                         onClick={() => setItemOpen(item.id, !open)}
                         className="min-h-[44px] min-w-0 flex-1 py-1 text-start text-sm font-bold leading-snug text-foreground"
                       >
-                        {item.title || "ממצא ללא כותרת"}
+                        {findingName(item)}
                       </button>
                     ) : (
-                      <span className="min-w-0 flex-1 py-1 text-sm font-bold leading-snug text-foreground">{item.title || "ממצא ללא כותרת"}</span>
+                      <span className="min-w-0 flex-1 py-1 text-sm font-bold leading-snug text-foreground">{findingName(item)}</span>
                     )}
                     </>
                   ) : (
@@ -1947,7 +1968,7 @@ export default function ReportEditor() {
                   </div>
                   {selectable && !included ? null : !open ? (
                     <button type="button" onClick={() => setItemOpen(item.id, true)} className="block w-full text-start">
-                      <span className="block font-bold text-sm text-foreground leading-snug">{item.title || "ממצא ללא כותרת"}</span>
+                      <span className="block font-bold text-sm text-foreground leading-snug">{findingName(item)}</span>
                       {(summary || fieldPhotos.length > 0) && (
                         <span className="mt-1 flex items-center gap-3 text-xs text-muted-foreground">
                           {fieldPhotos.length > 0 && (
@@ -1972,7 +1993,7 @@ export default function ReportEditor() {
                   )}
                   {open && item.notes && (
                     <div className="mt-2 rounded-lg bg-background/70 px-2.5 py-1.5 text-xs text-foreground/80 leading-relaxed">
-                      <span className="font-semibold text-foreground">ממצא: </span>{item.notes}
+                      <span className="font-semibold text-foreground">{isEduReport ? "הדרישה" : "ממצא"}: </span>{item.notes}
                     </div>
                   )}
                   {/* The solution arrives from the template, but it is what
@@ -1981,7 +2002,7 @@ export default function ReportEditor() {
                   {/* On a finding not switched on, an empty solution box is
                       only a box; one the template filled in is still shown,
                       and stays while it is being rewritten from nothing. */}
-                  {open && (inReport || !!item.suggestedCorrection || solutionEdited === item.id) && (
+                  {open && (fillable || !!item.suggestedCorrection || solutionEdited === item.id) && (
                   <div className="mt-1.5 rounded-lg bg-primary/5 border border-primary/15 px-2.5 py-1.5">
                     <FieldLabel className="mb-0.5 text-primary">פתרון</FieldLabel>
                     <AutoTextarea
@@ -2012,7 +2033,7 @@ export default function ReportEditor() {
                 {/* A finding not switched on has nothing to fill in yet. What
                     was already filled in is kept, and shown again once it is
                     switched back on. */}
-                {inReport && open && (
+                {fillable && open && (
                 <div className="px-4 py-3 space-y-3">
                   {/* A finding can carry as many photos as the consultant
                       took of it. Append mode: each one joins the others. */}

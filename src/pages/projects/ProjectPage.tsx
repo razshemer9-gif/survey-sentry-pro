@@ -12,7 +12,7 @@
 import { useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { ClipboardList, HelpCircle, Info, Loader2, Map as MapIcon, MessageSquare, PenLine, Pencil, RefreshCw, Send, Upload, XCircle } from "lucide-react";
+import { ClipboardList, HelpCircle, Info, Loader2, Map as MapIcon, MapPinned, MessageSquare, PenLine, Pencil, RefreshCw, Send, Upload, XCircle } from "lucide-react";
 import { toast } from "sonner";
 import { AppShell } from "@/components/AppShell";
 import { Hint, PageHeader, Section } from "@/components/ds";
@@ -35,6 +35,7 @@ import { BusinessSummary } from "./BusinessForm";
 import { isBusiness } from "@/lib/projects/businessForm";
 import { HeaderMenu, MissingBox, NextStep, StatusCard, TileGrid, type MenuItem, type Tile } from "./ProjectLayout";
 import { CTA, errorText, Problem, QUIET, SEND, Spinner, useProjectsAccess } from "./shared";
+import { SiteMapper } from "./SiteMapper";
 
 export default function ProjectPage() {
   const { id = "" } = useParams();
@@ -58,6 +59,7 @@ export default function ProjectPage() {
   });
 
   const [textDirty, setTextDirty] = useState(false);
+  const [mapOpen, setMapOpen] = useState(false);
 
   const refresh = () => {
     void qc.invalidateQueries({ queryKey: ["projects"] });
@@ -87,7 +89,17 @@ export default function ProjectPage() {
 
   // The parts both readers see. Each is built once and stays mounted inside its (folded) tile.
   const details = <DetailsPanel p={p} missing={missingList} canEdit={canEdit} isOwner={isOwner} isRequester={isRequester} onChanged={refresh} />;
-  const base = <BaseSection project={p} files={fileList} canAdd={canAddFiles} onChanged={refresh} />;
+  // The site map (owner, 18.12.2026): its photo and marks join the base plan, so it opens from the files' tile.
+  const base = (
+    <>
+      {canAddFiles && (
+        <button className={CTA} onClick={() => setMapOpen(true)}>
+          <MapPinned className="h-5 w-5" /> מפת האתר: מיקום וסימון על תצלום
+        </button>
+      )}
+      <BaseSection project={p} files={fileList} canAdd={canAddFiles} onChanged={refresh} />
+    </>
+  );
   const instructions = (
     <>
       <InstructionsSection project={p} files={fileList} canAdd={canAddFiles} canEditText={canEdit} onChanged={refresh} onTextDirty={setTextDirty} />
@@ -113,6 +125,8 @@ export default function ProjectPage() {
           panels={{ details, base, instructions, send: <>{send}{overview}</>, notes }}
         />
       )}
+      {/* Full screen, outside the tiles: a folded tile must never hide it. */}
+      {mapOpen && <SiteMapper project={p} userId={user?.id} onClose={() => setMapOpen(false)} onSaved={refresh} />}
     </AppShell>
   );
 }
