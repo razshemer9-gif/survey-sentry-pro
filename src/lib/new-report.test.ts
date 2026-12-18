@@ -23,7 +23,7 @@ describe("newReport", () => {
   });
 
   it("opens a safety survey on one empty finding, to be written on site", () => {
-    for (const t of ["general_safety", "education_safety", "welfare_inspection", "element_stability"] as SurveyType[]) {
+    for (const t of ["general_safety", "welfare_inspection", "element_stability"] as SurveyType[]) {
       const r = newReport(t);
       expect(r.items.length, t).toBe(1);
       expect(r.items[0].title, t).toBe("");

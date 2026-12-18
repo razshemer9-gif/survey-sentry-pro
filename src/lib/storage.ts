@@ -10,6 +10,7 @@ import {
   SurveyType,
 } from "./types";
 import { startUnselected, usesFindingSelection } from "./finding-selection";
+import { eduFindingItems } from "./edu-findings";
 import { pickSavedList, SavedListRow, savedListToItems, TYPES_WITH_SAVED_START } from "./starting-items";
 import { AccessibilityRequirement } from "./standards-types";
 import { supabase } from "./supabase";
@@ -320,8 +321,11 @@ export function newReport(
     ? savedItems
     // Safety surveys are written from what the inspector finds on site, so
     // they open on one empty finding rather than a list to work through.
+    // The education survey opens on its standing list (lib/edu-findings).
+    : surveyType === "education_safety"
+    ? eduFindingItems()
     : surveyType === "general_safety"
-    || surveyType === "education_safety" || surveyType === "welfare_inspection" || surveyType === "element_stability"
+    || surveyType === "welfare_inspection" || surveyType === "element_stability"
     ? [{
         id: uuid(),
         title: "",

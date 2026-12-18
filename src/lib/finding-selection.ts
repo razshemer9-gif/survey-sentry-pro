@@ -9,12 +9,15 @@ import { ChecklistItem, SurveyReport, SurveyType } from "./types";
  * checkbox instead: a new report opens with all of them off, and only the
  * ones switched on are printed, numbered and costed.
  *
+ * The סקר בטיחות מוסדות חינוך works the same way, on its own standing list
+ * (lib/edu-findings, owner, 18.12.2026).
+ *
  * `included` is written only by this flow. A finding that does not carry it
  * — every finding of every report written before the checkbox, and every
  * finding of the other report types — is in the report, exactly as before.
  */
 export function usesFindingSelection(surveyType: SurveyType | undefined): boolean {
-  return !surveyType || surveyType === "accessibility";
+  return !surveyType || surveyType === "accessibility" || surveyType === "education_safety";
 }
 
 /** Whether the finding is part of the report. Only an explicit "off" leaves it out. */

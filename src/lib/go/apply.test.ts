@@ -132,7 +132,8 @@ describe("applying", () => {
 
   it("writes cost on an education survey and status on element stability", () => {
     const edu = report("education_safety");
-    const e = applyProposals(edu, toProposals(result([f({ cost: 1200 })]), edu), "d").report.items[0];
+    // An education survey opens on its standing list; the new finding joins its end.
+    const e = applyProposals(edu, toProposals(result([f({ cost: 1200 })]), edu), "d").report.items.at(-1)!;
     expect(e.estimatedCost).toBe(1200);
     expect(e.includeInCost).toBe(true);
 
