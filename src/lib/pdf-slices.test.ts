@@ -313,10 +313,29 @@ describe("frames a page break cuts through", () => {
     expect(openFrames([table], 900, 1800)).toEqual({ top: [table], bottom: [] });
   });
 
-  it("leaves alone a frame that only touches the cut — its own rule is there", () => {
+  it("leaves alone a frame that is on the other side of the cut", () => {
     expect(openFrames([table], 0, 100)).toEqual({ top: [], bottom: [] });
     expect(openFrames([table], 1500, 2000)).toEqual({ top: [], bottom: [] });
-    expect(openFrames([table], 0, 1501).bottom).toEqual([]);
+    expect(openFrames([table], 0, 1600).bottom).toEqual([]);
+    expect(openFrames([table], 0, 50).bottom).toEqual([]);
+  });
+
+  it("draws again the rule of a table that ends right at the cut, which the cut may have taken", () => {
+    // The last row's rule lies across the cut (1500.47 against 1500).
+    expect(openFrames([{ ...table, bottom: 1500.47 }], 0, 1500).bottom).toHaveLength(1);
+    expect(openFrames([table], 0, 1500).bottom).toHaveLength(1);
+    expect(openFrames([table], 0, 1501).bottom).toHaveLength(1);
+    // And the first row's on the sheet that follows.
+    expect(openFrames([table], 100, 900).top).toHaveLength(1);
+    expect(openFrames([table], 99.6, 900).top).toHaveLength(1);
+  });
+
+  it("does not add a rule a frame never had", () => {
+    const sides: FrameBox = { ...table, ruledTop: false, ruledBottom: false };
+    expect(openFrames([sides], 0, 1500).bottom).toEqual([]);
+    expect(openFrames([sides], 100, 900).top).toEqual([]);
+    // A cut through it still closes it.
+    expect(openFrames([sides], 0, 900).bottom).toEqual([sides]);
   });
 
   it("draws the outer frame last, over a cell inside it", () => {

@@ -320,11 +320,16 @@ export async function generateReportPdf(
     const r = el.getBoundingClientRect();
     if (r.height < 8 || r.width < 40) continue;
     const cs = getComputedStyle(el);
-    let rule: { color: string; width: number } | null = null;
+    let rule: { color: string; width: number; ruledTop?: boolean; ruledBottom?: boolean } | null = null;
     const lw = parseFloat(cs.borderLeftWidth) || 0;
     const rw = parseFloat(cs.borderRightWidth) || 0;
     if (lw > 0 && rw > 0 && cs.borderLeftStyle !== "none" && cs.borderRightStyle !== "none") {
-      rule = { color: cs.borderLeftColor, width: lw };
+      const ruled = (w: string, st: string) => (parseFloat(w) || 0) > 0 && st !== "none";
+      rule = {
+        color: cs.borderLeftColor, width: lw,
+        ruledTop: ruled(cs.borderTopWidth, cs.borderTopStyle),
+        ruledBottom: ruled(cs.borderBottomWidth, cs.borderBottomStyle),
+      };
     } else if (el.tagName === "TABLE") {
       // A table drawn by its cells' borders rather than its own.
       const cell = el.querySelector<HTMLElement>("td, th");
