@@ -298,19 +298,37 @@ export interface FrameBox extends NoBreakCard {
   /** The colour and the width (CSS px) of the frame's own rule. */
   color: string;
   width: number;
+  /** Whether the frame draws a rule of its own along its top and its bottom
+   *  (a table's cells do; a panel ruled only down its sides does not).
+   *  Unknown counts as yes. */
+  ruledTop?: boolean;
+  ruledBottom?: boolean;
 }
 
 /**
- * The frames a slice leaves open: those that began on an earlier sheet
- * (`top`) and those that go on to a later one (`bottom`). A frame that only
- * touches the cut, to within `slack`, is not open — its own rule is there.
+ * The rules a sheet must draw at its head (`top`) and at its foot (`bottom`):
+ * every frame the cut goes through, which would otherwise be left open, and
+ * every ruled frame that ends right at the cut.
+ *
+ * The second kind was once left alone, on the grounds that its own rule is
+ * there. It is not always: the cut is placed on a whole pixel, and the 1px
+ * rule under a table's last row lies across that pixel — part of it goes to
+ * the next sheet, and on a phone, which lays the page out again to capture
+ * it, the whole of it can. The table then printed with its side rules running
+ * out into nothing (owner, 18.12.2026 — an education survey). Drawing the rule
+ * again where it already is costs nothing.
+ *
  * Narrowest first, so that an outer frame's line is drawn over an inner one's.
  */
 export function openFrames(frames: FrameBox[], sliceTop: number, sliceBottom: number, slack = 2): { top: FrameBox[]; bottom: FrameBox[] } {
   const byWidth = (a: FrameBox, b: FrameBox) => (a.right - a.left) - (b.right - b.left);
-  const crosses = (f: FrameBox, y: number) => f.top < y - slack && f.bottom > y + slack;
+  // On this sheet, and still there at its foot (or already there at its head).
+  const atFoot = (f: FrameBox, y: number) =>
+    f.top < y - slack && (f.bottom > y + slack || (f.bottom >= y - 1 && f.ruledBottom !== false));
+  const atHead = (f: FrameBox, y: number) =>
+    f.bottom > y + slack && (f.top < y - slack || (f.top <= y + 1 && f.ruledTop !== false));
   return {
-    top: frames.filter((f) => crosses(f, sliceTop)).sort(byWidth),
-    bottom: frames.filter((f) => crosses(f, sliceBottom)).sort(byWidth),
+    top: frames.filter((f) => atHead(f, sliceTop)).sort(byWidth),
+    bottom: frames.filter((f) => atFoot(f, sliceBottom)).sort(byWidth),
   };
 }
