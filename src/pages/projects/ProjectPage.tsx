@@ -13,7 +13,7 @@
 import { useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { ClipboardCheck, Info, Loader2, Pencil, RefreshCw, Send } from "lucide-react";
+import { ClipboardCheck, Info, Loader2, MapPinned, Pencil, RefreshCw, Send } from "lucide-react";
 import { toast } from "sonner";
 import { AppShell } from "@/components/AppShell";
 import { Hint, PageHeader, Section } from "@/components/ds";
@@ -35,6 +35,7 @@ import { isStorage } from "@/lib/projects/storageForm";
 import { BusinessSummary } from "./BusinessForm";
 import { isBusiness } from "@/lib/projects/businessForm";
 import { CTA, DANGER, errorText, Problem, QUIET, Spinner, StatusChip, useProjectsAccess } from "./shared";
+import { SiteMapper } from "./SiteMapper";
 
 /** Before drawing starts, the list matters; after, it is history. */
 const BEFORE_DRAWING: Project["status"][] = ["draft", "submitted", "waiting_answers", "on_hold"];
@@ -61,6 +62,7 @@ export default function ProjectPage() {
   });
 
   const [textDirty, setTextDirty] = useState(false);
+  const [mapOpen, setMapOpen] = useState(false);
 
   const refresh = () => {
     void qc.invalidateQueries({ queryKey: ["projects"] });
@@ -139,6 +141,13 @@ export default function ProjectPage() {
             ) : (
               <DetailsSection p={p} canEdit={canEdit} isOwner={isOwner} onSaved={refresh} />
             )}
+
+            {canAddFiles && (
+              <button className={CTA} onClick={() => setMapOpen(true)}>
+                <MapPinned className="h-5 w-5" /> מפת האתר: מיקום וסימון על תצלום
+              </button>
+            )}
+            {mapOpen && <SiteMapper project={p} userId={user?.id} onClose={() => setMapOpen(false)} onSaved={refresh} />}
 
             <BaseSection project={p} files={fileList} canAdd={canAddFiles} onChanged={refresh} />
 
