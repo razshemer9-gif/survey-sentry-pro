@@ -1,6 +1,7 @@
 /**
- * The owner's "next step" card (owner, 16.12.2026): one filled button for what moves the project on, what holds a
- * button back written beside it, hold and cancel away in the header's menu, and one clear "send" when writing.
+ * The owner's "next step" (owner, 16.12.2026; inside the status card since 18.12.2026): one filled button for what
+ * moves the project on, what holds a button back written beside it, hold and cancel away in the header's menu, and
+ * one clear "send" when writing.
  *
  * "Continue with the answers" may carry free corrections the owner noticed on the way (owner, 15.12.2026):
  * optional; with none it just continues; with some, each goes out as a correction after the move.
@@ -49,7 +50,7 @@ describe("continue with the answers + free corrections", () => {
   it("continues with no correction when none is written", async () => {
     show();
     fireEvent.click(screen.getByText("המשך עם התשובות"));
-    expect(screen.getByText(/ראית עוד משהו לתקן/)).toBeTruthy();
+    expect(screen.getByText(/עוד משהו לתקן\? לא חובה/)).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "המשך" }));
     await waitFor(() => expect(api.setStatus).toHaveBeenCalledWith(project, "ready_for_work", undefined));
     expect(api.postMessage).not.toHaveBeenCalled();
@@ -113,6 +114,13 @@ describe("the next step card", () => {
     expect((screen.getByRole("button", { name: /אישור התחלת עבודה/ }) as HTMLButtonElement).disabled).toBe(false);
   });
 
+  it("a final move closed by an open blocking question says why, under its button", () => {
+    const q = { id: "q3", kind: "question", ref_code: "Q3", blocking: true, status: "open", audience: "owner", body: "?" } as unknown as ProjectMessage;
+    show([q]);
+    expect((screen.getByRole("button", { name: "הגרסה תקינה: להפיק קבצים סופיים" }) as HTMLButtonElement).disabled).toBe(true);
+    expect(screen.getByText(/נפתח אחרי מענה על השאלה הפתוחה/).textContent).toMatch(/Q3/);
+  });
+
   it("an approved job with Shemer CAD off says it will not start by itself", async () => {
     show([], { project: { ...project, status: "ready_for_work" } as Project });
     expect(await screen.findByText(/Shemer CAD כבוי/)).toBeTruthy();
@@ -121,7 +129,6 @@ describe("the next step card", () => {
   it("a cancelled project offers nothing to press", () => {
     show([], { project: { ...project, status: "cancelled" } as Project });
     expect(screen.getByText(/נשאר לקריאה בלבד/)).toBeTruthy();
-    expect(screen.getByText("מה קורה עכשיו")).toBeTruthy();
     expect(screen.queryAllByRole("button").length).toBe(0);
   });
 });

@@ -1,9 +1,8 @@
 /**
- * Opening a project: its type (a mass event or a storage system, owner 9.12.2026), the name, and
- * for an event what is ordered (a plan, a binder or both; nothing is pre-chosen). A storage
- * project is a plan only. The rest of the form is filled on the
- * project's own page, where every change saves itself. The project starts as
- * a draft, so the worker can add files and only then send it.
+ * Opening a project, in one card (owner, 18.12.2026: less text): its type (a mass event, a storage system or a
+ * business licence), the name, and for an event what is ordered (a plan, a binder or both; nothing is pre-chosen).
+ * Storage and business licence are a plan only. Then straight into the form, where every change saves itself. The
+ * project starts as a draft, so the worker can add files and only then send it.
  */
 import { useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
@@ -11,7 +10,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { BatteryCharging, Building2, Loader2, PartyPopper } from "lucide-react";
 import { toast } from "sonner";
 import { AppShell } from "@/components/AppShell";
-import { Check, Field, Hint, PageHeader, Section } from "@/components/ds";
+import { Check, Field, PageHeader } from "@/components/ds";
 import { Input } from "@/components/ui/input";
 import { BUSINESS, createProject, MASS_EVENT, setDetails, STORAGE } from "@/lib/projects/api";
 import { uuid } from "@/lib/projects/files";
@@ -102,8 +101,8 @@ export default function NewProject() {
         )}
         {access.data?.canCreate && (
           <>
-            <Section title="סוג הפרויקט" icon={storage ? BatteryCharging : business ? Building2 : PartyPopper}>
-              <div className="grid grid-cols-2 gap-2" role="radiogroup" aria-label="סוג הפרויקט">
+            <section className="ds-section space-y-4 p-4">
+              <div className="grid grid-cols-3 gap-2" role="radiogroup" aria-label="סוג הפרויקט">
                 {KINDS.map((k) => (
                   <button
                     key={k.type}
@@ -112,37 +111,30 @@ export default function NewProject() {
                     aria-checked={d.type === k.type}
                     onClick={() => pickType(k.type)}
                     className={cn(
-                      "flex min-h-[3.25rem] items-center gap-2 rounded-2xl border-2 px-3 py-3 text-start text-[15px] font-bold transition-colors",
-                      d.type === k.type ? "border-primary bg-primary/5" : "border-border bg-card text-muted-foreground",
+                      "flex min-h-[4.5rem] flex-col items-center justify-center gap-1.5 rounded-2xl border-2 px-1 py-2 text-center text-[13px] font-bold leading-tight transition-colors",
+                      d.type === k.type ? "border-primary bg-primary/5 text-foreground" : "border-border bg-card text-muted-foreground",
                     )}
                   >
                     <k.icon className="h-5 w-5 shrink-0" /> {k.label}
                   </button>
                 ))}
               </div>
-            </Section>
-            <Section title="פתיחה">
               <Field label={storage ? "שם האתר" : business ? "שם העסק" : "שם האירוע"}>
                 <Input value={d.title} maxLength={200} onChange={(e) => setD({ ...d, title: e.target.value })}
                   placeholder={storage ? 'למשל: מתנ"ס נינה, הרצליה' : business ? "למשל: היכל התרבות קריית משה, רחובות" : "למשל: פסטיבל קיץ בפארק"} />
               </Field>
-              {planOnly ? (
-                <Hint>{storage ? "מזמינים תוכנית בטיחות למערכת אגירה." : "מזמינים תוכנית בטיחות לרישוי עסקים."}</Hint>
-              ) : (
-                <Field label="מה מזמינים?" hint="אפשר את שניהם. אז התוכנית והאוגדן נבדקים יחד.">
+              {!planOnly && (
+                <Field label="מה מזמינים?">
                   <div className="grid grid-cols-2 gap-2">
                     <Check variant="tile" checked={d.plan} onChange={(on) => setD({ ...d, plan: on })}>תוכנית בטיחות</Check>
                     <Check variant="tile" checked={d.binder} onChange={(on) => setD({ ...d, binder: on })}>אוגדן בטיחות</Check>
                   </div>
                 </Field>
               )}
-            </Section>
+            </section>
             <button className={CTA} onClick={create} disabled={busy}>
-              {busy && <Loader2 className="h-5 w-5 animate-spin" />} פתיחת הפרויקט
+              {busy && <Loader2 className="h-5 w-5 animate-spin" />} פתיחה ומילוי הטופס
             </button>
-            <Hint className="text-center">
-              הפרויקט נשמר כטיוטה. אחר כך ממלאים את הטופס מסך אחרי מסך (כל שינוי נשמר לבד), מוסיפים קבצים ושולחים לבדיקה.
-            </Hint>
           </>
         )}
       </div>

@@ -78,7 +78,7 @@ describe("storage project", () => {
     fireEvent.click(screen.getByRole("radio", { name: /מערכת אגירה/ }));
     expect(screen.queryByText("מה מזמינים?")).toBeNull();
     fireEvent.change(screen.getByPlaceholderText(/מתנ"ס נינה/), { target: { value: "TEST אתר" } });
-    fireEvent.click(screen.getByRole("button", { name: /פתיחת הפרויקט/ }));
+    fireEvent.click(screen.getByRole("button", { name: /פתיחה ומילוי הטופס/ }));
     await waitFor(() => expect(api.setDetails).toHaveBeenCalled());
     expect(api.createProject.mock.calls[0][1]).toBe("storage");
     expect(api.setDetails.mock.calls[0][1]).toEqual({ form: "storage" });
@@ -114,7 +114,7 @@ describe("business-licence project (15.12.2026)", () => {
     fireEvent.click(screen.getByRole("radio", { name: /רישוי עסקים/ }));
     expect(screen.queryByText("מה מזמינים?")).toBeNull();
     fireEvent.change(screen.getByPlaceholderText(/היכל התרבות/), { target: { value: "TEST עסק" } });
-    fireEvent.click(screen.getByRole("button", { name: /פתיחת הפרויקט/ }));
+    fireEvent.click(screen.getByRole("button", { name: /פתיחה ומילוי הטופס/ }));
     await waitFor(() => expect(api.setDetails).toHaveBeenCalled());
     expect(api.createProject.mock.calls[0][1]).toBe("business_license");
     expect(api.setDetails.mock.calls[0][1]).toEqual({ form: "business" });

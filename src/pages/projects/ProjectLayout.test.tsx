@@ -1,50 +1,66 @@
 /**
- * The page's tiles (owner, 16.12.2026: "cubes that fold"): one open at a time, a second tap folds it, and a folded
- * tile keeps what was typed in it. Empty fields of a summary wait behind one quiet line.
+ * The page's shape (owner, 18.12.2026: "as few screens as possible"): one card with the stage, and rows that each
+ * open a screen of their own. A closed screen keeps what was typed in it, and "back" closes it.
  */
 import { describe, expect, it } from "vitest";
 import { fireEvent, render, screen } from "@testing-library/react";
-import { useState } from "react";
+import { MemoryRouter, useLocation } from "react-router-dom";
 import { FileText } from "lucide-react";
-import { StatusCard, TileGrid, type Tile } from "./ProjectLayout";
+import { HubCard, RowList, Sheets, useSheet, type Row } from "./ProjectLayout";
 import { NotEntered, Rows } from "./SummaryRows";
 
-function Grid() {
-  const [open, setOpen] = useState<string | null>(null);
-  const tiles: Tile[] = [
-    { id: "a", label: "הטופס", icon: FileText, value: 2, note: "חסרים 2", tone: "warn", panel: <input aria-label="שדה א" /> },
-    { id: "b", label: "הודעות", icon: FileText, panel: <p>אין הודעות.</p> },
-  ];
-  return <TileGrid tiles={tiles} open={open} onOpen={setOpen} />;
+function Where() {
+  const l = useLocation();
+  return <p data-testid="where">{l.search}</p>;
 }
 
-describe("tiles", () => {
-  it("opens one tile at a time, folds on a second tap, and keeps a folded tile's content", () => {
-    render(<Grid />);
-    const a = screen.getByRole("button", { name: /הטופס/ });
-    const b = screen.getByRole("button", { name: /הודעות/ });
-    const panelA = document.getElementById("tile-a")!;
-    const panelB = document.getElementById("tile-b")!;
-    expect(panelA.hidden && panelB.hidden).toBe(true);
+function Page() {
+  const rows: Row[] = [
+    { id: "a", label: "טופס", icon: FileText, detail: "חסרים 2", tone: "warn", panel: <input aria-label="שדה א" /> },
+    { id: "b", label: "שאלות והודעות", icon: FileText, badge: 2, panel: <p>אין הודעות.</p> },
+  ];
+  const sheet = useSheet(rows.map((r) => r.id));
+  return (
+    <>
+      <RowList rows={rows} onOpen={sheet.show} />
+      <Sheets rows={rows} open={sheet.open} onClose={sheet.close} />
+      <Where />
+    </>
+  );
+}
 
-    fireEvent.click(a);
-    expect(a.getAttribute("aria-expanded")).toBe("true");
-    expect(panelA.hidden).toBe(false);
+describe("rows and their screens", () => {
+  it("a row opens its own screen, kept in the address; back closes it and keeps what was typed", () => {
+    render(<MemoryRouter initialEntries={["/projects/p1"]}><Page /></MemoryRouter>);
+    const a = document.getElementById("sheet-a")!;
+    const b = document.getElementById("sheet-b")!;
+    expect(a.hidden && b.hidden).toBe(true);
+
+    fireEvent.click(screen.getByRole("button", { name: /טופס/ }));
+    expect(a.hidden).toBe(false);
+    expect(screen.getByTestId("where").textContent).toBe("?s=a");
     fireEvent.change(screen.getByLabelText("שדה א"), { target: { value: "חצי משפט" } });
 
-    fireEvent.click(b);
-    expect(panelA.hidden).toBe(true);
-    expect(panelB.hidden).toBe(false);
-    expect(a.getAttribute("aria-expanded")).toBe("false");
-    // Still mounted while folded: nothing typed is lost.
+    fireEvent.click(screen.getByRole("button", { name: "חזרה לפרויקט" }));
+    expect(a.hidden).toBe(true);
+    expect(screen.getByTestId("where").textContent).toBe("");
+    // Still mounted while closed: nothing typed is lost.
     expect((screen.getByLabelText("שדה א") as HTMLInputElement).value).toBe("חצי משפט");
 
-    fireEvent.click(b);
-    expect(panelB.hidden).toBe(true);
+    fireEvent.click(screen.getByRole("button", { name: /שאלות והודעות/ }));
+    expect(b.hidden).toBe(false);
+    expect(a.hidden).toBe(true);
+  });
+
+  it("a link straight to a screen opens the page on it", () => {
+    render(<MemoryRouter initialEntries={["/projects/p1?s=b"]}><Page /></MemoryRouter>);
+    expect(document.getElementById("sheet-b")!.hidden).toBe(false);
+    fireEvent.click(screen.getByRole("button", { name: "חזרה לפרויקט" }));
+    expect(document.getElementById("sheet-b")!.hidden).toBe(true);
   });
 
   it("marks the stage the project is at", () => {
-    render(<StatusCard chip="התור שלך" tone="attention" title="גרסה ממתינה לבדיקתך" stages={["בקשה", "שרטוט", "בדיקה", "סופי", "נמסר"]} at={2} />);
+    render(<HubCard chip="התור שלך" tone="attention" title="גרסה ממתינה לבדיקתך" stages={["בקשה", "שרטוט", "בדיקה", "סופי", "נמסר"]} at={2} />);
     expect(screen.getByText("בדיקה").closest("li")!.getAttribute("aria-current")).toBe("step");
     expect(screen.getByText("שרטוט").closest("li")!.getAttribute("aria-current")).toBeNull();
   });

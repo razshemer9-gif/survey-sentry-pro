@@ -1,10 +1,10 @@
 /**
- * Projects: the list (owner, 16.12.2026: "cubes that fold, everything in one screen").
+ * Projects: the list (owner, 18.12.2026: "I can't find my way in the projects; as few screens as possible").
  *
- * Folded by whose move it is, so "what waits for me" is the first thing read and the rest stays out of the way:
- * the owner sees what waits for him, what is at the office, what is at the worker, and what is behind; a worker
- * sees what waits for him, what is at the office, and what is done. A worker's words come from the database
- * (`worker_label`), never from the full status.
+ * Grouped by whose move it is, "what waits for me" first: the owner sees what waits for him, what is at the office,
+ * what is at the worker and what is on hold; a worker sees what waits for him and what is at the office. Every
+ * active project is in sight; only what is behind (done, cancelled) is folded, at the end. A worker's words come
+ * from the database (`worker_label`), never from the full status.
  *
  * The Shemer CAD switch is the last thing on the owner's screen: set once, looked at rarely.
  */
@@ -45,8 +45,8 @@ export default function ProjectsList() {
   const navigate = useNavigate();
   const access = useProjectsAccess();
   const isOwner = !!access.data?.isOwner;
-  // What the reader opened or folded himself; until then the first group with something in it is open.
-  const [picked, setPicked] = useState<Partial<Record<Turn, boolean>>>({});
+  // What is behind stays folded until asked for.
+  const [doneOpen, setDoneOpen] = useState(false);
 
   const list = useQuery({
     queryKey: ["projects", "list"],
@@ -71,8 +71,9 @@ export default function ProjectsList() {
   const groups = (isOwner ? OWNER_GROUPS : WORKER_GROUPS)
     .map((g) => ({ ...g, items: projects.filter((p) => turnOf(p) === g.turn) }))
     .filter((g) => g.items.length > 0);
-  const first = groups[0]?.turn;
-  const isOpen = (t: Turn) => picked[t] ?? t === first;
+  const rowsOf = (items: Project[], turn: Turn) => items.map((p) => (
+    <ProjectRow key={p.id} p={p} label={isOwner ? ownerRowLabel(p.status, p.current_round) : labels.data?.[p.id]} turn={turn} />
+  ));
 
   return (
     <AppShell>
@@ -138,45 +139,39 @@ export default function ProjectsList() {
           </div>
         )}
 
-        {groups.map((g) => {
-          const open = isOpen(g.turn);
-          return (
-            <section key={g.turn} className="ds-section" dir="rtl">
-              <h2>
-                <button
-                  type="button"
-                  aria-expanded={open}
-                  aria-controls={`group-${g.turn}`}
-                  onClick={() => setPicked((s) => ({ ...s, [g.turn]: !open }))}
-                  className="flex min-h-[3.25rem] w-full items-center gap-2 px-4 text-start"
-                >
-                  <span className="ds-section-title flex-1">{g.title}</span>
-                  <span
-                    className={cn(
-                      "rounded-full px-2 text-[13px] font-extrabold tabular-nums leading-6",
-                      g.turn === "mine" ? "bg-amber-100 text-amber-900 dark:bg-amber-500/20 dark:text-amber-200" : "bg-muted text-muted-foreground",
-                    )}
-                  >
-                    {g.items.length}
-                  </span>
-                  <ChevronDown className={cn("h-4 w-4 shrink-0 text-muted-foreground transition-transform", open && "rotate-180")} />
-                </button>
-              </h2>
-              {open && (
-                <div id={`group-${g.turn}`} className="divide-y divide-border/60 border-t border-border/70">
-                  {g.items.map((p) => (
-                    <ProjectRow
-                      key={p.id}
-                      p={p}
-                      label={isOwner ? ownerRowLabel(p.status, p.current_round) : labels.data?.[p.id]}
-                      turn={g.turn}
-                    />
-                  ))}
-                </div>
-              )}
-            </section>
-          );
-        })}
+        {groups.map((g) => g.turn === "done" ? (
+          <section key={g.turn} className="ds-section" dir="rtl">
+            <h2>
+              <button
+                type="button"
+                aria-expanded={doneOpen}
+                aria-controls="group-done"
+                onClick={() => setDoneOpen((v) => !v)}
+                className="flex min-h-[3.25rem] w-full items-center gap-2 px-4 text-start"
+              >
+                <span className="flex-1 text-[15px] font-bold text-muted-foreground">{g.title}</span>
+                <span className="rounded-full bg-muted px-2 text-[13px] font-extrabold tabular-nums leading-6 text-muted-foreground">{g.items.length}</span>
+                <ChevronDown className={cn("h-4 w-4 shrink-0 text-muted-foreground transition-transform", doneOpen && "rotate-180")} />
+              </button>
+            </h2>
+            {doneOpen && <div id="group-done" className="divide-y divide-border/60 border-t border-border/70">{rowsOf(g.items, g.turn)}</div>}
+          </section>
+        ) : (
+          <section key={g.turn} dir="rtl" aria-labelledby={`group-${g.turn}`}>
+            <h2 id={`group-${g.turn}`} className="mb-1.5 flex items-center gap-2 px-1 text-[13px] font-bold text-muted-foreground">
+              {g.title}
+              <span
+                className={cn(
+                  "rounded-full px-1.5 text-[12px] font-extrabold tabular-nums leading-5",
+                  g.turn === "mine" ? "bg-amber-100 text-amber-900 dark:bg-amber-500/20 dark:text-amber-200" : "bg-muted",
+                )}
+              >
+                {g.items.length}
+              </span>
+            </h2>
+            <div className="ds-section divide-y divide-border/60">{rowsOf(g.items, g.turn)}</div>
+          </section>
+        ))}
 
         {/* Last on the screen, also when the list is short (owner, 16.12.2026). */}
         {isOwner && <div className="mt-auto pt-2"><BridgeSwitch /></div>}

@@ -1,6 +1,7 @@
 /**
  * The event form as a wizard (owner, 7.12.2026): only the screens that apply,
- * a save on every move, back to the same screen, a summary with a jump back.
+ * a save on every move, back to the same screen. No summary screen (owner,
+ * 18.12.2026): the last screen ends with "סיום", back to the project's page.
  */
 import { describe, expect, it, vi, beforeEach } from "vitest";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
@@ -75,7 +76,8 @@ describe("wizard screens", () => {
     expect(binder).toContain("party:licensee");
     expect(binder).toContain("party:security_manager");
     expect(binder).not.toContain("placements");
-    expect(binder[binder.length - 1]).toBe("summary");
+    expect(binder[binder.length - 1]).toBe("notes");
+    expect(binder).not.toContain("summary");
   });
 
   it("gives every ticked facility a screen of its own, in the offered order, and the needed officials follow the answers", () => {
@@ -132,15 +134,29 @@ describe("wizard screen", () => {
     expect(await screen.findByText("חשמל ותאורה")).toBeTruthy();
   });
 
-  it("the summary jumps to a category and comes back to the summary", async () => {
-    api.getProject.mockResolvedValue(project({ form: 2, products: { plan: true }, entrances: 2 }));
-    open("/projects/p1/form?step=summary");
-    const row = await screen.findByRole("button", { name: /כניסות, יציאות ומושבים/ });
-    expect(row.textContent).toMatch(/חלקי/);
-    fireEvent.click(row);
-    const back = await screen.findByRole("button", { name: /חזרה לסיכום/ });
-    fireEvent.click(back);
-    expect(await screen.findByRole("button", { name: /שליחה לבדיקה/ })).toBeTruthy();
+  it("the last screen ends with 'סיום', back to the project's page", async () => {
+    api.getProject.mockResolvedValue(project({ form: 2, products: { plan: true } }));
+    open("/projects/p1/form?step=notes");
+    const done = await screen.findByRole("button", { name: /סיום/ });
+    expect(screen.queryByRole("button", { name: /הבא/ })).toBeNull();
+    fireEvent.click(done);
+    expect(await screen.findByText("עמוד הפרויקט")).toBeTruthy();
+    expect(api.setStatus).not.toHaveBeenCalled();
+  });
+
+  it("a phone that stood on the old summary screen goes on from the last screen", async () => {
+    localStorage.setItem("shemer-event-wizard-p1", "summary");
+    api.getProject.mockResolvedValue(project({ form: 2, products: { plan: true } }));
+    open("/projects/p1/form");
+    expect(await screen.findByText("הערות")).toBeTruthy();
+    expect(screen.getByRole("button", { name: /סיום/ })).toBeTruthy();
+  });
+
+  it("the base plan's screen opens the site map", async () => {
+    api.getProject.mockResolvedValue(project({ form: 2, products: { plan: true } }));
+    open("/projects/p1/form?step=base");
+    expect(await screen.findByText("תוכנית בסיס כאן")).toBeTruthy();
+    expect(screen.getByRole("button", { name: /מפת האתר/ }).textContent).toMatch(/המיקום שלי עכשיו/);
   });
 });
 

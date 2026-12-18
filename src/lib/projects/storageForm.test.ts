@@ -40,7 +40,7 @@ describe("storage form", () => {
   it("has its own wizard screens, without the event's", () => {
     const ids = wizardSteps({ form: "storage" }, null).map((s) => s.id);
     expect(ids).toEqual(storageSteps().map((s) => s.id));
-    expect(ids).toEqual(["st_site", "st_client", "st_system", "st_hydrant", "base", "instructions", "notes", "summary"]);
+    expect(ids).toEqual(["st_site", "st_client", "st_system", "st_hydrant", "base", "instructions", "notes"]);
     expect(ids).not.toContain("dates");
   });
 

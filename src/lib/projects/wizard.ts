@@ -7,7 +7,8 @@
  * built on site, then activities, gates, power and surroundings; the
  * licensing items come after those because they are suggested from them; the
  * officials after that, because who is needed follows from the elements,
- * generators and activities; then the files, a free note and the summary.
+ * generators and activities; then the files and a free note. There is no summary screen (owner, 18.12.2026: as
+ * few screens as possible): the project's page is the summary, with what is missing and the send button.
  *
  * Only what applies is shown: binder-only and plan-only questions follow the
  * products ordered, one screen per facility type that was ticked, one screen
@@ -20,7 +21,7 @@ import {
 
 export type Category =
   | "general" | "time" | "crowd" | "elements" | "activities" | "gates" | "power" | "services" | "surroundings" | "licensing"
-  | "officials" | "files" | "notes" | "summary"
+  | "officials" | "files" | "notes"
   // the storage form
   | "site" | "client" | "system"
   // the business-licence form
@@ -29,7 +30,7 @@ export type Category =
 export const CATEGORY_TITLE: Record<Category, string> = {
   general: "פרטים כלליים", time: "מועד ושעות", crowd: "קהל", elements: "מתקנים ואלמנטים", activities: "פעילויות ואלכוהול",
   gates: "כניסות, יציאות ומושבים", power: "חשמל ותאורה", services: "שירותים והגעה", surroundings: "השטח וסביבתו", licensing: "רישוי ותקנים",
-  officials: "בעלי תפקידים", files: "קבצים והוראות", notes: "הערות", summary: "סיכום",
+  officials: "בעלי תפקידים", files: "קבצים והוראות", notes: "הערות",
   site: "האתר", client: "הלקוח", system: "המערכת וברז הכיבוי",
   business: "פרטי העסק", owner: "בעל העסק", areas: "טבלת שטחים",
 };
@@ -37,7 +38,7 @@ export const CATEGORY_TITLE: Record<Category, string> = {
 export type StepId =
   | "general" | "program" | "services" | "site_visit" | "dates" | "hours" | "audience" | "entry" | "facilities" | `el:${FacilityType}` | `el:${FacilityType}#${string}`
   | "activities" | "gates" | "power" | "surroundings" | "licensing" | "standards" | `party:${PartyRole}` | "party_other" | "base" | "instructions"
-  | "placements" | "docs" | "notes" | "summary"
+  | "placements" | "docs" | "notes"
   | "st_site" | "st_client" | "st_system" | "st_hydrant"
   | "bl_business" | "bl_address" | "bl_data" | "bl_owner" | "bl_areas";
 
@@ -82,13 +83,13 @@ export function wizardSteps(d: EventDetails, attendance: number | null): Step[] 
   s.push(S("party_other", "officials", "תפקידים נוספים"));
   if (plan) s.push(S("base", "files", "תוכנית בסיס"), S("instructions", "files", "הוראות שרטוט"), S("placements", "files", "מיקומים בתוכנית"));
   if (binder) s.push(S("docs", "files", "מסמכים לאוגדן"));
-  s.push(S("notes", "notes", "מלל חופשי"), S("summary", "summary", "סיכום לפני שליחה"));
+  s.push(S("notes", "notes", "מלל חופשי"));
   return s;
 }
 
 /**
  * The storage form (owner, 9.12.2026): the site, the client, the system and its hydrant, then
- * the base plan, the drawing instructions, a free note and the summary. Always the same screens.
+ * the base plan, the drawing instructions and a free note. Always the same screens.
  */
 export function storageSteps(): Step[] {
   return [
@@ -99,13 +100,12 @@ export function storageSteps(): Step[] {
     S("base", "files", "תוכנית בסיס"),
     S("instructions", "files", "הוראות שרטוט"),
     S("notes", "notes", "מלל חופשי"),
-    S("summary", "summary", "סיכום לפני שליחה"),
   ];
 }
 
 /**
  * The business-licence form (owner, 15.12.2026): the site, the client, the business, its safety
- * systems, then the base plan, the drawing instructions, a free note and the summary.
+ * systems, then the base plan, the drawing instructions and a free note.
  */
 export function businessSteps(): Step[] {
   return [
@@ -117,7 +117,6 @@ export function businessSteps(): Step[] {
     S("base", "files", "תוכנית בסיס"),
     S("instructions", "files", "הוראות שרטוט"),
     S("notes", "notes", "מלל חופשי"),
-    S("summary", "summary", "סיכום לפני שליחה"),
   ];
 }
 
@@ -230,7 +229,6 @@ export function stepStatus(id: StepId, d: EventDetails, b: Base, x: Extra = {}):
     case "docs": return x.files?.some((f) => f.role === "authority_doc" || f.role === "exhibit") ? fold([]) : { state: "optional", unknown: 0 };
     case "notes": return b.notes ? fold([]) : { state: "optional", unknown: 0 };
     case "party_other": return { state: "optional", unknown: 0 };
-    case "summary": return fold([]);
     default: break;
   }
   if (id.startsWith("el:")) {
@@ -258,7 +256,7 @@ export function stepStatus(id: StepId, d: EventDetails, b: Base, x: Extra = {}):
 
 /** A category is done when all its screens are done or optional. */
 export function categoryStatus(cat: Category, steps: Step[], d: EventDetails, b: Base, x: Extra = {}): Status {
-  const list = steps.filter((s) => s.cat === cat && s.id !== "summary").map((s) => stepStatus(s.id, d, b, x));
+  const list = steps.filter((s) => s.cat === cat).map((s) => stepStatus(s.id, d, b, x));
   const real = list.filter((s) => s.state !== "optional");
   const unknown = list.reduce((n, s) => n + s.unknown, 0);
   if (real.length === 0) return { state: list.length ? "optional" : "done", unknown };
@@ -273,7 +271,7 @@ export const STEP_OF_SECTION: Record<string, StepId> = {
   crowd: "gates", power: "power", services: "services", site_visit: "site_visit", surroundings: "surroundings", plan: "placements", notes: "notes", officials: "party_other",
 };
 
-export const wizardUrl = (projectId: string, step?: StepId, from?: "page" | "summary") =>
+export const wizardUrl = (projectId: string, step?: StepId, from?: "page") =>
   `/projects/${projectId}/form${step ? `?step=${encodeURIComponent(step)}${from ? `&from=${from}` : ""}` : ""}`;
 
 const stepKey = (projectId: string) => `shemer-event-wizard-${projectId}`;

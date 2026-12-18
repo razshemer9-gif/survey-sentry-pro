@@ -12,20 +12,20 @@
  */
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { CheckCircle2, CircleAlert, Cloud, CloudOff, Loader2, Pencil, Plus, Users } from "lucide-react";
+import { CircleAlert, Cloud, CloudOff, Loader2, Pencil, Plus, Users } from "lucide-react";
 import { toast } from "sonner";
 import { ChoiceGroup, Check, Field, FieldPair, Hint, Section } from "@/components/ds";
 import { Input } from "@/components/ui/input";
 import {
-  finalMissing, listParties, listPartyIds, removeParty, setDetails, setParty, setPartyId, setStatus, updateDetails,
-  type EventDetails, type Party, type PartyRole, type Project, type ProjectFile,
+  finalMissing, listParties, listPartyIds, removeParty, setDetails, setParty, setPartyId, updateDetails,
+  type EventDetails, type Party, type PartyRole, type Project,
 } from "@/lib/projects/api";
 import { uuid } from "@/lib/projects/files";
 import {
   ACTIVITY_LABEL, AUDIENCE_LABEL, FACILITIES, FACILITY_LABEL, LICENSING, PARTY_LABEL, STANDARDS, SURROUNDINGS_LABEL,
   UNKNOWN, asksCash, cleanV2, exitsAB, FENCE_LABEL, TRANSPORT_LABEL, neededParties, wantsBinder, wantsPlan,
 } from "@/lib/projects/eventForm";
-import { ownerActions, ROLE_LABEL, shortDate } from "@/lib/projects/labels";
+import { shortDate } from "@/lib/projects/labels";
 import { cn } from "@/lib/utils";
 import { formOf, PLACEMENTS, type FormValue } from "./DetailsForm";
 import { EF_TITLE, EventForm, sectionsOf, type EfSection } from "./EventForm";
@@ -375,11 +375,11 @@ export function ResumeForm({ p, prominent }: { p: Project; prominent: boolean })
   const steps = wizardSteps(p.details ?? {}, p.expected_attendance);
   const at = savedStep(p.id);
   const i = steps.findIndex((s) => s.id === at);
-  const resume = i > 0 && steps[i].id !== "summary";
+  const resume = i > 0;
   return (
     <button className={prominent ? CTA : QUIET} onClick={() => navigate(wizardUrl(p.id, (resume ? at : steps[0].id) as StepId))}>
       <Pencil className="h-4 w-4" />
-      {resume ? `המשך מילוי הטופס (${steps[i].title})` : prominent ? "מילוי הטופס" : "עריכת הטופס מסך אחרי מסך"}
+      {resume ? `המשך מילוי הטופס (${steps[i].title})` : prominent ? "מילוי הטופס" : "עריכת הטופס"}
     </button>
   );
 }
@@ -405,36 +405,6 @@ function FinalMissing({ final }: { final: string[] }) {
       <Hint className="mt-1">אפשר להתחיל בלי אלה. "לא ידוע" מותר עכשיו, אבל צריך להשלים לפני האישור הסופי.</Hint>
       <ul className="mt-1.5 list-disc space-y-0.5 ps-5 text-sm">{final.map((m) => <li key={m}>{m}</li>)}</ul>
     </details>
-  );
-}
-
-/** The owner's "start of work" approval at the end of the wizard; the same move as in the project page's "next step" card. */
-export function StartWork({ p, missing, unsent, onChanged }: { p: Project; missing: string[] | null; unsent: number; onChanged: () => void }) {
-  const [busy, setBusy] = useState(false);
-  const action = ownerActions(p.status, p.status_before_hold).find((a) => a.to === "ready_for_work" && a.tone === "primary");
-  if (!action) return null;
-  const blocked = missing === null || missing.length > 0;
-  async function go() {
-    if (unsent > 0 && !window.confirm(`${unsent === 1 ? "קובץ אחד עוד לא התקבל" : `${unsent} קבצים עוד לא התקבלו`} במחשב המשרד. לאשר בכל זאת?`)) return;
-    setBusy(true);
-    try {
-      await setStatus(p, "ready_for_work");
-      toast.success("אושרה תחילת עבודה");
-      onChanged();
-    } catch (err) {
-      toast.error(errorText(err));
-      onChanged();
-    } finally {
-      setBusy(false);
-    }
-  }
-  return (
-    <div className="space-y-1.5">
-      <button className={CTA} disabled={busy || blocked} onClick={go}>
-        {busy ? <Loader2 className="h-5 w-5 animate-spin" /> : <CheckCircle2 className="h-5 w-5" />} {action.label}
-      </button>
-      {blocked && <Hint>אפשר לאשר אחרי שמשלימים את מה שחסר (ברשימה למעלה).</Hint>}
-    </div>
   );
 }
 
@@ -471,33 +441,6 @@ function ExitsDecision({ p, a, b, onChanged }: { p: Project; a: number; b: numbe
         </>
       ) : <Hint>שתי הנוסחאות נותנות אותו מספר.</Hint>}
     </div>
-  );
-}
-
-export function FilesOverview({ files }: { files: ProjectFile[] }) {
-  if (files.length === 0) return null;
-  const byRole = new Map<string, ProjectFile[]>();
-  for (const f of files) byRole.set(f.role, [...(byRole.get(f.role) ?? []), f]);
-  return (
-    <Section title="כל הקבצים והסימונים">
-      <ul className="space-y-1.5 text-sm">
-        {[...byRole.entries()].map(([role, list]) => (
-          <li key={role}>
-            <span className="font-bold">{ROLE_LABEL[role as ProjectFile["role"]] ?? role}</span>
-            <span className="text-muted-foreground"> · {list.length}</span>
-            <ul className="ps-3 text-xs text-muted-foreground">
-              {list.map((f) => (
-                <li key={f.id} className="flex gap-2">
-                  <span className="min-w-0 flex-1 truncate" dir="auto">{f.original_name}</span>
-                  <span>{f.transfer_state === "received_verified" ? "התקבל במשרד" : "עוד לא במשרד"}</span>
-                </li>
-              ))}
-            </ul>
-          </li>
-        ))}
-      </ul>
-      <Hint>כל מה שצורף לפרויקט, ומה כבר התקבל במשרד.</Hint>
-    </Section>
   );
 }
 

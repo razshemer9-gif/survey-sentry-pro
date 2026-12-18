@@ -1,6 +1,7 @@
 /**
- * The projects list (owner, 16.12.2026): folded by whose move it is, "what waits for me" open first, and the
- * Shemer CAD switch last on the owner's screen. A worker sees his own groups, the database's words, and no switch.
+ * The projects list (owner, 18.12.2026): grouped by whose move it is, "what waits for me" first, every active
+ * project in sight and only what is behind folded; the Shemer CAD switch last on the owner's screen. A worker sees
+ * his own groups, the database's words, and no switch.
  */
 import { describe, expect, it, vi, beforeEach } from "vitest";
 import { fireEvent, render, screen, within } from "@testing-library/react";
@@ -39,48 +40,44 @@ function show() {
 describe("projects list", () => {
   beforeEach(() => { vi.clearAllMocks(); state.isOwner = true; });
 
-  it("owner: folded by whose move it is, his own open first, with what he has to do on each row", async () => {
+  it("owner: grouped by whose move it is, his own first, every active project in sight, what is behind folded", async () => {
     api.listProjects.mockResolvedValue([
       p("1", "פסטיבל", "in_review"), p("2", "מחסן", "submitted"), p("3", "מספרה", "in_work"),
       p("4", "קיוסק", "corrections", { current_round: 2 }), p("5", "יריד", "draft"), p("6", "ישן", "cancelled"),
     ]);
     show();
-    const mine = await screen.findByRole("button", { name: /מחכה לך/ });
-    expect(mine.getAttribute("aria-expanded")).toBe("true");
+    const mine = await screen.findByRole("region", { name: /מחכה לך/ });
     expect(within(mine).getByText("2")).toBeTruthy();
-    expect(screen.getByText("פסטיבל")).toBeTruthy();
-    expect(screen.getByText("לבדוק גרסה")).toBeTruthy();
-    expect(screen.getByText("לאשר התחלת עבודה")).toBeTruthy();
-    // The other groups are there, folded.
-    const office = screen.getByRole("button", { name: /אצל המשרד/ });
-    expect(office.getAttribute("aria-expanded")).toBe("false");
-    expect(screen.queryByText("מספרה")).toBeNull();
-    expect(screen.getByRole("button", { name: /אצל העובד/ })).toBeTruthy();
-    expect(screen.getByRole("button", { name: /הסתיימו ובוטלו/ })).toBeTruthy();
-    expect(screen.queryByRole("button", { name: /מושהים/ })).toBeNull();
-    fireEvent.click(office);
-    expect(screen.getByText("מספרה")).toBeTruthy();
-    expect(screen.getByText("בתיקון · סבב 2")).toBeTruthy();
-    // Opening one group does not fold another; a tap on an open group folds it.
-    expect(screen.getByText("פסטיבל")).toBeTruthy();
-    fireEvent.click(mine);
-    expect(screen.queryByText("פסטיבל")).toBeNull();
+    expect(within(mine).getByText("פסטיבל")).toBeTruthy();
+    expect(within(mine).getByText("לבדוק גרסה")).toBeTruthy();
+    expect(within(mine).getByText("לאשר התחלת עבודה")).toBeTruthy();
+    // The office's and the worker's projects are in sight too, not behind a tap.
+    const office = screen.getByRole("region", { name: /אצל המשרד/ });
+    expect(within(office).getByText("מספרה")).toBeTruthy();
+    expect(within(office).getByText("בתיקון · סבב 2")).toBeTruthy();
+    expect(within(screen.getByRole("region", { name: /אצל העובד/ })).getByText("יריד")).toBeTruthy();
+    expect(screen.queryByRole("region", { name: /מושהים/ })).toBeNull();
+    // Only what is behind is folded.
+    const done = screen.getByRole("button", { name: /הסתיימו ובוטלו/ });
+    expect(done.getAttribute("aria-expanded")).toBe("false");
+    expect(screen.queryByText("ישן")).toBeNull();
+    fireEvent.click(done);
+    expect(screen.getByText("ישן")).toBeTruthy();
   });
 
   it("owner: the Shemer CAD switch comes after every group", async () => {
     api.listProjects.mockResolvedValue([p("1", "פסטיבל", "in_review"), p("6", "ישן", "cancelled")]);
     show();
     const sw = await screen.findByRole("switch", { name: "כיבוי Shemer CAD" });
-    const groups = screen.getAllByRole("button", { name: /מחכה לך|הסתיימו ובוטלו/ });
+    const groups = [screen.getByRole("region", { name: /מחכה לך/ }), screen.getByRole("button", { name: /הסתיימו ובוטלו/ })];
     for (const g of groups) expect(g.compareDocumentPosition(sw) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
-  it("owner: with nothing waiting for him, the first group that has projects opens", async () => {
+  it("owner: with nothing waiting for him, the list starts with what is at the office", async () => {
     api.listProjects.mockResolvedValue([p("3", "מספרה", "in_work")]);
     show();
-    expect((await screen.findByRole("button", { name: /אצל המשרד/ })).getAttribute("aria-expanded")).toBe("true");
-    expect(screen.queryByRole("button", { name: /מחכה לך/ })).toBeNull();
-    expect(screen.getByText("מספרה")).toBeTruthy();
+    expect(within(await screen.findByRole("region", { name: /אצל המשרד/ })).getByText("מספרה")).toBeTruthy();
+    expect(screen.queryByRole("region", { name: /מחכה לך/ })).toBeNull();
   });
 
   it("worker: his groups, the database's words, a big 'new project', and no switch", async () => {
@@ -89,11 +86,11 @@ describe("projects list", () => {
     api.workerLabel.mockImplementation(async (id: string) => ({ "1": "יש שאלות אליך", "2": "בהכנה", "3": "טיוטה", "4": "נמסר" })[id] ?? null);
     show();
     expect(await screen.findByText("יש שאלות אליך")).toBeTruthy();
-    const mine = screen.getByRole("button", { name: /מחכה לך/ });
+    const mine = screen.getByRole("region", { name: /מחכה לך/ });
     expect(within(mine).getByText("2")).toBeTruthy();
-    expect(screen.getByText("טיוטה שלי")).toBeTruthy();
-    expect(screen.getByRole("button", { name: /אצל המשרד/ }).getAttribute("aria-expanded")).toBe("false");
-    expect(screen.getByRole("button", { name: /הסתיימו/ })).toBeTruthy();
+    expect(within(mine).getByText("טיוטה שלי")).toBeTruthy();
+    expect(within(screen.getByRole("region", { name: /אצל המשרד/ })).getByText("מחסן")).toBeTruthy();
+    expect(screen.getByRole("button", { name: /הסתיימו/ }).getAttribute("aria-expanded")).toBe("false");
     expect(screen.getByRole("link", { name: /פרויקט חדש/ })).toBeTruthy();
     expect(screen.queryByRole("switch")).toBeNull();
     expect(api.bridgeStatus).not.toHaveBeenCalled();

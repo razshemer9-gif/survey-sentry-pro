@@ -7,31 +7,31 @@
  * saves (and the form saves a second after typing stops anyway); the screen
  * last seen is kept on the phone and in the address, so leaving and coming
  * back returns to the same point. Only what applies is asked (the products
- * ordered, the answers given). The last screen is a summary with a jump back
- * to every category, and the send (worker) or start-of-work (owner) button.
+ * ordered, the answers given). The last screen ends with "סיום": back to the
+ * project's page, which is the summary (what is missing, the send button;
+ * owner, 18.12.2026: as few screens as possible). The base plan's screen opens
+ * the site map too ("המיקום שלי עכשיו").
  */
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { useQuery, useQueryClient, type UseQueryResult } from "@tanstack/react-query";
-import { ArrowLeft, ArrowRight, Check as CheckIcon, CircleDashed, Loader2, Send, X } from "lucide-react";
-import { toast } from "sonner";
+import { ArrowLeft, ArrowRight, Check as CheckIcon, Loader2, X } from "lucide-react";
 import { Hint } from "@/components/ds";
 import {
-  getProject, listFiles, listParties, listPartyIds, missingEssentials, setStatus, type FacilityType, type Party, type PartyRole,
-  type Project, type ProjectFile,
+  getProject, listFiles, listParties, listPartyIds, type Party, type PartyRole, type Project, type ProjectFile,
 } from "@/lib/projects/api";
-import { wantsBinder, wantsPlan } from "@/lib/projects/eventForm";
 import {
-  CATEGORY_TITLE, categoriesOf, categoryStatus, nearestStep, saveStep, savedStep, stepStatus, wizardSteps,
-  type Category, type Step, type StepId,
+  CATEGORY_TITLE, categoriesOf, nearestStep, saveStep, savedStep, wizardSteps, type Category, type Step, type StepId,
 } from "@/lib/projects/wizard";
 import { useAuth } from "@/contexts/AuthContext";
 import { cn } from "@/lib/utils";
 import { formOf, type FormValue } from "./DetailsForm";
 import { EventForm, type EfSection, type EventPart } from "./EventForm";
-import { AddOther, draftKey, PartyRow, SaveBadge, StartWork, stable, useAutosave } from "./EventProject";
-import { BaseSection, DocsSection, InstructionsSection, unsentCount, useAutoUpload } from "./FilesSection";
-import { CTA, errorText, Problem, QUIET, Spinner, useProjectsAccess } from "./shared";
+import { AddOther, draftKey, PartyRow, SaveBadge, stable, useAutosave } from "./EventProject";
+import { BaseSection, DocsSection, InstructionsSection, useAutoUpload } from "./FilesSection";
+import { MapButton } from "./ProjectLayout";
+import { Problem, QUIET, Spinner, useProjectsAccess } from "./shared";
+import { SiteMapper } from "./SiteMapper";
 import { StorageFields, type StoragePart } from "./StorageForm";
 import { BusinessFields, type BusinessPart } from "./BusinessForm";
 
@@ -67,7 +67,7 @@ export default function EventWizard() {
   if (project.error) return <div className="p-4"><Problem error={project.error} /></div>;
   if (!p) return <p className="py-10 text-center text-sm text-muted-foreground" dir="rtl">הפרויקט לא נמצא או שאין גישה אליו.</p>;
   if (!canEdit) return <ReadOnly id={p.id} />;
-  return <Wizard p={p} isOwner={isOwner} isRequester={isRequester} />;
+  return <Wizard p={p} isOwner={isOwner} isRequester={isRequester} userId={user?.id} />;
 }
 
 function ReadOnly({ id }: { id: string }) {
@@ -76,7 +76,7 @@ function ReadOnly({ id }: { id: string }) {
   return <Spinner />;
 }
 
-function Wizard({ p, isOwner, isRequester }: { p: Project; isOwner: boolean; isRequester: boolean }) {
+function Wizard({ p, isOwner, isRequester, userId }: { p: Project; isOwner: boolean; isRequester: boolean; userId?: string }) {
   const navigate = useNavigate();
   const qc = useQueryClient();
   const [params, setParams] = useSearchParams();
@@ -103,7 +103,9 @@ function Wizard({ p, isOwner, isRequester }: { p: Project; isOwner: boolean; isR
 
   const steps = useMemo(() => wizardSteps(form.event, form.base.expected_attendance), [form.event, form.base.expected_attendance]);
   const prevSteps = useRef<Step[]>(steps);
-  const asked = params.get("step") ?? savedStep(p.id) ?? steps[0].id;
+  // "summary": a screen that is gone (owner, 18.12.2026); whoever stood there goes on from the last one.
+  const raw = params.get("step") ?? savedStep(p.id) ?? steps[0].id;
+  const asked = raw === "summary" ? steps[steps.length - 1].id : raw;
   const current = nearestStep(steps, prevSteps.current, asked);
   useEffect(() => { prevSteps.current = steps; }, [steps]);
   const index = steps.findIndex((s) => s.id === current);
@@ -114,9 +116,10 @@ function Wizard({ p, isOwner, isRequester }: { p: Project; isOwner: boolean; isR
 
   const [moving, setMoving] = useState(false);
   const [textDirty, setTextDirty] = useState(false);
+  const [mapOpen, setMapOpen] = useState(false);
   const main = useRef<HTMLDivElement>(null);
 
-  async function go(to: StepId | "page", fromSummary = false) {
+  async function go(to: StepId | "page") {
     if (textDirty && !window.confirm("יש הוראות בכתב שעוד לא נשמרו. לעבור בלי לשמור אותן?")) return;
     // A box being typed in saves when it loses focus (the officials): let it go first.
     (document.activeElement as HTMLElement | null)?.blur?.();
@@ -127,10 +130,14 @@ function Wizard({ p, isOwner, isRequester }: { p: Project; isOwner: boolean; isR
       setMoving(false);
     }
     setTextDirty(false);
-    if (to === "page") { navigate(`/projects/${p.id}`); return; }
+    if (to === "page") {
+      // Opened from a screen of the project's page (the form's "עריכה"): back to that very screen.
+      if (from === "page" && ((window.history.state as { idx?: number } | null)?.idx ?? 0) > 0) navigate(-1);
+      else navigate(`/projects/${p.id}`);
+      return;
+    }
     const next = new URLSearchParams({ step: to });
-    if (fromSummary) next.set("from", "summary");
-    else if (from && to !== "summary") next.set("from", from);
+    if (from) next.set("from", from);
     setParams(next, { replace: false });
     if (main.current) main.current.scrollTop = 0;
   }
@@ -141,7 +148,6 @@ function Wizard({ p, isOwner, isRequester }: { p: Project; isOwner: boolean; isR
   const catIndex = cats.indexOf(step.cat);
   const inCat = steps.filter((s) => s.cat === step.cat);
   const posInCat = inCat.findIndex((s) => s.id === step.id);
-  const x = { parties: parties.data, files: fileList };
 
   return (
     <div
@@ -194,10 +200,8 @@ function Wizard({ p, isOwner, isRequester }: { p: Project; isOwner: boolean; isR
             parties={parties}
             onChanged={refresh}
             onTextDirty={setTextDirty}
+            onOpenMap={() => setMapOpen(true)}
           />
-          {step.id === "summary" && (
-            <Summary p={p} steps={steps} form={form} x={x} unsent={unsentCount(fileList)} isOwner={isOwner} onJump={(to) => void go(to, true)} />
-          )}
         </div>
       </main>
 
@@ -211,37 +215,27 @@ function Wizard({ p, isOwner, isRequester }: { p: Project; isOwner: boolean; isR
           >
             <ArrowRight className="h-4 w-4" /> הקודם
           </button>
-          {from === "summary" && step.id !== "summary" ? (
-            <button
-              className="flex h-12 flex-1 items-center justify-center gap-1.5 rounded-2xl bg-primary px-4 text-[15px] font-bold text-primary-foreground disabled:opacity-60"
-              disabled={moving}
-              onClick={() => void go("summary")}
-            >
-              {moving && <Loader2 className="h-4 w-4 animate-spin" />} חזרה לסיכום
-            </button>
-          ) : from === "page" && step.id !== "summary" ? (
+          {from === "page" || !next ? (
             <button
               className="flex h-12 flex-1 items-center justify-center gap-1.5 rounded-2xl bg-primary px-4 text-[15px] font-bold text-primary-foreground disabled:opacity-60"
               disabled={moving}
               onClick={() => void go("page")}
             >
-              {moving && <Loader2 className="h-4 w-4 animate-spin" />} שמירה וחזרה
+              {moving ? <Loader2 className="h-4 w-4 animate-spin" /> : !next && <CheckIcon className="h-4 w-4" />}
+              {from === "page" ? "שמירה וחזרה" : "סיום"}
             </button>
-          ) : next ? (
+          ) : (
             <button
               className="flex h-12 flex-1 items-center justify-center gap-1.5 rounded-2xl bg-primary px-4 text-[15px] font-bold text-primary-foreground disabled:opacity-60"
               disabled={moving}
               onClick={() => void go(next)}
             >
-              {moving ? <Loader2 className="h-4 w-4 animate-spin" /> : null} {next === "summary" ? "לסיכום" : "הבא"} <ArrowLeft className="h-4 w-4" />
+              {moving ? <Loader2 className="h-4 w-4 animate-spin" /> : null} הבא <ArrowLeft className="h-4 w-4" />
             </button>
-          ) : step.id === "summary" ? (
-            <Finish p={p} isOwner={isOwner} isRequester={isRequester} unsent={unsentCount(fileList)} onChanged={refresh} onDone={() => void go("page")} />
-          ) : (
-            <span className="flex-1" />
           )}
         </div>
       </footer>
+      {mapOpen && <SiteMapper project={p} userId={userId} onClose={() => setMapOpen(false)} onSaved={refresh} />}
     </div>
   );
 }
@@ -264,11 +258,11 @@ const SECTION_OF: Partial<Record<StepId, EfSection>> = {
   standards: "licensing", placements: "plan", notes: "notes",
 };
 
-function StepBody({ step, p, form, setForm, isOwner, canSeeIds, files, parties, onChanged, onTextDirty }: {
+function StepBody({ step, p, form, setForm, isOwner, canSeeIds, files, parties, onChanged, onTextDirty, onOpenMap }: {
   step: Step; p: Project; form: FormValue; setForm: (f: FormValue) => void; isOwner: boolean; canSeeIds: boolean;
   files: ProjectFile[];
   parties: UseQueryResult<Party[]>;
-  onChanged: () => void; onTextDirty: (dirty: boolean) => void;
+  onChanged: () => void; onTextDirty: (dirty: boolean) => void; onOpenMap: () => void;
 }) {
   const id = step.id;
   if (id.startsWith("st_")) {
@@ -290,7 +284,7 @@ function StepBody({ step, p, form, setForm, isOwner, canSeeIds, files, parties, 
   if (id.startsWith("party:") || id === "party_other") {
     return <Officials step={step} p={p} canSeeIds={canSeeIds} parties={parties} onChanged={onChanged} />;
   }
-  if (id === "base") return <BaseSection project={p} files={files} canAdd onChanged={onChanged} />;
+  if (id === "base") return <><MapButton onClick={onOpenMap} /><BaseSection project={p} files={files} canAdd onChanged={onChanged} /></>;
   if (id === "instructions") {
     return <InstructionsSection project={p} files={files} canAdd canEditText onChanged={onChanged} onTextDirty={onTextDirty} />;
   }
@@ -327,104 +321,7 @@ function Officials({ step, p, canSeeIds, parties, onChanged }: {
   return (
     <div className="space-y-2">
       <PartyRow key={row?.id ?? role} p={p} initial={row} role={role} idNumber={idNumber} canSeeIds={canSeeIds} onChanged={changed} />
-      <Hint>לא יודעים עכשיו? "לא ידוע" מותר; לפני האישור הסופי צריך להשלים.</Hint>
+      <Hint>"לא ידוע" מותר בינתיים.</Hint>
     </div>
   );
-}
-
-const useMissing = (p: Project) => {
-  const q = useQuery({ queryKey: ["projects", "missing", p.id, p.row_version], queryFn: () => missingEssentials(p.id) });
-  // Unknown (still loading) counts as "not ready": never unlock a button on a guess.
-  return q.data ?? (q.isSuccess ? [] : null);
-};
-
-function Summary({ p, steps, form, x, unsent, isOwner, onJump }: {
-  p: Project; steps: Step[]; form: FormValue; x: Parameters<typeof stepStatus>[3]; unsent: number; isOwner: boolean;
-  onJump: (to: StepId) => void;
-}) {
-  const list = useMissing(p);
-  const cats = categoriesOf(steps).filter((c) => c !== "summary");
-  const d = form.event;
-  const products = d.form === "storage" ? "תוכנית בטיחות למערכת אגירה"
-    : d.form === "business" ? "תוכנית בטיחות לרישוי עסקים"
-    : [wantsPlan(d) && "תוכנית בטיחות", wantsBinder(d) && "אוגדן בטיחות"].filter(Boolean).join(" + ");
-  return (
-    <div className="space-y-3">
-      <p className="text-sm"><span className="text-muted-foreground">הוזמן: </span><b>{products || "לא נבחר"}</b></p>
-      <Hint>לחיצה על נושא פותחת אותו לעריכה.</Hint>
-      <ul className="grid grid-cols-2 gap-2">
-        {cats.map((c) => {
-          const st = categoryStatus(c, steps, d, form.base, x);
-          const first = steps.find((s) => s.cat === c)!.id;
-          const note = st.state === "partial" ? "חלקי" : st.state === "empty" ? "לא הוזן" : st.state === "optional" ? "לא חובה" : "הושלם";
-          return (
-            <li key={c}>
-              <button
-                className="flex h-full min-h-[3.25rem] w-full items-center gap-2 rounded-2xl border border-border/70 bg-card px-2.5 py-1.5 text-start active:bg-muted"
-                onClick={() => onJump(first)}
-                aria-label={`${CATEGORY_TITLE[c]}: ${note}${st.unknown ? `, לא ידוע ${st.unknown}` : ""}`}
-              >
-                <StateIcon state={st.state} />
-                <span className="min-w-0 flex-1">
-                  <span className="block text-[13px] font-semibold leading-tight">{CATEGORY_TITLE[c]}</span>
-                  <span className={cn("block text-[11px] font-bold leading-tight",
-                    st.state === "empty" ? "text-red-600" : st.state === "partial" ? "text-amber-700 dark:text-amber-300" : "text-muted-foreground")}>
-                    {note}{st.unknown > 0 && <span className="text-amber-700 dark:text-amber-300"> · לא ידוע {st.unknown}</span>}
-                  </span>
-                </span>
-              </button>
-            </li>
-          );
-        })}
-      </ul>
-      {list && list.length > 0 && (
-        <div className="rounded-2xl border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900 dark:border-amber-500/40 dark:bg-amber-500/10 dark:text-amber-200" role="status">
-          <p className="font-bold">{isOwner ? "חסר לפני תחילת עבודה:" : "חסר לפני שליחה:"}</p>
-          <ul className="mt-1 list-disc space-y-0.5 ps-5">{list.map((m) => <li key={m}>{m}</li>)}</ul>
-        </div>
-      )}
-      {unsent > 0 && <Hint>{unsent === 1 ? "קובץ אחד עוד לא הועבר" : `${unsent} קבצים עוד לא הועברו`} למשרד. אחרי השליחה, בעמוד הפרויקט: "העברת הקבצים למשרד".</Hint>}
-    </div>
-  );
-}
-
-/** The last move, in the footer: send for review (the worker), approve the start of work (the owner). */
-function Finish({ p, isOwner, isRequester, unsent, onChanged, onDone }: {
-  p: Project; isOwner: boolean; isRequester: boolean; unsent: number; onChanged: () => void; onDone: () => void;
-}) {
-  const list = useMissing(p);
-  const [busy, setBusy] = useState(false);
-  if (isOwner) return <div className="flex-1"><StartWork p={p} missing={list} unsent={unsent} onChanged={() => { onChanged(); }} /></div>;
-  if (!(isRequester && p.status === "draft")) {
-    return <button className="flex h-12 flex-1 items-center justify-center rounded-2xl bg-primary px-4 text-[15px] font-bold text-primary-foreground" onClick={onDone}>לעמוד הפרויקט</button>;
-  }
-
-  async function send() {
-    setBusy(true);
-    try {
-      await setStatus(p, "submitted");
-      toast.success("הפרויקט נשלח לבדיקה");
-      onChanged();
-      onDone();
-    } catch (err) {
-      toast.error(errorText(err));
-      onChanged();
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  return (
-    <button className="flex h-12 flex-1 items-center justify-center gap-1.5 rounded-2xl bg-primary px-4 text-[15px] font-bold text-primary-foreground disabled:opacity-50"
-      disabled={busy || list === null || list.length > 0} onClick={send}>
-      {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Send className="h-4 w-4" />} שליחה לבדיקה
-    </button>
-  );
-}
-
-function StateIcon({ state }: { state: string }) {
-  if (state === "done") return <span className="grid h-5 w-5 shrink-0 place-items-center rounded-full bg-emerald-600 text-white"><CheckIcon className="h-3 w-3" /></span>;
-  if (state === "partial") return <span className="h-5 w-5 shrink-0 rounded-full border-2 border-amber-500 bg-[linear-gradient(90deg,transparent_50%,theme(colors.amber.500)_50%)]" />;
-  if (state === "optional") return <CircleDashed className="h-5 w-5 shrink-0 text-muted-foreground" />;
-  return <span className="h-5 w-5 shrink-0 rounded-full border-2 border-red-400" />;
 }

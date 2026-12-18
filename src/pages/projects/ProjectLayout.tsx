@@ -1,23 +1,26 @@
 /**
- * The shape of a project's page, the same for the owner and for a worker (owner, 16.12.2026: "everything in one
- * screen or two, cubes that fold"):
+ * The shape of a project's page (owner, 18.12.2026: "I can't find my way in the projects, too much text; as few
+ * screens as possible, like the big companies"). One screen, the same for the owner and for a worker:
  *
- *   1. where the project stands and whose move it is,
- *   2. the one next step,
- *   3. six tiles; a tap opens one tile's content under them, a second tap folds it.
+ *   1. one card: where the project stands, whose move it is, and the one thing to do now, with its button;
+ *   2. a short list: the form, the files, the conversation (the owner's review as well). A row opens its content on
+ *      a full screen of its own, with a back arrow; the phone's back gesture closes it too.
  *
- * Every tile's content stays mounted while it is folded: a file that is uploading, a text half typed and an answer
- * half written keep going when another tile is opened.
+ * Every row's content stays mounted while it is closed: a file that is uploading, a text half typed and an answer
+ * half written keep going when the screen closes.
  */
-import { useEffect, useRef } from "react";
-import { Check, Loader2, MoreHorizontal } from "lucide-react";
+import { useEffect } from "react";
+import { useLocation, useNavigate, useSearchParams } from "react-router-dom";
+import { ChevronLeft, Loader2, MapPinned, MoreHorizontal } from "lucide-react";
+import { PageHeader } from "@/components/ds";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { cn } from "@/lib/utils";
 import { StatusChip } from "./shared";
 
 type ChipTone = "neutral" | "attention" | "done" | "muted";
 
-export function StatusCard({ chip, tone, title, meta, stages, at, done }: {
+/** Where the project stands and, under it, what to do now: one card. */
+export function HubCard({ chip, tone, title, meta, stages, at, done, children }: {
   /** Whose move it is, in two words. */
   chip: string;
   tone: ChipTone;
@@ -28,6 +31,8 @@ export function StatusCard({ chip, tone, title, meta, stages, at, done }: {
   /** The stage the project is at (0-based); -1: none (on hold from nowhere, cancelled). */
   at: number;
   done?: boolean;
+  /** The action: what is missing, the button, the other ways on. Nothing: the card is only the status. */
+  children?: React.ReactNode;
 }) {
   return (
     <section className="ds-section" dir="rtl" aria-label="מצב הפרויקט">
@@ -37,135 +42,189 @@ export function StatusCard({ chip, tone, title, meta, stages, at, done }: {
           {meta && <span className="min-w-0 flex-1 truncate text-end text-xs text-muted-foreground">{meta}</span>}
         </div>
         <h2 className="text-[19px] font-extrabold leading-snug">{title}</h2>
-        <ol className="flex items-start pt-1" aria-label="שלבי הפרויקט">
-          {stages.map((s, i) => {
-            const state = done || i < at ? "past" : i === at ? "now" : "next";
-            return (
-              <li key={s} className="relative flex min-w-0 flex-1 flex-col items-center gap-1.5" aria-current={state === "now" ? "step" : undefined}>
-                {i > 0 && (
-                  <span aria-hidden className={cn("absolute end-1/2 top-[9px] h-0.5 w-full", state === "next" ? "bg-border" : "bg-primary")} />
-                )}
-                <span
-                  aria-hidden
-                  className={cn(
-                    "relative z-[1] grid h-5 w-5 place-items-center rounded-full border-2 text-[10px] font-bold",
-                    state === "past" && "border-primary bg-primary text-primary-foreground",
-                    state === "now" && "border-primary bg-card text-primary shadow-[0_0_0_4px_hsl(var(--primary)/0.16)]",
-                    state === "next" && "border-border bg-card text-muted-foreground",
-                  )}
-                >
-                  {state === "past" ? <Check className="h-3 w-3" strokeWidth={3} /> : i + 1}
-                </span>
-                <span className={cn("truncate text-[11px]", state === "now" ? "font-bold text-foreground" : "text-muted-foreground")}>{s}</span>
-              </li>
-            );
-          })}
-        </ol>
-      </div>
-    </section>
-  );
-}
-
-export interface Tile {
-  id: string;
-  label: string;
-  icon: React.ComponentType<{ className?: string }>;
-  /** The number (or a word) beside the icon. */
-  value?: React.ReactNode;
-  /** One short line under the name. */
-  note?: React.ReactNode;
-  /** `attention`: something here waits for the reader. `warn`: something is missing. */
-  tone?: "attention" | "warn";
-  panel: React.ReactNode;
-}
-
-export function TileGrid({ tiles, open, onOpen }: { tiles: Tile[]; open: string | null; onOpen: (id: string | null) => void }) {
-  const grid = useRef<HTMLDivElement>(null);
-  // Only a tap brings the tiles to the top of the screen; a tile that opens by itself (on load) moves nothing.
-  const tapped = useRef(false);
-  useEffect(() => {
-    if (!tapped.current || !open) return;
-    tapped.current = false;
-    grid.current?.scrollIntoView?.({ block: "start", behavior: "smooth" });
-  }, [open]);
-
-  return (
-    <>
-      <div ref={grid} className="grid scroll-mt-3 grid-cols-3 gap-2" dir="rtl">
-        {tiles.map((t) => {
-          const on = open === t.id;
-          return (
-            <button
-              key={t.id}
-              type="button"
-              aria-expanded={on}
-              aria-controls={`tile-${t.id}`}
-              onClick={() => { tapped.current = true; onOpen(on ? null : t.id); }}
-              className={cn(
-                "flex min-h-[78px] flex-col justify-between rounded-2xl border bg-card p-2.5 text-start transition active:scale-[0.98]",
-                on ? "border-primary shadow-[0_0_0_1px_hsl(var(--primary))]" : "border-border",
-              )}
-            >
-              <span className="flex w-full items-center gap-1.5">
-                <t.icon className={cn("h-[18px] w-[18px] shrink-0", on ? "text-primary" : "text-muted-foreground")} />
-                <span className="flex-1" />
-                {t.value !== undefined && t.value !== null && (
-                  <span
-                    className={cn(
-                      "rounded-full px-1.5 text-[13px] font-extrabold tabular-nums leading-5",
-                      t.tone === "attention" ? "bg-amber-100 text-amber-900 dark:bg-amber-500/20 dark:text-amber-200" : "text-foreground",
-                    )}
-                  >
-                    {t.value}
-                  </span>
-                )}
-              </span>
-              <span className="mt-2 block w-full">
-                <span className="block truncate text-[13px] font-bold leading-tight">{t.label}</span>
-                <span
-                  className={cn(
-                    "mt-0.5 block min-h-[14px] truncate text-[11px] leading-tight",
-                    t.tone === "warn" ? "font-semibold text-amber-700 dark:text-amber-300" : "text-muted-foreground",
-                  )}
-                >
-                  {t.note}
-                </span>
-              </span>
-            </button>
-          );
-        })}
-      </div>
-      {tiles.map((t) => (
-        <div key={t.id} id={`tile-${t.id}`} role="region" aria-label={t.label} hidden={open !== t.id}>
-          <div className="ds-stack">{t.panel}</div>
-        </div>
-      ))}
-    </>
-  );
-}
-
-/** The card that holds the one next step. */
-export function NextStep({ title = "הצעד הבא", children }: { title?: string; children: React.ReactNode }) {
-  return (
-    <section className="ds-section" dir="rtl" aria-label={title}>
-      <div className="space-y-3 p-4">
-        <p className="text-xs font-bold text-muted-foreground">{title}</p>
+        <Stages stages={stages} at={at} done={done} />
         {children}
       </div>
     </section>
   );
 }
 
+/** The stages as one thin bar, filled up to where the project is, the current stage's name in bold. */
+function Stages({ stages, at, done }: { stages: string[]; at: number; done?: boolean }) {
+  return (
+    <ol className="grid gap-1" style={{ gridTemplateColumns: `repeat(${stages.length}, minmax(0, 1fr))` }} aria-label="שלבי הפרויקט">
+      {stages.map((s, i) => {
+        const state = done || i < at ? "past" : i === at ? "now" : "next";
+        return (
+          <li key={s} className="min-w-0" aria-current={state === "now" ? "step" : undefined}>
+            <span aria-hidden className={cn("block h-1.5 rounded-full", state === "next" ? "bg-muted" : state === "now" ? "bg-primary" : "bg-primary/45")} />
+            <span className={cn("mt-1 block truncate text-center text-[11px]", state === "now" ? "font-bold text-primary" : "text-muted-foreground")}>{s}</span>
+          </li>
+        );
+      })}
+    </ol>
+  );
+}
+
 /** What still blocks a move, beside the button it holds back. */
-export function MissingBox({ title, items }: { title: string; items: string[] }) {
+export function MissingBox({ title, items, onOpen }: { title: string; items: string[]; onOpen?: () => void }) {
   if (items.length === 0) return null;
   return (
-    <div className="rounded-2xl border border-amber-300 bg-amber-50 p-3 dark:border-amber-500/40 dark:bg-amber-500/10" role="status">
-      <p className="text-sm font-bold text-amber-900 dark:text-amber-200">{title}</p>
-      <ul className="mt-1.5 list-disc space-y-0.5 ps-5 text-sm text-amber-900 dark:text-amber-200">
-        {items.map((m) => <li key={m}>{m}</li>)}
-      </ul>
+    <div className="rounded-2xl border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900 dark:border-amber-500/40 dark:bg-amber-500/10 dark:text-amber-200" role="status">
+      <p className="font-bold">{title}</p>
+      <ul className="mt-1 list-disc space-y-0.5 ps-5">{items.map((m) => <li key={m}>{m}</li>)}</ul>
+      {onOpen && (
+        <button type="button" className="mt-1.5 flex min-h-9 items-center gap-1 font-bold underline underline-offset-4" onClick={onOpen}>
+          להשלמה <ChevronLeft className="h-4 w-4" />
+        </button>
+      )}
     </div>
+  );
+}
+
+/** One line in the card that leads to where something is waiting ("2 שאלות מחכות לך ›"). */
+export function CardLink({ children, onClick, tone = "attention" }: { children: React.ReactNode; onClick: () => void; tone?: "attention" | "warn" }) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      className={cn(
+        "flex min-h-11 w-full items-center gap-2 rounded-2xl border px-3 py-2 text-start text-sm font-semibold",
+        tone === "attention"
+          ? "border-amber-300 bg-amber-50 text-amber-900 dark:border-amber-500/40 dark:bg-amber-500/10 dark:text-amber-200"
+          : "border-border bg-muted/50",
+      )}
+    >
+      <span className="min-w-0 flex-1">{children}</span>
+      <ChevronLeft className="h-4 w-4 shrink-0" />
+    </button>
+  );
+}
+
+export interface Row {
+  id: string;
+  label: string;
+  icon: React.ComponentType<{ className?: string }>;
+  /** One short line under the name: how many, what is missing. */
+  detail?: React.ReactNode;
+  /** A count that waits for the reader (amber). */
+  badge?: number;
+  /** `warn`: something is missing here (the detail turns amber). */
+  tone?: "warn";
+  /** What the row opens, on a screen of its own. */
+  panel: React.ReactNode;
+}
+
+/** The rows of a project: each opens its own screen. */
+export function RowList({ rows, onOpen }: { rows: Row[]; onOpen: (id: string) => void }) {
+  return (
+    <ul className="ds-section divide-y divide-border/60" dir="rtl" aria-label="תוכן הפרויקט">
+      {rows.map((r) => (
+        <li key={r.id}>
+          <button
+            type="button"
+            aria-haspopup="dialog"
+            aria-controls={`sheet-${r.id}`}
+            onClick={() => onOpen(r.id)}
+            className="flex min-h-[60px] w-full items-center gap-3 px-4 py-2.5 text-start transition-colors active:bg-muted"
+          >
+            <span className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-primary/10 text-primary"><r.icon className="h-[18px] w-[18px]" /></span>
+            <span className="min-w-0 flex-1">
+              <span className="block text-[15px] font-bold leading-tight">{r.label}</span>
+              {r.detail !== undefined && r.detail !== null && (
+                <span className={cn("mt-0.5 block truncate text-[13px] leading-tight", r.tone === "warn" ? "font-semibold text-amber-700 dark:text-amber-300" : "text-muted-foreground")}>
+                  {r.detail}
+                </span>
+              )}
+            </span>
+            {!!r.badge && (
+              <span className="grid h-6 min-w-6 place-items-center rounded-full bg-amber-100 px-1.5 text-[13px] font-extrabold tabular-nums text-amber-900 dark:bg-amber-500/20 dark:text-amber-200">
+                {r.badge}
+              </span>
+            )}
+            <ChevronLeft className="h-5 w-5 shrink-0 text-muted-foreground" />
+          </button>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+/**
+ * Which row's screen is open, kept in the address (`?s=files`): the phone's back gesture closes it, and a link can
+ * open the page on it.
+ */
+export function useSheet(ids: string[]) {
+  const [params, setParams] = useSearchParams();
+  const location = useLocation();
+  const navigate = useNavigate();
+  const raw = params.get("s");
+  const open = raw && ids.includes(raw) ? raw : null;
+  const show = (id: string) => {
+    if (id === open) return;
+    const next = new URLSearchParams(params);
+    next.set("s", id);
+    // Opened over another screen (a link inside it): replace it, so "back" still leads to the page.
+    setParams(next, { replace: !!open, state: { sheet: true } });
+  };
+  const close = () => {
+    if ((location.state as { sheet?: boolean } | null)?.sheet) { navigate(-1); return; }
+    const next = new URLSearchParams(params);
+    next.delete("s");
+    setParams(next, { replace: true });
+  };
+  return { open, show, close };
+}
+
+/** Every row's screen, mounted always and shown one at a time over the page. */
+export function Sheets({ rows, open, onClose, titleOf }: {
+  rows: Row[]; open: string | null; onClose: () => void;
+  /** The screen's title, when it is not the row's name. */
+  titleOf?: (r: Row) => string;
+}) {
+  useEffect(() => {
+    if (!open) return;
+    // The page under a screen does not scroll with it.
+    const html = document.documentElement;
+    const before = html.style.overflow;
+    html.style.overflow = "hidden";
+    return () => { html.style.overflow = before; };
+  }, [open]);
+  return (
+    <>
+      {rows.map((r) => {
+        const on = open === r.id;
+        return (
+          <div
+            key={r.id}
+            id={`sheet-${r.id}`}
+            role="dialog"
+            aria-modal={on || undefined}
+            aria-label={titleOf?.(r) ?? r.label}
+            hidden={!on}
+            className={cn("fixed inset-0 z-50 overflow-y-auto overscroll-contain bg-background", !on && "hidden")}
+            dir="rtl"
+          >
+            <PageHeader title={titleOf?.(r) ?? r.label} onBack={onClose} backLabel="חזרה לפרויקט" className="sticky top-0 z-10" />
+            <div className="ds-stack mx-auto max-w-xl px-4 pt-4 pb-[max(env(safe-area-inset-bottom),2rem)]">{r.panel}</div>
+          </div>
+        );
+      })}
+    </>
+  );
+}
+
+/** The site map (owner, 18.12.2026): where the place is, by GPS or address, marked on an aerial photo. */
+export function MapButton({ onClick }: { onClick: () => void }) {
+  return (
+    <button type="button" onClick={onClick} className="ds-section flex min-h-[60px] w-full items-center gap-3 px-4 py-2.5 text-start active:bg-muted">
+      <span className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-primary text-primary-foreground"><MapPinned className="h-[18px] w-[18px]" /></span>
+      <span className="min-w-0 flex-1">
+        <span className="block text-[15px] font-bold leading-tight">מפת האתר</span>
+        <span className="block truncate text-[13px] text-muted-foreground">המיקום שלי עכשיו · סימון על תצלום</span>
+      </span>
+      <ChevronLeft className="h-5 w-5 shrink-0 text-muted-foreground" />
+    </button>
   );
 }
 

@@ -1,11 +1,11 @@
 /**
- * The owner's side of one project (owner, 16.12.2026: "clean and clear, in one screen or two").
+ * The owner's side of one project (owner, 18.12.2026: "too much text, as few screens as possible").
  *
- * The page is the same shape a worker sees: where the project stands, the one next step, and six tiles that fold.
- * What is the owner's alone sits in them: the moves only he makes (approve to start, continue after answers, send
- * to correction, ask for the final files, approve them, delivered, closed), what waits for his decision (questions,
- * findings, lesson proposals), corrections and versions. The two moves that are not a "next step" (hold, cancel)
- * and the log are in the header's menu, away from the button pressed every day.
+ * The page is the same shape a worker sees: one card with where the project stands and what to do now, then a short
+ * list whose rows open screens of their own. What is the owner's alone sits there: the moves only he makes (approve
+ * to start, continue after answers, send to correction, ask for the final files, approve them, delivered, closed),
+ * what waits for his decision (questions, findings, lesson proposals), versions and corrections. The two moves that
+ * are not a "next step" (hold, cancel) and the log are in the header's menu, away from the button pressed every day.
  *
  * Shown only to the owner. The database refuses every one of these moves to anyone else anyway (set_status,
  * post_message, set_message_status).
@@ -14,7 +14,7 @@ import { useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import {
-  Camera, ClipboardList, FileText, GitBranch, History, Inbox, Lightbulb, Link2, Loader2, Mail, MessageCirclePlus, MessageSquare,
+  Camera, ClipboardList, FileText, GitBranch, History, Lightbulb, Link2, Loader2, Mail, MessageCirclePlus, MessageSquare,
   Paperclip, PauseCircle, Plus, RefreshCw, Send, ShieldAlert, Wrench, X, XCircle,
 } from "lucide-react";
 import { toast } from "sonner";
@@ -35,7 +35,7 @@ import { cn } from "@/lib/utils";
 import { addFileGetId, OfficeFilesSection, OpenProduct } from "./FilesSection";
 import { isV2 } from "@/lib/projects/eventForm";
 import { QuestionsSection, questionsFor } from "./MessagesSection";
-import { HeaderMenu, MissingBox, NextStep, StatusCard, TileGrid, type MenuItem, type Tile } from "./ProjectLayout";
+import { CardLink, HeaderMenu, HubCard, MissingBox, RowList, Sheets, useSheet, type MenuItem, type Row } from "./ProjectLayout";
 import { CTA, errorText, QUIET, SEND, StatusChip } from "./shared";
 
 /** Files a final version of each product holds (the database checks the same). */
@@ -220,9 +220,9 @@ export function useOwnerDesk({ project, files, messages, missing, unsent, onChan
 export type OwnerDesk = ReturnType<typeof useOwnerDesk>;
 
 /**
- * The next step: one filled button for what moves the project on, the other ways to continue beside it, and what
- * holds a button back written next to it. Writing corrections (or a note back to the worker) takes the card over,
- * with one clear "send" and an X to back out.
+ * What to do now, inside the status card: one filled button for what moves the project on, the other ways to
+ * continue beside it, and what holds a button back written next to it. Writing corrections (or a note back to the
+ * worker) takes the place over, with one clear "send" and an X to back out.
  */
 export function OwnerNextStep({ desk, onShowDetails, onShowWaiting }: { desk: OwnerDesk; onShowDetails?: () => void; onShowWaiting?: () => void }) {
   const { project, noteFor, setNoteFor, busy, move, missing, blockers } = desk;
@@ -232,23 +232,21 @@ export function OwnerNextStep({ desk, onShowDetails, onShowWaiting }: { desk: Ow
   if (noteFor) {
     const corr = noteFor.to === "corrections" || noteFor.to === "ready_for_work";
     return (
-      <section className="ds-section" dir="rtl" aria-label={noteFor.label}>
-        <div className="space-y-3 p-4">
-          <div className="flex items-center gap-2">
-            <p className="min-w-0 flex-1 text-[17px] font-extrabold leading-snug">{noteFor.label}</p>
-            <button
-              type="button" aria-label="סגירה בלי לשלוח" disabled={busy} onClick={() => setNoteFor(null)}
-              className="grid h-10 w-10 shrink-0 place-items-center rounded-full border border-border bg-card text-muted-foreground"
-            >
-              <X className="h-5 w-5" />
-            </button>
-          </div>
-          {corr
-            ? <CorrectionsBox busy={busy} optional={noteFor.to === "ready_for_work"}
-                onSend={(items) => move(noteFor, items.map((it) => it.text.trim()).join("\n") || undefined, items)} />
-            : <NoteBox busy={busy} onSend={(t) => move(noteFor, t)} />}
+      <div className="space-y-3 border-t border-border/60 pt-3" aria-label={noteFor.label} role="group">
+        <div className="flex items-center gap-2">
+          <p className="min-w-0 flex-1 text-[17px] font-extrabold leading-snug">{noteFor.label}</p>
+          <button
+            type="button" aria-label="סגירה בלי לשלוח" disabled={busy} onClick={() => setNoteFor(null)}
+            className="grid h-10 w-10 shrink-0 place-items-center rounded-full border border-border bg-card text-muted-foreground"
+          >
+            <X className="h-5 w-5" />
+          </button>
         </div>
-      </section>
+        {corr
+          ? <CorrectionsBox busy={busy} optional={noteFor.to === "ready_for_work"}
+              onSend={(items) => move(noteFor, items.map((it) => it.text.trim()).join("\n") || undefined, items)} />
+          : <NoteBox busy={busy} onSend={(t) => move(noteFor, t)} />}
+      </div>
     );
   }
 
@@ -260,14 +258,16 @@ export function OwnerNextStep({ desk, onShowDetails, onShowWaiting }: { desk: Ow
   const review = [...desk.builds].filter((b) => b.kind === "review").pop();
   const reviewFile = project.status === "in_review" && review ? desk.fileOf(review.review_file_id) : undefined;
   const finals = project.status === "awaiting_signoff" && desk.latestFinal ? desk.filesOf(desk.latestFinal) : [];
+  const refs = blockers.map((b) => b.ref_code).filter(Boolean).join(", ");
 
   return (
-    <NextStep title={steps.length > 0 ? "הצעד הבא" : "מה קורה עכשיו"}>
-      <p className="text-[15px] leading-relaxed">{GUIDE[project.status]}</p>
+    <>
+      {/* Nothing to press: one quiet line says what happens next. */}
+      {steps.length === 0 && <p className="text-[15px] text-muted-foreground">{GUIDE[project.status]}</p>}
 
       {project.status === "ready_for_work" && bridge.data && !bridge.data.on && (
         <p className="rounded-2xl border border-amber-300 bg-amber-50 p-3 text-sm font-semibold text-amber-900 dark:border-amber-500/40 dark:bg-amber-500/10 dark:text-amber-200" role="status">
-          Shemer CAD כבוי, אז העבודה לא תתחיל לבד. המתג נמצא בתחתית רשימת הפרויקטים.
+          Shemer CAD כבוי, אז העבודה לא תתחיל לבד (המתג בתחתית רשימת הפרויקטים).
         </p>
       )}
 
@@ -297,26 +297,7 @@ export function OwnerNextStep({ desk, onShowDetails, onShowWaiting }: { desk: Ow
       )}
 
       {gatedHere && missing && missing.length > 0 && (
-        <>
-          <MissingBox title="חסר לפני שאפשר להתחיל לעבוד:" items={missing} />
-          {onShowDetails && <button type="button" className={QUIET} onClick={onShowDetails}><ClipboardList className="h-4 w-4" /> לפרטים, להשלמה</button>}
-        </>
-      )}
-
-      {steps.some(desk.blockedFinal) && (
-        <div className="rounded-2xl border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900 dark:border-amber-500/40 dark:bg-amber-500/10 dark:text-amber-200" role="status">
-          <p>
-            <span className="font-bold">אי אפשר להפיק גרסה סופית:</span>{" "}
-            {blockers.length === 1 ? "שאלה חוסמת אחת עוד פתוחה" : `${blockers.length} שאלות חוסמות עוד פתוחות`}
-            {blockers.some((b) => b.ref_code) && <> (<span dir="ltr">{blockers.map((b) => b.ref_code).filter(Boolean).join(", ")}</span>)</>}.
-            {" "}ענה עליהן (או העבר לעובד), ואז "המשך עם התשובות".
-          </p>
-          {onShowWaiting && (
-            <button type="button" className="mt-1 flex min-h-9 items-center gap-1.5 font-bold underline underline-offset-4" onClick={onShowWaiting}>
-              <Inbox className="h-4 w-4" /> לשאלות הפתוחות
-            </button>
-          )}
-        </div>
+        <MissingBox title="חסר לפני שאפשר להתחיל לעבוד:" items={missing} onOpen={onShowDetails} />
       )}
 
       {primary && (
@@ -324,6 +305,13 @@ export function OwnerNextStep({ desk, onShowDetails, onShowWaiting }: { desk: Ow
           {busy && <Loader2 className="h-5 w-5 animate-spin" />}
           {primary.label}
         </button>
+      )}
+      {/* Why a final move is closed, under it: the open questions themselves are linked at the top of the card. */}
+      {steps.some(desk.blockedFinal) && (
+        <p className="-mt-1 text-center text-xs font-semibold text-amber-800 dark:text-amber-200" role="status">
+          נפתח אחרי מענה על {blockers.length === 1 ? "השאלה הפתוחה" : `${blockers.length} השאלות הפתוחות`}{refs && <> (<span dir="ltr">{refs}</span>)</>}
+          {onShowWaiting && <> · <button type="button" className="font-bold underline underline-offset-2" onClick={onShowWaiting}>לשאלות</button></>}
+        </p>
       )}
       {rest.length > 0 && (
         <div className={cn("grid gap-2", rest.length > 1 ? "grid-cols-2" : "grid-cols-1")}>
@@ -335,18 +323,27 @@ export function OwnerNextStep({ desk, onShowDetails, onShowWaiting }: { desk: Ow
         </div>
       )}
 
-      {desk.v2 && desk.finalBlock.length > 0 && !["closed", "cancelled"].includes(project.status) && (
-        <details className="rounded-2xl border border-border/70 p-3" open={project.status === "awaiting_signoff"}>
-          <summary className="flex cursor-pointer items-center gap-1.5 text-sm font-bold">
-            <ShieldAlert className="h-4 w-4" /> חוסם אישור סופי ({desk.finalBlock.length})
-          </summary>
-          <ul className="mt-1.5 list-disc space-y-0.5 ps-5 text-sm">
-            {desk.finalBlock.map((b, i) => <li key={b.code + i}>{b.text}</li>)}
-          </ul>
-        </details>
-      )}
-      {project.status === "awaiting_signoff" && <Hint>האישור הסופי נשמר רק אצלך. המחשב במשרד לא יכול לאשר.</Hint>}
-    </NextStep>
+      {/* Near the final approval, what blocks it sits by its button; before that, in "גרסאות ותיקונים". */}
+      {SIGNOFF.includes(project.status) && <FinalBlockers desk={desk} />}
+    </>
+  );
+}
+
+/** The statuses where the final approval is the next thing. */
+const SIGNOFF: Project["status"][] = ["final_requested", "awaiting_signoff"];
+
+/** Everything that blocks the final approval now (event form v2: missing data, open questions and findings, sync). */
+function FinalBlockers({ desk }: { desk: OwnerDesk }) {
+  if (!desk.v2 || desk.finalBlock.length === 0 || ["closed", "cancelled"].includes(desk.project.status)) return null;
+  return (
+    <details className="rounded-2xl border border-border/70 bg-card px-3 py-2" open={desk.project.status === "awaiting_signoff"}>
+      <summary className="flex min-h-9 cursor-pointer items-center gap-1.5 text-sm font-bold">
+        <ShieldAlert className="h-4 w-4" /> חוסם אישור סופי ({desk.finalBlock.length})
+      </summary>
+      <ul className="mt-1 list-disc space-y-0.5 ps-5 text-sm">
+        {desk.finalBlock.map((b, i) => <li key={b.code + i}>{b.text}</li>)}
+      </ul>
+    </details>
   );
 }
 
@@ -389,11 +386,8 @@ export function VersionsSection({ desk }: { desk: OwnerDesk }) {
         );
       })}
       {desk.approvals.length > 0 && (
-        <Hint>
-          אישור נעול לגרסה ולקבצים שלה. פתיחה מחדש מבטלת את תוקף האישור (הוא נשאר בהיסטוריה), והגרסה הבאה צריכה אישור חדש.
-        </Hint>
+        <Hint>אישור נעול לגרסה ולקבצים שלה. פתיחה מחדש מבטלת אותו.</Hint>
       )}
-      <Hint>הקבצים עצמם נמצאים במחשב המשרד (אין העלאה לענן).</Hint>
     </Section>
   );
 }
@@ -405,8 +399,8 @@ export function Decisions({ desk, kind, only }: { desk: OwnerDesk; kind: "findin
   return (
     <Section title={kind === "finding" ? "ממצאים מקצועיים" : "הצעות ללמידה"} icon={kind === "finding" ? ShieldAlert : Lightbulb}>
       {only === "open" && (kind === "finding"
-        ? <Hint>מה שעלה בבדיקה של התוכנית והאוגדן. ממצא פתוח חוסם אישור סופי.</Hint>
-        : <Hint>הצעות בלבד. גם אחרי "מאשר", שום כלל לא משתנה בלי שתבקש.</Hint>)}
+        ? <Hint>ממצא פתוח חוסם אישור סופי.</Hint>
+        : <Hint>הצעות בלבד: שום כלל לא משתנה בלי שתבקש.</Hint>)}
       {list.map((m) => (
         <div key={m.id} className="rounded-2xl border border-border/70 p-3">
           <div className="flex items-start gap-2">
@@ -458,10 +452,6 @@ export function ProjectLog({ project, open, onOpenChange }: { project: Project; 
   );
 }
 
-function Empty({ children }: { children: React.ReactNode }) {
-  return <p className="rounded-2xl border border-dashed border-border p-4 text-center text-sm text-muted-foreground">{children}</p>;
-}
-
 /** What is already behind: closed until asked for, so the open items stand alone. */
 function Fold({ label, children }: { label: string; children: React.ReactNode }) {
   const [open, setOpen] = useState(false);
@@ -494,9 +484,19 @@ function turnChip(p: Project, messages: ProjectMessage[], ownDraft: boolean): [s
   return ["אצל המשרד", "neutral"];
 }
 
+const count = (n: number, one: string, many: string) => (n === 1 ? one : `${n} ${many}`);
+
+/** "4 קבצים · 1 עוד לא במשרד": how many files, and how many still have to reach the office. */
+export function filesLine(n: number, unsent: number): string {
+  if (n === 0) return "עוד אין";
+  const all = count(n, "קובץ אחד", "קבצים");
+  return `${all} · ${unsent === 0 ? "הכל במשרד" : unsent >= n ? "עוד לא במשרד" : `${unsent} עוד לא במשרד`}`;
+}
+
 /**
- * The owner's page of one project. The parts both readers share (the details, the files, the messages) come ready
- * from the page; the rest is his alone.
+ * The owner's page of one project: the card (status and what to do now) and four rows, each opening its own
+ * screen: the form, the files, the questions and messages, the versions with the review (findings, corrections).
+ * The parts both readers share (the form, the files, the messages) come ready from the page; the rest is his alone.
  */
 export function OwnerView({ fetching, ownDraft, panels, ...props }: OwnerProps & {
   fetching: boolean;
@@ -507,8 +507,6 @@ export function OwnerView({ fetching, ownDraft, panels, ...props }: OwnerProps &
   const { project, files, messages, missing, unsent, onChanged } = props;
   const navigate = useNavigate();
   const desk = useOwnerDesk(props);
-  // undefined: the reader has not chosen yet, so the tile with something waiting opens by itself.
-  const [picked, setPicked] = useState<string | null | undefined>(undefined);
   const [asking, setAsking] = useState(false);
   const [logOpen, setLogOpen] = useState(false);
 
@@ -517,9 +515,9 @@ export function OwnerView({ fetching, ownDraft, panels, ...props }: OwnerProps &
   const mineQ = openQ.filter((q) => q.audience === "owner");
   const openF = desk.findings.filter((m) => m.status === "open");
   const openL = desk.lessons.filter((m) => m.status === "open");
-  const waiting = mineQ.length + openF.length + openL.length;
-  const handled = questions.length - openQ.length + desk.findings.length - openF.length + desk.lessons.length - openL.length;
-  const open = picked === undefined ? (waiting > 0 ? "waiting" : null) : picked;
+  const decide = openF.length + openL.length;
+  const handledQ = questions.length - openQ.length;
+  const handledD = desk.findings.length - openF.length + desk.lessons.length - openL.length;
 
   const notes = messages.filter((m) => m.kind === "note" && m.audience === "worker").length;
   const mineFiles = files.filter((f) => f.transfer_state !== "cancelled" && !OFFICE_FILE.test(f.role)).length;
@@ -531,63 +529,70 @@ export function OwnerView({ fetching, ownDraft, panels, ...props }: OwnerProps &
   const lacking = BEFORE_DRAWING.includes(project.status) ? missing?.length ?? 0 : 0;
   const [chip, tone] = turnChip(project, messages, ownDraft);
   const stage = ownerStage(project.status, project.status_before_hold);
+  const reviewed = desk.builds.length + desk.corrections.length + desk.findings.length + desk.lessons.length > 0;
 
-  const tiles: Tile[] = [
+  const rows: Row[] = [
     {
-      id: "waiting", label: "מחכה לך", icon: Inbox, value: waiting, tone: waiting > 0 ? "attention" : undefined,
-      note: waiting > 0 ? "להחלטה שלך" : openQ.length > 0 ? `${openQ.length} אצל העובד` : "אין כרגע",
+      id: "details", label: "טופס", icon: ClipboardList, tone: lacking > 0 ? "warn" : undefined,
+      detail: lacking > 0 ? `חסרים ${lacking}` : "מה שהוזן",
+      panel: panels.details,
+    },
+    {
+      id: "files", label: "קבצים", icon: Paperclip, tone: unsent > 0 ? "warn" : undefined,
+      detail: filesLine(mineFiles, unsent),
+      panel: panels.files,
+    },
+    {
+      id: "talk", label: "שאלות והודעות", icon: MessageSquare, badge: mineQ.length,
+      detail: mineQ.length > 0 ? count(mineQ.length, "שאלה מחכה לך", "שאלות מחכות לך")
+        : openQ.length > 0 ? `${openQ.length} אצל העובד`
+        : notes > 0 ? count(notes, "הודעה אחת", "הודעות") : "אין",
       panel: (
         <>
-          {openQ.length + openF.length + openL.length === 0 && <Empty>אין כרגע שום דבר שמחכה להחלטה שלך.</Empty>}
           <QuestionsSection project={project} messages={messages} files={files} isOwner onChanged={onChanged} only="open" />
+          <AskWorker project={project} messages={messages} open={asking} onOpenChange={setAsking} onChanged={onChanged} />
+          {panels.notes}
+          {handledQ > 0 && (
+            <Fold label={`שאלות שנענו (${handledQ})`}>
+              <QuestionsSection project={project} messages={messages} files={files} isOwner onChanged={onChanged} only="answered" />
+            </Fold>
+          )}
+        </>
+      ),
+    },
+    ...(reviewed ? [{
+      id: "review", label: "גרסאות ותיקונים", icon: GitBranch, badge: decide,
+      detail: [
+        last ? (last.kind === "review" ? `v${last.build_no}` : `סופי #${last.build_no}`) : "עוד אין גרסה",
+        decide > 0 ? count(decide, "ממצא להחלטה", "ממצאים להחלטה") : "",
+        openC > 0 ? `${openC} תיקונים פתוחים` : notDone > 0 ? `${notDone} לא בוצעו` : "",
+      ].filter(Boolean).join(" · "),
+      panel: (
+        <>
+          {!SIGNOFF.includes(project.status) && <FinalBlockers desk={desk} />}
           <Decisions desk={desk} kind="finding" only="open" />
           <Decisions desk={desk} kind="lesson" only="open" />
-          {handled > 0 && (
-            <Fold label={`מה שכבר טופל (${handled})`}>
-              <QuestionsSection project={project} messages={messages} files={files} isOwner onChanged={onChanged} only="answered" />
+          <VersionsSection desk={desk} />
+          {desk.corrections.length > 0 && (
+            <CorrectionsSection project={project} files={files} messages={messages} corrections={desk.corrections} onChanged={onChanged} />
+          )}
+          <OfficeFilesSection files={files} />
+          {handledD > 0 && (
+            <Fold label={`ממצאים שטופלו (${handledD})`}>
               <Decisions desk={desk} kind="finding" only="handled" />
               <Decisions desk={desk} kind="lesson" only="handled" />
             </Fold>
           )}
         </>
       ),
-    },
-    {
-      id: "details", label: "פרטים", icon: ClipboardList,
-      tone: lacking > 0 ? "warn" : undefined,
-      note: lacking > 0 ? `חסרים ${lacking}` : "מה שהוזן בטופס",
-      panel: panels.details,
-    },
-    {
-      id: "files", label: "קבצים", icon: Paperclip, value: mineFiles,
-      tone: unsent > 0 ? "warn" : undefined,
-      note: unsent > 0 ? `${unsent} לא במשרד` : mineFiles > 0 ? "הכל במשרד" : "עוד אין",
-      panel: panels.files,
-    },
-    {
-      id: "versions", label: "גרסאות", icon: GitBranch, value: desk.builds.length,
-      note: last ? <span dir="ltr">{last.kind === "review" ? `v${last.build_no}` : `סופי #${last.build_no}`}</span> : "עוד אין",
-      panel: <><VersionsSection desk={desk} /><OfficeFilesSection files={files} /></>,
-    },
-    {
-      id: "corrections", label: "תיקונים", icon: Wrench, value: desk.corrections.length,
-      tone: openC === 0 && notDone > 0 ? "warn" : undefined,
-      note: openC > 0 ? `${openC} פתוחים` : notDone > 0 ? `${notDone} לא בוצעו` : desk.corrections.length > 0 ? "הכל בוצע" : "אין",
-      panel: desk.corrections.length > 0
-        ? <CorrectionsSection project={project} files={files} messages={messages} corrections={desk.corrections} onChanged={onChanged} />
-        : <Empty>עוד לא נשלחו תיקונים. תיקון נשלח מ"הצעד הבא", כשגרסה מחכה לבדיקה.</Empty>,
-    },
-    {
-      id: "messages", label: "הודעות", icon: MessageSquare, value: notes,
-      note: "עם העובד",
-      panel: <>{panels.notes}<AskWorker project={project} messages={messages} open={asking} onOpenChange={setAsking} onChanged={onChanged} /></>,
-    },
+    } satisfies Row] : []),
   ];
+  const sheet = useSheet(rows.map((r) => r.id));
 
   const hold = desk.actions.find((a) => a.to === "on_hold");
   const cancel = desk.actions.find((a) => a.to === "cancelled");
   const menu: MenuItem[] = [
-    ...(!closed ? [{ label: "שאלה חדשה לעובד", icon: MessageCirclePlus, onSelect: () => { setPicked("messages"); setAsking(true); } }] : []),
+    ...(!closed ? [{ label: "שאלה חדשה לעובד", icon: MessageCirclePlus, onSelect: () => { sheet.show("talk"); setAsking(true); } }] : []),
     { label: "יומן הפרויקט", icon: History, onSelect: () => setLogOpen(true) },
     { label: "רענון", icon: RefreshCw, onSelect: onChanged },
     ...(hold ? [{ label: "השהיית הפרויקט", icon: PauseCircle, onSelect: () => void desk.move(hold), disabled: desk.busy }] : []),
@@ -604,14 +609,27 @@ export function OwnerView({ fetching, ownDraft, panels, ...props }: OwnerProps &
         actions={<HeaderMenu items={menu} busy={fetching} />}
       />
       <div className="ds-stack px-4 pt-4 pb-8" dir="rtl">
-        <StatusCard
+        <HubCard
           chip={chip} tone={tone} title={statusTitle(project.status)}
-          meta={<>{project.current_round > 0 && `סבב ${project.current_round} · `}עודכן {ago(project.updated_at)}</>}
+          meta={<>{project.current_round > 0 && `סבב ${project.current_round} · `}{ago(project.updated_at)}</>}
           stages={OWNER_STAGES} at={project.status === "cancelled" ? -1 : stage.at} done={stage.done}
-        />
-        <OwnerNextStep desk={desk} onShowDetails={() => setPicked("details")} onShowWaiting={() => setPicked("waiting")} />
-        <TileGrid tiles={tiles} open={open} onOpen={setPicked} />
+        >
+          {!desk.noteFor && mineQ.length > 0 && (
+            <CardLink onClick={() => sheet.show("talk")}>
+              <b>{count(mineQ.length, "שאלה מחכה לתשובה שלך", "שאלות מחכות לתשובה שלך")}</b>
+              <span className="block truncate font-normal">{mineQ[0].body}</span>
+            </CardLink>
+          )}
+          {!desk.noteFor && decide > 0 && (
+            <CardLink onClick={() => sheet.show("review")}>
+              <b>{count(decide, "ממצא מחכה להחלטה שלך", "ממצאים מחכים להחלטה שלך")}</b>
+            </CardLink>
+          )}
+          <OwnerNextStep desk={desk} onShowDetails={() => sheet.show("details")} onShowWaiting={() => sheet.show("talk")} />
+        </HubCard>
+        <RowList rows={rows} onOpen={sheet.show} />
       </div>
+      <Sheets rows={rows} open={sheet.open} onClose={sheet.close} />
       <ProjectLog project={project} open={logOpen} onOpenChange={setLogOpen} />
     </>
   );
@@ -658,7 +676,7 @@ function CorrectionsBox({ busy, optional = false, onSend }: { busy: boolean; opt
 
   return (
     <div className="space-y-2">
-      {optional && <Hint>ראית עוד משהו לתקן, גם אם לא נשאלת עליו? כתוב אותו כאן (לא חובה). אם אין, לחץ "המשך".</Hint>}
+      {optional && <Hint>עוד משהו לתקן? לא חובה.</Hint>}
       <input ref={input} type="file" accept="image/*,application/pdf" multiple hidden onChange={(e) => onPicked(e.target.files)} />
       {items.map((it, i) => (
         <div key={it.key} className="space-y-2 rounded-2xl border border-border/70 bg-muted/40 p-2.5">
@@ -699,7 +717,6 @@ function CorrectionsBox({ busy, optional = false, onSend }: { busy: boolean; opt
         {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Send className="h-4 w-4" />}
         {optional ? (filled.length ? "המשך עם התיקונים" : "המשך") : filled.length > 1 ? `שליחת ${filled.length} תיקונים למשרד` : "שליחת התיקון למשרד"}
       </button>
-      {!optional && <p className="text-center text-xs text-muted-foreground">אחרי השליחה הפרויקט עובר לתיקון במשרד.</p>}
     </div>
   );
 }
@@ -917,7 +934,6 @@ function CorrectionsSection({ project, files, messages, corrections, onChanged }
           </div>
         );
       })}
-      <Hint>תמונה או סימון שמקושרים לתיקון מופיעים במשרד ליד התיקון הזה. תמונה חדשה נשמרת בטלפון, ונשלחת למשרד עם שאר הקבצים.</Hint>
     </Section>
   );
 }

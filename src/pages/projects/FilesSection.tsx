@@ -359,7 +359,7 @@ export function BaseSection({ project, files, canAdd, onChanged }: {
 
   return (
     <Section title="תוכנית בסיס" icon={Layers}>
-      <Hint>כאן: התוכנית הנקייה של המקום, בלי סימונים. תוכנית מדידה או אדריכל (PDF / DWG / תמונה), או תצלום אווירי / רחפן. אין תוכנית? כתובת מדויקת מספיקה.</Hint>
+      {bases.length === 0 && <Hint>תוכנית נקייה של המקום (PDF, DWG או תמונה), או תצלום אוויר.</Hint>}
 
       {bases.length > 0 && (
         <ul className="divide-y divide-border/60 rounded-2xl border border-border/70">
@@ -369,7 +369,7 @@ export function BaseSection({ project, files, canAdd, onChanged }: {
               f={f}
               local={local.byId.get(f.id)}
               onFree={() => forgetLocal(f.id).then(local.refresh)}
-              extra={linkedCount(f.id) > 0 ? `${linkedCount(f.id)} הוראות שרטוט על התוכנית הזו` : undefined}
+              extra={linkedCount(f.id) > 0 ? `${linkedCount(f.id)} סימונים עליה` : undefined}
               onRemove={rm.allowed(f) ? () => rm.remove(f, linkedCount(f.id)) : undefined}
               removing={rm.busy === f.id}
               onLocalChanged={() => void local.refresh()}
@@ -383,7 +383,7 @@ export function BaseSection({ project, files, canAdd, onChanged }: {
         </ul>
       )}
       {canAdd && bases.some((f) => isImage(f) || isPdf(f)) && (
-        <Hint>"סימון" פותח את התוכנית לציור: סמנו איפה השערים, הבמה והעמדות. הסימון נשמר בהוראות השרטוט, והתוכנית עצמה לא משתנה.</Hint>
+        <Hint>"סימון": לסמן על התוכנית את השערים, הבמה והעמדות.</Hint>
       )}
 
       {canAdd && (
@@ -405,9 +405,11 @@ export function BaseSection({ project, files, canAdd, onChanged }: {
       {/* 4e (owner, 5.12.2026): when the layout is not marked, a previous plan of the event may help, but it never
           replaces checking this year's data. */}
       {(previous.length > 0 || canAdd) && (
-        <div className="space-y-2 rounded-2xl border border-dashed border-border p-3">
-          <p className="text-[13px] font-semibold">תוכנית קודמת של האירוע (לא חובה)</p>
-          <Hint>אין סימון של מיקום השערים, הבמה והעמדות? אפשר לצרף תוכנית משנה קודמת. היא לא מחליפה את הנתונים של השנה: כתבו בהוראות מה השתנה מאז (או "לא ידוע"), והמשרד יאמת כל נתון.</Hint>
+        <details className="group space-y-2 rounded-2xl border border-dashed border-border px-3 py-2" open={previous.length > 0}>
+          <summary className="flex min-h-9 cursor-pointer items-center text-[13px] font-semibold">
+            תוכנית משנה קודמת{previous.length > 0 ? ` (${previous.length})` : " (לא חובה)"}
+          </summary>
+          <Hint>לעיון בלבד: כתבו בהוראות מה השתנה. המשרד יאמת כל נתון.</Hint>
           {previous.length > 0 && (
             <ul className="divide-y divide-border/60 rounded-2xl border border-border/70">
               {previous.map((f) => (
@@ -416,7 +418,7 @@ export function BaseSection({ project, files, canAdd, onChanged }: {
                   f={f}
                   local={local.byId.get(f.id)}
                   onFree={() => forgetLocal(f.id).then(local.refresh)}
-                  extra="לעיון בלבד. המשרד יאמת כל נתון"
+                  extra="לעיון בלבד"
                   onRemove={rm.allowed(f) ? () => rm.remove(f, 0) : undefined}
                   removing={rm.busy === f.id}
                   onLocalChanged={() => void local.refresh()}
@@ -432,7 +434,7 @@ export function BaseSection({ project, files, canAdd, onChanged }: {
               <input ref={prevRef} type="file" className="hidden" onChange={(e) => onPicked(e.target.files, "previous_plan")} />
             </>
           )}
-        </div>
+        </details>
       )}
 
       {markup.ui}
@@ -494,7 +496,7 @@ export function InstructionsSection({ project, files, canAdd, canEditText, onCha
 
   return (
     <Section title="הוראות שרטוט" icon={PenLine}>
-      <Hint>כאן: מה שסימנת, מה לשרטט. צילום של דף מודפס שסומן בעט או בטוש, סקיצה, או תמונה מהגלריה. אפשר גם "סימון" על התוכנית למעלה, או לכתוב למטה.</Hint>
+      {items.length === 0 && <Hint>מה לשרטט: צילום של סקיצה או דף שסומן בעט, או לכתוב למטה.</Hint>}
 
       {items.length > 0 && (
         <ul className="divide-y divide-border/60 rounded-2xl border border-border/70">
@@ -504,7 +506,7 @@ export function InstructionsSection({ project, files, canAdd, canEditText, onCha
               f={f}
               local={local.byId.get(f.id)}
               onFree={() => forgetLocal(f.id).then(local.refresh)}
-              extra={f.parent_file_id ? `על התוכנית: ${baseName(f.parent_file_id)}` : "כללי (לא על תוכנית מסוימת)"}
+              extra={f.parent_file_id ? `על התוכנית: ${baseName(f.parent_file_id)}` : "כללי"}
               onRemove={rm.allowed(f) ? () => rm.remove(f, 0) : undefined}
               removing={rm.busy === f.id}
               onLocalChanged={() => void local.refresh()}
@@ -623,11 +625,13 @@ export function SendToOffice({ project, files, onChanged }: { project: Project; 
  */
 function UploadBanner({ project, files }: { project: Project; files: ProjectFile[] }) {
   const local = useLocal(project.id);
+  const { user } = useAuth();
   const up = useUploads();
   const qc = useQueryClient();
   const mine = files.filter((f) => !OFFICE_ROLES.includes(f.role) && (f.transfer_state === "declared" || f.transfer_state === "failed"));
   const here = mine.filter((f) => local.byId.has(f.id));
-  const missingHere = mine.filter((f) => !local.byId.has(f.id));
+  // Someone else's file goes up from that person's phone: nothing to say about it here.
+  const missingHere = mine.filter((f) => !local.byId.has(f.id) && f.uploaded_by === user?.id);
   const active = here.filter((f) => ["waiting", "uploading"].includes(up.get(f.id)?.state ?? "waiting"));
   const errors = here.filter((f) => up.get(f.id)?.state === "error");
   if (here.length === 0 && missingHere.length === 0) return null;
@@ -646,7 +650,7 @@ function UploadBanner({ project, files }: { project: Project; files: ProjectFile
           <div className="h-1.5 overflow-hidden rounded-full bg-border" role="progressbar" aria-valuenow={pct} aria-valuemin={0} aria-valuemax={100}>
             <div className="h-full rounded-full bg-primary transition-[width]" style={{ width: `${pct}%` }} />
           </div>
-          <p className="text-xs text-muted-foreground">השאירו את האפליקציה פתוחה עד הסוף. אם יוצאים או שהמסך ננעל, ההעלאה ממשיכה כשחוזרים.</p>
+          <p className="text-xs text-muted-foreground">השאירו את האפליקציה פתוחה עד הסוף.</p>
         </>
       )}
       {errors.map((f) => (
@@ -660,9 +664,7 @@ function UploadBanner({ project, files }: { project: Project; files: ProjectFile
       ))}
       {missingHere.length > 0 && (
         <p className="text-xs text-muted-foreground">
-          {missingHere.length === 1
-            ? "קובץ אחד לא נמצא בטלפון הזה ועוד לא עלה. הוא יעלה מהמכשיר שבו צורף, או לחצו \"צירוף מחדש\" ובחרו את אותו קובץ."
-            : `${missingHere.length} קבצים לא נמצאים בטלפון הזה ועוד לא עלו. הם יעלו מהמכשיר שבו צורפו, או לחצו "צירוף מחדש" ובחרו את אותם קבצים.`}
+          {missingHere.length === 1 ? "קובץ אחד" : `${missingHere.length} קבצים`} לא בטלפון הזה: יעלו מהמכשיר שבו צורפו, או "צירוף מחדש".
         </p>
       )}
     </div>
@@ -671,10 +673,12 @@ function UploadBanner({ project, files }: { project: Project; files: ProjectFile
 
 function ShareToOffice({ project, files }: { project: Project; files: ProjectFile[] }) {
   const local = useLocal(project.id);
+  const { user } = useAuth();
   const mine = files.filter((f) => !OFFICE_ROLES.includes(f.role) && f.transfer_state !== "received_verified");
   const pending = mine.filter((f) => local.byId.has(f.id));
-  const missingHere = mine.filter((f) => !local.byId.has(f.id));
-  if (mine.length === 0) return null;
+  // Someone else's file is sent from that person's phone: nothing to say about it here.
+  const missingHere = mine.filter((f) => !local.byId.has(f.id) && f.uploaded_by === user?.id);
+  if (pending.length === 0 && missingHere.length === 0) return null;
 
   async function send() {
     const list = pending.map((f) => local.byId.get(f.id) as LocalFile);
@@ -697,16 +701,12 @@ function ShareToOffice({ project, files }: { project: Project; files: ProjectFil
           <button className={cn(QUIET, "mt-2")} onClick={send}>
             <Send className="h-4 w-4" /> העברת הקבצים למשרד
           </button>
-          <p className="mt-2 text-xs text-amber-900/80 dark:text-amber-200/80">
-            נפתח חלון השיתוף של הטלפון. במייל או ב-AirDrop הקבצים מגיעים כמו שהם. בוואטסאפ: לשלוח כ"מסמך", לא כתמונה (תמונה מכווצת ולא תתקבל). הקבצים לא עולים לענן.
-          </p>
+          <p className="mt-2 text-xs text-amber-900/80 dark:text-amber-200/80">בוואטסאפ: לשלוח כ"מסמך", לא כתמונה.</p>
         </>
       )}
       {missingHere.length > 0 && (
         <p className="mt-2 text-xs text-amber-900/80 dark:text-amber-200/80">
-          {missingHere.length === 1
-            ? "קובץ אחד לא נמצא בטלפון הזה ועוד לא התקבל במשרד. שלחו אותו מהמכשיר שבו צורף, או לחצו \"צירוף מחדש\" ובחרו את אותו קובץ."
-            : `${missingHere.length} קבצים לא נמצאים בטלפון הזה ועוד לא התקבלו במשרד. שלחו אותם מהמכשיר שבו צורפו, או לחצו "צירוף מחדש" ובחרו את אותם קבצים.`}
+          {missingHere.length === 1 ? "קובץ אחד" : `${missingHere.length} קבצים`} לא בטלפון הזה: לשלוח מהמכשיר שבו צורפו, או "צירוף מחדש".
         </p>
       )}
     </div>
@@ -806,7 +806,7 @@ function TransferLine({ f, local }: { f: ProjectFile; local?: LocalFile }) {
   }
   return (
     <div className="mt-0.5 text-xs font-semibold text-amber-700 dark:text-amber-300">
-      {!local ? "ממתין להעברה. הקובץ לא נמצא בטלפון הזה" : local.sharedAt ? "נשלח, ממתין לאישור המשרד" : "ממתין להעברה למשרד"}
+      {!local ? "ממתין להעברה · לא בטלפון הזה" : local.sharedAt ? "נשלח, ממתין לאישור המשרד" : "ממתין להעברה למשרד"}
     </div>
   );
 }
@@ -830,7 +830,7 @@ function UploadLine({ f, local, up }: { f: ProjectFile; local?: LocalFile; up?: 
   if (f.transfer_state === "failed") {
     return <div className="mt-0.5 flex items-center gap-1 text-xs font-semibold text-red-600"><TriangleAlert className="h-3.5 w-3.5" /> הקובץ השתנה בדרך. הוא עולה שוב מהטלפון</div>;
   }
-  return <div className="mt-0.5 text-xs font-semibold text-amber-700 dark:text-amber-300">{local ? "ממתין להעלאה" : "ממתין להעלאה. הקובץ לא נמצא בטלפון הזה"}</div>;
+  return <div className="mt-0.5 text-xs font-semibold text-amber-700 dark:text-amber-300">{local ? "ממתין להעלאה" : "ממתין להעלאה · לא בטלפון הזה"}</div>;
 }
 
 /** Opens a product of the office (a version for review, the final files) through a 15-minute link. */
@@ -892,7 +892,7 @@ export function DocsSection({ project, files, canAdd, onChanged }: {
   if (docs.length === 0 && !canAdd) return null;
   return (
     <Section title="מסמכים לאוגדן" icon={FileText}>
-      <Hint>דרישות שהתקבלו מהרשויות (משטרה, כבאות, רשות מקומית), ומיצגים שיוצבו באירוע. לא חובה.</Hint>
+      {docs.length === 0 && <Hint>דרישות מהרשויות ומיצגים. לא חובה.</Hint>}
       {docs.length > 0 && (
         <ul className="divide-y divide-border/60 rounded-2xl border border-border/70">
           {docs.map((f) => (
