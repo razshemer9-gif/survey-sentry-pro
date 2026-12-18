@@ -46,6 +46,7 @@ import { RONIT_APPROVAL_STATUS_LABELS, RONIT_ELECTRICIAN_TOPIC, RONIT_GAS_TOPIC,
 import { form8HasSeats, withForm8Attendance, withForm8HasSeats, withForm8Requirement } from "@/lib/form8-derived";
 import { accessibilityScopeOf, accessibilityScopeLabel, scopeChecks, scopeFromChecks } from "@/lib/accessibility-scope";
 import { STANDARDS_DATA } from "@/lib/standards-data";
+import { eduFindingLabel } from "@/lib/edu-findings";
 import { reportIdentitySync } from "@/lib/report-identity";
 import { settingsAccountFor } from "@/lib/report-author-settings";
 import { getReport, loadCompanySafetyClauses, loadUserSettings, loadUserSettingsResult, saveCompanySafetyClauses, saveReferencePhotos, saveReport } from "@/lib/storage";
@@ -764,7 +765,16 @@ export default function ReportEditor() {
     .filter((i) => i.includeInCost)
     .reduce((s, i) => s + (Number(i.estimatedCost) || 0) * (i.quantity ?? 1), 0);
 
-  const isAccessibilityReport = !report.surveyType || report.surveyType === "accessibility";
+  // The types whose findings are a standing list, each switched on or off
+  // for this report: the accessibility survey and the education survey
+  // (lib/finding-selection).
+  const isAccessibilityReport = usesFindingSelection(report.surveyType);
+  const isEduReport = report.surveyType === "education_safety";
+  /** A finding's name in the list. An education finding is named the way the
+   *  owner's list words it — "5.21 מגיני אצבעות - דלתות" — since its title
+   *  alone is only the area, which several findings share. */
+  const findingName = (it: ChecklistItem) =>
+    (isEduReport ? eduFindingLabel(it) : it.title) || "ממצא ללא כותרת";
   const findingTerms = searchTerms(findingQuery);
   const matchingCount = findingTerms.length
     ? report.items.filter((it) => findingMatches(it, findingTerms)).length
@@ -1902,7 +1912,7 @@ export default function ReportEditor() {
                           if (e.target.checked) setItemOpen(item.id, true);
                         }}
                         className="h-5 w-5 shrink-0 accent-primary"
-                        aria-label={`כלול בדוח: ${item.title || "ממצא ללא כותרת"}`}
+                        aria-label={`כלול בדוח: ${findingName(item)}`}
                       />
                       {included && <span className="finding-number"><span className="sr-only">ממצא </span>{printedNumber}</span>}
                     </label>
@@ -1919,10 +1929,10 @@ export default function ReportEditor() {
                         onClick={() => setItemOpen(item.id, !open)}
                         className="min-h-[44px] min-w-0 flex-1 py-1 text-start text-sm font-bold leading-snug text-foreground"
                       >
-                        {item.title || "ממצא ללא כותרת"}
+                        {findingName(item)}
                       </button>
                     ) : (
-                      <span className="min-w-0 flex-1 py-1 text-sm font-bold leading-snug text-foreground">{item.title || "ממצא ללא כותרת"}</span>
+                      <span className="min-w-0 flex-1 py-1 text-sm font-bold leading-snug text-foreground">{findingName(item)}</span>
                     )}
                     </>
                   ) : (
@@ -1947,7 +1957,7 @@ export default function ReportEditor() {
                   </div>
                   {selectable && !included ? null : !open ? (
                     <button type="button" onClick={() => setItemOpen(item.id, true)} className="block w-full text-start">
-                      <span className="block font-bold text-sm text-foreground leading-snug">{item.title || "ממצא ללא כותרת"}</span>
+                      <span className="block font-bold text-sm text-foreground leading-snug">{findingName(item)}</span>
                       {(summary || fieldPhotos.length > 0) && (
                         <span className="mt-1 flex items-center gap-3 text-xs text-muted-foreground">
                           {fieldPhotos.length > 0 && (
@@ -1972,7 +1982,7 @@ export default function ReportEditor() {
                   )}
                   {open && item.notes && (
                     <div className="mt-2 rounded-lg bg-background/70 px-2.5 py-1.5 text-xs text-foreground/80 leading-relaxed">
-                      <span className="font-semibold text-foreground">ממצא: </span>{item.notes}
+                      <span className="font-semibold text-foreground">{isEduReport ? "הדרישה" : "ממצא"}: </span>{item.notes}
                     </div>
                   )}
                   {/* The solution arrives from the template, but it is what
