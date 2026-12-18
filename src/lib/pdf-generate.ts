@@ -36,6 +36,31 @@ function withDeadline<T>(work: Promise<T>, ms: number, what: string): Promise<T>
 }
 
 /**
+ * What html2canvas copies of the page, for a picture of `root`.
+ *
+ * html2canvas does not copy the element it is asked for: it copies the whole
+ * document into a hidden frame, asking the browser for the style of every
+ * element on the way, and waits there for every picture in it. The report is
+ * drawn into its own mount at the foot of <body>, beside the whole editor it
+ * was made from — every finding card, every photograph — and a report is
+ * drawn a page at a time, so all of that was copied again for every page.
+ * That was most of the wait for "הפק PDF".
+ *
+ * So only the mount and what leads to it are copied, with the styles of the
+ * page (they sit in <head>, or are <style>/<link> elements anywhere). The
+ * mount is position:fixed, so nothing beside it decides where anything in it
+ * falls, and the picture is the same one.
+ */
+export function onlyUnder(root: HTMLElement) {
+  return (node: Element): boolean => {
+    if (node.contains(root) || root.contains(node)) return false;
+    if (node.tagName === "STYLE" || node.tagName === "LINK") return false;
+    if (node.ownerDocument?.head?.contains(node)) return false;
+    return true;
+  };
+}
+
+/**
  * The boxes a page break must not cut through, although the layout never
  * marked them with [data-pdf-no-break].
  *
@@ -212,6 +237,7 @@ export async function generateReportPdf(
   // nowhere near iOS Safari's canvas limits even at this scale — so unlike
   // the content slices there is no reason to cap them lower on a phone.
   const GAP_PX = 6;
+  const copyOnly = onlyUnder(container);
   const captureStrip = async (el: HTMLElement | null, what: string) => {
     if (!el) return { canvas: null as HTMLCanvasElement | null, hpx: 0 };
     const hpx = Math.ceil(el.getBoundingClientRect().height);
@@ -222,6 +248,7 @@ export async function generateReportPdf(
       windowWidth: element.scrollWidth,
       width: element.scrollWidth,
       height: hpx,
+      ignoreElements: copyOnly,
     }), CAPTURE_TIMEOUT_MS, `${what} capture`);
     return { canvas, hpx };
   };
@@ -378,6 +405,32 @@ export async function generateReportPdf(
       return [{ img, id, box, ...src }];
     });
 
+  // What lies wholly off each page. A page's picture is taken of the whole
+  // report slid up behind a window one page tall, and html2canvas reads,
+  // loads and draws all of it, on that page or not — in a report of twenty
+  // findings, every finding and every photo twenty times over. In the copy
+  // for each page, what lies wholly above or below the page is made
+  // invisible (visibility, which moves nothing), and html2canvas passes it
+  // by without looking inside. An element's reach counts everything inside
+  // it, so a child that overflows its box into the page keeps it drawn.
+  const boxes: { el: HTMLElement; parent: number; top: number; bottom: number }[] = [];
+  const indexOf = new Map<Element, number>();
+  for (const el of Array.from(element.querySelectorAll<HTMLElement>("*"))) {
+    if (el.closest("[data-pdf-page-header], [data-pdf-page-footer]")) continue;
+    const r = el.getBoundingClientRect();
+    indexOf.set(el, boxes.length);
+    el.setAttribute("data-pdf-box-id", String(boxes.length));
+    boxes.push({ el, parent: el.parentElement ? indexOf.get(el.parentElement) ?? -1 : -1, top: r.top - elTop, bottom: r.bottom - elTop });
+  }
+  // Children come after their parents, so walking back widens each parent
+  // to all it holds.
+  for (let n = boxes.length - 1; n >= 0; n--) {
+    const p = boxes[n].parent;
+    if (p < 0) continue;
+    boxes[p].top = Math.min(boxes[p].top, boxes[n].top);
+    boxes[p].bottom = Math.max(boxes[p].bottom, boxes[n].bottom);
+  }
+
   // ── Capture each slice via the "marginTop slide" technique ───────────────
   // The container (#pdf-print-mount) is position:fixed; top:100vh — always
   // at a known viewport position.  For each slice we:
@@ -409,6 +462,10 @@ export async function generateReportPdf(
       // in html2canvas's copy of it, never on screen — and laid in below.
       const crispHere = crisp.filter((c) => withinSlice(c.box, pageTop, pageH));
       const hide = new Set(crispHere.map((c) => c.id));
+      const off = (n: number) => boxes[n].bottom <= pageTop || boxes[n].top >= pageTop + pageH;
+      // Only the outermost of what is off: what is inside it goes with it.
+      const hideOff = new Set<string>();
+      boxes.forEach((b, n) => { if (off(n) && (b.parent < 0 || !off(b.parent))) hideOff.add(String(n)); });
 
       const canvas = await withDeadline(html2canvas(container, {
         scale,
@@ -417,9 +474,13 @@ export async function generateReportPdf(
         windowWidth:     elWidth,
         width:           elWidth,
         height:          pageH,
+        ignoreElements:  copyOnly,
         onclone: (doc) => {
           doc.querySelectorAll<HTMLElement>("img[data-pdf-crisp-id]").forEach((el) => {
             if (hide.has(el.getAttribute("data-pdf-crisp-id") ?? "")) el.style.visibility = "hidden";
+          });
+          if (hideOff.size) doc.querySelectorAll<HTMLElement>("[data-pdf-box-id]").forEach((el) => {
+            if (hideOff.has(el.getAttribute("data-pdf-box-id") ?? "")) el.style.visibility = "hidden";
           });
         },
       }), CAPTURE_TIMEOUT_MS, `page ${i + 1} capture`);
@@ -541,6 +602,7 @@ export async function generateReportPdf(
     if (headerEl) headerEl.style.display = "";
     if (footerEl) footerEl.style.display = "";
     for (const c of crisp) c.img.removeAttribute("data-pdf-crisp-id");
+    for (const b of boxes) b.el.removeAttribute("data-pdf-box-id");
   }
 
   // ── Deliver ──────────────────────────────────────────────────────────────
