@@ -468,13 +468,19 @@ export default function ReportEditor() {
     editReport((r) => (r ? { ...r, ...patch } : r));
   };
 
+  /** An education finding not yet ticked is ticked by whatever is written into it. */
+  const filledIn = (r: SurveyReport, it: ChecklistItem): ChecklistItem =>
+    r.surveyType === "education_safety" && it.included === false ? { ...it, included: true } : it;
+
   const updateItem = (itemId: string, patch: Partial<ChecklistItem>) => {
     editReport((r) => {
       if (!r) return r;
       const items = r.items.map((it) => {
         if (it.id !== itemId) return it;
         const updated = { ...it, ...patch };
-        return updated;
+        // An education finding filled in is a finding in the report: writing
+        // in it ticks its box (owner, 18.12.2026). Only the box takes it out.
+        return "included" in patch ? updated : filledIn(r, updated);
       });
       return { ...r, items };
     });
@@ -511,7 +517,7 @@ export default function ReportEditor() {
     editReport((r) => {
       if (!r) return r;
       const items = r.items.map((it) =>
-        it.id === itemId ? { ...it, ...appendItemPhotosPatch(it, urls, large) } : it,
+        it.id === itemId ? filledIn(r, { ...it, ...appendItemPhotosPatch(it, urls, large) }) : it,
       );
       return { ...r, items };
     });
@@ -1879,6 +1885,11 @@ export default function ReportEditor() {
             // anything to fill in; the box beside the name decides that, and
             // nothing else does.
             const inReport = !selectable || included;
+            // An education finding opens onto its fields even before its box
+            // is ticked — photos and text go straight in, and filling one in
+            // ticks it (owner, 18.12.2026). An accessibility finding still
+            // waits for its box.
+            const fillable = inReport || isEduReport;
             const hasMore = opensTo(item);
             const open = hasMore && openItems.has(item.id);
             const summary = item.fieldNotes?.trim() || (fieldPhotos.length ? "" : "טרם מולא");
@@ -1991,7 +2002,7 @@ export default function ReportEditor() {
                   {/* On a finding not switched on, an empty solution box is
                       only a box; one the template filled in is still shown,
                       and stays while it is being rewritten from nothing. */}
-                  {open && (inReport || !!item.suggestedCorrection || solutionEdited === item.id) && (
+                  {open && (fillable || !!item.suggestedCorrection || solutionEdited === item.id) && (
                   <div className="mt-1.5 rounded-lg bg-primary/5 border border-primary/15 px-2.5 py-1.5">
                     <FieldLabel className="mb-0.5 text-primary">פתרון</FieldLabel>
                     <AutoTextarea
@@ -2022,7 +2033,7 @@ export default function ReportEditor() {
                 {/* A finding not switched on has nothing to fill in yet. What
                     was already filled in is kept, and shown again once it is
                     switched back on. */}
-                {inReport && open && (
+                {fillable && open && (
                 <div className="px-4 py-3 space-y-3">
                   {/* A finding can carry as many photos as the consultant
                       took of it. Append mode: each one joins the others. */}
