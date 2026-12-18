@@ -129,12 +129,19 @@ export function suggestedLicensing(d: EventDetails, attendance: number | null): 
   return s;
 }
 
-/** Exits by the two formulas (decision 7): shown together until the owner decides. Not a compliance check. */
-export function exitsAB(attendance: number | null): { a: number; b: number } | null {
+/** Required exits: one mandatory rule, no second formula and no choice (owner, 18.12.2026). 2 up to 1,000 people,
+ *  then one more for each further 1,000 or part of it: 3,000 people = at least 4 exits. */
+export function exitsRequired(attendance: number | null | undefined): number | null {
   if (!attendance || attendance <= 0) return null;
-  if (attendance <= 1000) return { a: 2, b: 2 };
-  const k = Math.ceil(attendance / 1000);
-  return { a: k + 1, b: k + 2 };
+  if (attendance <= 1000) return 2;
+  return Math.ceil(attendance / 1000) + 1;
+}
+
+/** Planned exits fewer than the mandatory number, or null when that cannot be told yet. */
+export function exitsShort(attendance: number | null | undefined, planned: unknown): { planned: number; required: number } | null {
+  const required = exitsRequired(attendance);
+  if (required === null || typeof planned !== "number" || planned >= required) return null;
+  return { planned, required };
 }
 
 /** The officials a binder needs for this event (the database checks the same at the final approval). */

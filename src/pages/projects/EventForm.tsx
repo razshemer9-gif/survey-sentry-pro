@@ -10,14 +10,14 @@
  * The officials are not here: they live in their own table (PartiesEditor).
  */
 import { useState } from "react";
-import { Plus, Trash2 } from "lucide-react";
+import { CircleAlert, Plus, Trash2 } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Check, ChoiceGroup, DateInput, Field, FieldPair, Hint } from "@/components/ds";
 import type { EventDetails, EventElement, FacilityType, Maybe, Placement, YesNoUnknown } from "@/lib/projects/api";
 import {
   ACTIVITY_LABEL, AUDIENCE_LABEL, COUNTED, DIMENSIONED, FACILITIES, FACILITY_LABEL, LICENSING, MULTI_ROW, STANDARDS,
-  SURROUNDINGS_LABEL, UNKNOWN, asksCash, dayNightOf, FENCE_LABEL, TRANSPORT_LABEL, nextElementId, suggestedLicensing, toggleFacility, wantsBinder, wantsPlan,
+  SURROUNDINGS_LABEL, UNKNOWN, asksCash, dayNightOf, exitsRequired, exitsShort, FENCE_LABEL, TRANSPORT_LABEL, nextElementId, suggestedLicensing, toggleFacility, wantsBinder, wantsPlan,
   withGenerators,
 } from "@/lib/projects/eventForm";
 import { cn } from "@/lib/utils";
@@ -280,7 +280,7 @@ export function EventForm({ value, onChange, isOwner, sections, part }: {
             <Field label="כניסות"><NumberBox value={e.entrances} max={200} onChange={(v) => setE({ entrances: v })} /></Field>
             <Field label="יציאות"><NumberBox value={e.exits} max={200} onChange={(v) => setE({ exits: v })} /></Field>
           </FieldPair>
-          <Hint>כמה מתוכננות כרגע. המשרד מחשב כמה נדרשות.</Hint>
+          <ExitsRule attendance={b.expected_attendance} planned={e.exits} />
           <Field label={<>יוצבו מושבים?<Required /></>}>
             <ChoiceGroup label="מושבים" value={e.seats} onChange={(v) => setE({ seats: v })} options={YNU} clearable />
           </Field>
@@ -675,6 +675,25 @@ function EventSection({ value, setB, setE, binder, part }: {
       </>}
     </>
   );
+}
+
+/** Fewer exits planned than the mandatory rule asks: a plain red line, never a choice. */
+export function ExitsShort({ planned, required }: { planned: number; required: number }) {
+  return (
+    <p className="flex items-start gap-1.5 text-sm font-bold text-destructive">
+      <CircleAlert className="mt-0.5 h-4 w-4 shrink-0" aria-hidden />
+      חסרות יציאות: מתוכננות {planned}, חובה לפחות {required}
+    </p>
+  );
+}
+
+/** Under the exits box: the one mandatory number, and a red line when fewer are planned. */
+function ExitsRule({ attendance, planned }: { attendance: number | null | undefined; planned: unknown }) {
+  const required = exitsRequired(attendance);
+  const short = exitsShort(attendance, planned);
+  if (short) return <ExitsShort {...short} />;
+  if (required === null) return <Hint>כמה מתוכננות כרגע.</Hint>;
+  return <Hint>חובה לפחות {required} יציאות ל-{attendance!.toLocaleString("he-IL")} איש.</Hint>;
 }
 
 function AddButton({ onClick, children }: { onClick: () => void; children: React.ReactNode }) {

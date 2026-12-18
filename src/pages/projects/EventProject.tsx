@@ -14,7 +14,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { CircleAlert, Cloud, CloudOff, Loader2, Pencil, Plus, Users } from "lucide-react";
 import { toast } from "sonner";
-import { ChoiceGroup, Check, Field, FieldPair, Hint, Section } from "@/components/ds";
+import { Check, Field, Hint, Section } from "@/components/ds";
 import { Input } from "@/components/ui/input";
 import {
   finalMissing, listParties, listPartyIds, removeParty, setDetails, setParty, setPartyId, updateDetails,
@@ -23,12 +23,12 @@ import {
 import { uuid } from "@/lib/projects/files";
 import {
   ACTIVITY_LABEL, AUDIENCE_LABEL, FACILITIES, FACILITY_LABEL, LICENSING, PARTY_LABEL, STANDARDS, SURROUNDINGS_LABEL,
-  UNKNOWN, asksCash, cleanV2, exitsAB, FENCE_LABEL, TRANSPORT_LABEL, neededParties, wantsBinder, wantsPlan,
+  UNKNOWN, asksCash, cleanV2, exitsRequired, exitsShort, FENCE_LABEL, TRANSPORT_LABEL, neededParties, wantsBinder, wantsPlan,
 } from "@/lib/projects/eventForm";
 import { shortDate } from "@/lib/projects/labels";
 import { cn } from "@/lib/utils";
 import { formOf, PLACEMENTS, type FormValue } from "./DetailsForm";
-import { EF_TITLE, EventForm, sectionsOf, type EfSection } from "./EventForm";
+import { EF_TITLE, EventForm, ExitsShort, sectionsOf, type EfSection } from "./EventForm";
 import { CTA, errorText, QUIET } from "./shared";
 import { NotEntered, Rows, Unk } from "./SummaryRows";
 import { useNavigate } from "react-router-dom";
@@ -239,7 +239,8 @@ export function EventSummary({ p, missing, canEdit, isOwner, canSeeIds, onChange
   const hours = d.hours === UNKNOWN ? <Unk /> : d.hours ? <span dir="ltr">{d.hours.from ?? "?"}–{d.hours.to ?? "?"}</span> : <NotEntered />;
   const elements = d.elements ?? [];
   const facilities = d.facilities;
-  const ex = exitsAB(p.expected_attendance);
+  const exitsNeeded = exitsRequired(p.expected_attendance);
+  const short = exitsShort(p.expected_attendance, d.exits);
 
   return (
     <>
@@ -314,10 +315,11 @@ export function EventSummary({ p, missing, canEdit, isOwner, canSeeIds, onChange
         <Rows rows={[
           ["כניסות מתוכננות", show(d.entrances)],
           ["יציאות מתוכננות", show(d.exits)],
+          ...(exitsNeeded ? [["יציאות נדרשות (חובה)", <>לפחות {exitsNeeded}</>] as [string, React.ReactNode]] : []),
           ["מושבים", show(d.seats, YNU)],
           ...(d.seats === "yes" ? [["כמה ואיזה", <>{show(d.seats_count)} · {show(d.seat_type, SEAT)} · {show(d.seat_fixed, FIXED)}</>] as [string, React.ReactNode]] : []),
         ]} />
-        {isOwner && ex && <ExitsDecision p={p} a={ex.a} b={ex.b} onChanged={onChanged} />}
+        {short && <ExitsShort {...short} />}
       </Section>
 
       <Section title={EF_TITLE.power} actions={edit("power")}>
@@ -405,42 +407,6 @@ function FinalMissing({ final }: { final: string[] }) {
       <Hint className="mt-1">אפשר להתחיל בלי אלה. "לא ידוע" מותר עכשיו, אבל צריך להשלים לפני האישור הסופי.</Hint>
       <ul className="mt-1.5 list-disc space-y-0.5 ps-5 text-sm">{final.map((m) => <li key={m}>{m}</li>)}</ul>
     </details>
-  );
-}
-
-/** Both exit formulas, side by side, until the owner decides (decision 7). Not a compliance check. */
-function ExitsDecision({ p, a, b, onChanged }: { p: Project; a: number; b: number; onChanged: () => void }) {
-  const [busy, setBusy] = useState(false);
-  const d = p.details ?? {};
-  async function pick(v: "A" | "B" | undefined) {
-    setBusy(true);
-    try {
-      const next: EventDetails = { ...d };
-      if (v) next.exits_formula = v; else delete next.exits_formula;
-      await setDetails(p, next);
-      onChanged();
-    } catch (err) {
-      toast.error(errorText(err));
-    } finally {
-      setBusy(false);
-    }
-  }
-  return (
-    <div className="space-y-2 rounded-2xl bg-muted/50 p-3">
-      <p className="text-[13px] font-bold">יציאות נדרשות (רק אתה רואה)</p>
-      <FieldPair>
-        <div className="text-sm">נוסחה א' (החברה): <b>{a}</b></div>
-        <div className="text-sm">נוסחה ב': <b>{b}</b></div>
-      </FieldPair>
-      {a !== b ? (
-        <>
-          <Hint>אם ההבדל משפיע על העמידה בדרישות, האישור הסופי ייחסם עד שתכריע.</Hint>
-          <ChoiceGroup label="נוסחת יציאות" clearable value={d.exits_formula} onChange={(v) => void pick(v)}
-            options={[{ value: "A" as const, label: "נוסחה א'" }, { value: "B" as const, label: "נוסחה ב'" }]} />
-          {busy && <Loader2 className="h-4 w-4 animate-spin" />}
-        </>
-      ) : <Hint>שתי הנוסחאות נותנות אותו מספר.</Hint>}
-    </div>
   );
 }
 

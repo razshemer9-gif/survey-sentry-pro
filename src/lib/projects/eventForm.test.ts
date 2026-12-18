@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { EventDetails } from "./api";
 import {
-  cleanV2, dayNightOf, exitsAB, firstDate, neededParties, nextElementId, suggestedLicensing, toggleFacility, withGenerators,
+  cleanV2, dayNightOf, exitsRequired, exitsShort, firstDate, neededParties, nextElementId, suggestedLicensing, toggleFacility, withGenerators,
 } from "./eventForm";
 
 const both: EventDetails = { form: 2, products: { plan: true, binder: true } };
@@ -41,12 +41,23 @@ describe("event form v2 logic", () => {
     expect(suggestedLicensing({ form: 2, bar: "unknown" }, 100)).toEqual([]);
   });
 
-  it("shows both exit formulas", () => {
-    expect(exitsAB(null)).toBeNull();
-    expect(exitsAB(800)).toEqual({ a: 2, b: 2 });
-    expect(exitsAB(1000)).toEqual({ a: 2, b: 2 });
-    expect(exitsAB(1001)).toEqual({ a: 3, b: 4 });
-    expect(exitsAB(5000)).toEqual({ a: 6, b: 7 });
+  it("requires one mandatory number of exits, no second formula", () => {
+    expect(exitsRequired(null)).toBeNull();
+    expect(exitsRequired(0)).toBeNull();
+    expect(exitsRequired(800)).toBe(2);
+    expect(exitsRequired(1000)).toBe(2);
+    expect(exitsRequired(1001)).toBe(3);
+    expect(exitsRequired(2000)).toBe(3);
+    expect(exitsRequired(3000)).toBe(4);
+    expect(exitsRequired(5000)).toBe(6);
+  });
+
+  it("says when fewer exits are planned than required", () => {
+    expect(exitsShort(3000, 3)).toEqual({ planned: 3, required: 4 });
+    expect(exitsShort(3000, 4)).toBeNull();
+    expect(exitsShort(3000, "unknown")).toBeNull();
+    expect(exitsShort(3000, undefined)).toBeNull();
+    expect(exitsShort(null, 1)).toBeNull();
   });
 
   it("asks for the binder's officials only with a binder", () => {

@@ -88,6 +88,20 @@ describe("event form v2", () => {
     expect(out().seats).toBeUndefined();
   });
 
+  it("under the exits box: the one mandatory number, and a red line when fewer are planned", () => {
+    const p = project({ form: 2, products: { plan: true }, exits: 3 });
+    wrap(<EventEditor p={p} isOwner={false} sections={["crowd"]} onDone={() => undefined} onSaved={() => undefined} />);
+    expect(screen.getByText("חסרות יציאות: מתוכננות 3, חובה לפחות 4")).toBeTruthy();
+    expect(screen.queryByText(/נוסחה/)).toBeNull();
+  });
+
+  it("under the exits box, with enough exits: only the rule for this crowd", () => {
+    const p = project({ form: 2, products: { plan: true }, exits: 4 });
+    wrap(<EventEditor p={p} isOwner={false} sections={["crowd"]} onDone={() => undefined} onSaved={() => undefined} />);
+    expect(screen.getByText(/חובה לפחות 4 יציאות ל-3,000 איש/)).toBeTruthy();
+    expect(screen.queryByText(/חסרות יציאות/)).toBeNull();
+  });
+
   it("saves by itself a moment after a change, as form 2, without touching the project's columns", async () => {
     const p = project({ form: 2, products: { plan: true } });
     wrap(<EventEditor p={p} isOwner={false} sections={["activities"]} onDone={() => undefined} onSaved={() => undefined} />);
@@ -99,12 +113,16 @@ describe("event form v2", () => {
     await waitFor(() => expect(screen.getByText("נשמר")).toBeTruthy());
   });
 
-  it("summary: marks unknown, folds the empty fields away (grey, never red), and shows both exit formulas to the owner", async () => {
+  it("summary: marks unknown, folds the empty fields away (grey, never red), and shows one mandatory exits number", async () => {
     const p = project({ form: 2, products: { plan: true, binder: true }, bar: "unknown", exits: 3 });
     wrap(<EventSummary p={p} missing={["יום / לילה"]} canEdit isOwner canSeeIds onChanged={() => undefined} />);
     expect(screen.getByText("תוכנית בטיחות + אוגדן בטיחות")).toBeTruthy();
     expect(screen.getAllByText("לא ידוע").length).toBeGreaterThan(0);
-    expect(screen.getByText("נוסחה א' (החברה):")).toBeTruthy();
+    // 3,000 people: at least 4 exits, one rule. 3 planned → a red line; no formula and no choice.
+    const crowd = within(screen.getByText("קהל, כניסות ויציאות").closest("section")!);
+    expect(crowd.getByText("לפחות 4")).toBeTruthy();
+    expect(crowd.getByText("חסרות יציאות: מתוכננות 3, חובה לפחות 4")).toBeTruthy();
+    expect(screen.queryByText(/נוסחה/)).toBeNull();
     // What was entered shows; a field nobody filled waits behind one quiet line per group.
     const event = within(screen.getByText("פרטי האירוע").closest("section")!);
     expect(event.getByText("הרצל 1, אזור")).toBeTruthy();
@@ -118,10 +136,12 @@ describe("event form v2", () => {
     expect(screen.queryByText("חסר לפני שאפשר להתחיל לעבוד:")).toBeNull();
   });
 
-  it("a worker sees no exits formulas", () => {
-    const p = project({ form: 2, products: { plan: true } });
+  it("a worker sees the same mandatory exits number, and no formula", () => {
+    const p = project({ form: 2, products: { plan: true }, exits: 4 });
     wrap(<EventSummary p={p} missing={[]} canEdit={false} isOwner={false} canSeeIds={false} onChanged={() => undefined} />);
-    expect(screen.queryByText("נוסחה א' (החברה):")).toBeNull();
+    expect(screen.getByText("לפחות 4")).toBeTruthy();
+    expect(screen.queryByText(/חסרות יציאות/)).toBeNull();
+    expect(screen.queryByText(/נוסחה/)).toBeNull();
   });
 
   it("the ID number box shows only to the owner and the project's opener", async () => {
