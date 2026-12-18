@@ -2820,7 +2820,14 @@ export const PrintableReport = forwardRef<HTMLDivElement, Props>(({ report: full
         <div style={{ ...TD, textAlign: "center" }}>{item.clause || "—"}</div>
         <div style={TD}>{item.notes || "—"}</div>
         <div style={TD}>
-          {item.fieldNotes || "—"}
+          {item.fieldNotes || (item.suggestedCorrection ? "" : "—")}
+          {/* The solution written in the editor's פתרון box. It used to stay
+              on screen only and never reach the printed report. */}
+          {item.suggestedCorrection?.trim() && (
+            <div style={{ marginTop: item.fieldNotes ? 6 : 0 }}>
+              <span style={{ fontWeight: 700 }}>פתרון: </span>{item.suggestedCorrection}
+            </div>
+          )}
           {regular.length > 0 && (
             <div style={{ marginTop: 6, display: "grid", gridTemplateColumns: regular.length > 1 ? "1fr 1fr" : "1fr", gap: 4 }}>
               {regular.map((p) => (
