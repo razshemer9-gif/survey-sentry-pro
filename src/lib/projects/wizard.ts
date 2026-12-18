@@ -53,6 +53,8 @@ export function wizardSteps(d: EventDetails, attendance: number | null): Step[] 
   const binder = wantsBinder(d);
   const s: Step[] = [
     S("general", "general", "שם ומיקום"),
+    // The base plan right after the place (owner, 18.12.2026): every question after it can mark its element on it.
+    S("base", "files", "תוכנית בסיס"),
     ...(binder ? [S("program", "general", "תוכנית האירוע")] : []),
     S("dates", "time", "מועד"),
     S("hours", "time", "שעות"),
@@ -80,7 +82,7 @@ export function wizardSteps(d: EventDetails, attendance: number | null): Step[] 
   );
   for (const r of neededParties(d, attendance)) s.push(S(`party:${r}`, "officials", PARTY_LABEL[r]));
   s.push(S("party_other", "officials", "תפקידים נוספים"));
-  if (plan) s.push(S("base", "files", "תוכנית בסיס"), S("instructions", "files", "הוראות שרטוט"), S("placements", "files", "מיקומים בתוכנית"));
+  if (plan) s.push(S("instructions", "files", "הוראות שרטוט"), S("placements", "files", "מיקומים בתוכנית"));
   if (binder) s.push(S("docs", "files", "מסמכים לאוגדן"));
   s.push(S("notes", "notes", "מלל חופשי"), S("summary", "summary", "סיכום לפני שליחה"));
   return s;
@@ -93,10 +95,10 @@ export function wizardSteps(d: EventDetails, attendance: number | null): Step[] 
 export function storageSteps(): Step[] {
   return [
     S("st_site", "site", "שם ומיקום"),
+    S("base", "files", "תוכנית בסיס"),
     S("st_client", "client", "פרטי הלקוח"),
     S("st_system", "system", "המערכת"),
     S("st_hydrant", "system", "ברז כיבוי 3\""),
-    S("base", "files", "תוכנית בסיס"),
     S("instructions", "files", "הוראות שרטוט"),
     S("notes", "notes", "מלל חופשי"),
     S("summary", "summary", "סיכום לפני שליחה"),
@@ -111,10 +113,10 @@ export function businessSteps(): Step[] {
   return [
     S("bl_business", "business", "פרטי העסק"),
     S("bl_address", "business", "כתובת העסק"),
+    S("base", "files", "תוכנית בסיס"),
     S("bl_data", "business", "נתונים לרשיון"),
     S("bl_owner", "owner", "בעל העסק"),
     S("bl_areas", "areas", "טבלת שטחים"),
-    S("base", "files", "תוכנית בסיס"),
     S("instructions", "files", "הוראות שרטוט"),
     S("notes", "notes", "מלל חופשי"),
     S("summary", "summary", "סיכום לפני שליחה"),
@@ -272,6 +274,22 @@ export const STEP_OF_SECTION: Record<string, StepId> = {
   products: "general", event: "general", licensing: "licensing", elements: "facilities", activities: "activities",
   crowd: "gates", power: "power", services: "services", site_visit: "site_visit", surroundings: "surroundings", plan: "placements", notes: "notes", officials: "party_other",
 };
+
+/** The elements a screen asks about, to mark on the base plan from that screen (owner, 18.12.2026). */
+export function markKindsOf(id: StepId): string[] {
+  if (id.startsWith("el:")) return [id.slice(3).split("#")[0]];
+  const map: Partial<Record<StepId, string[]>> = {
+    gates: ["entrance", "exit", "vehicle_gate"],
+    power: ["generator"],
+    surroundings: ["contour", "hydrant"],
+    placements: ["hapak", "aran", "ev_staging", "info_point", "crowd_buffer"],
+    st_system: ["unit", "fire_wall", "building"],
+    st_hydrant: ["hydrant"],
+    bl_data: ["building", "exit"],
+    bl_areas: ["room"],
+  };
+  return map[id] ?? [];
+}
 
 export const wizardUrl = (projectId: string, step?: StepId, from?: "page" | "summary") =>
   `/projects/${projectId}/form${step ? `?step=${encodeURIComponent(step)}${from ? `&from=${from}` : ""}` : ""}`;

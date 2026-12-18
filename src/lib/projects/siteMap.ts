@@ -125,3 +125,8 @@ export function myPlace(): Promise<{ at: LatLon; accuracy: number }> {
     );
   });
 }
+
+/** The project's files a plan can be marked on: the uploaded plans and the saved govmap photos (PDF or picture). */
+export const sheetFiles = <F extends { role: string; mime_type: string | null; original_name: string }>(files: F[]): F[] =>
+  files.filter((f) => (f.role === "base" || f.role === "aerial")
+    && ((f.mime_type ?? "").startsWith("image/") || f.mime_type === "application/pdf" || /\.(jpe?g|png|heic|webp|pdf)$/i.test(f.original_name)));

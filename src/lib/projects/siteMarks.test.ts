@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { area, diagonal, distToShape, itmToWgs, mercToWgs, wgsToItm, wgsToPx, type Itm } from "./geo";
-import { checks, kindsOf, marksFile, openQuestions, type Mark } from "./siteMarks";
+import { checks, kindsOf, marksFile, marksFromFile, measure, openQuestions, type Mark } from "./siteMarks";
 
 // Numbers from SHEMER CAD _CORE/scripts/gis/georef.py (the office's own conversion).
 const REF = [
@@ -114,5 +114,46 @@ describe("the file for the office", () => {
     expect(f.marks).toHaveLength(1);
     expect(f.marks[0]).toMatchObject({ kind: "unit", shape: "ring", area_m2: 2 });
     expect(f.open_questions).toContain("חסר: ברז 3\"");
+  });
+});
+
+describe("marking on the base plan from the form (18.12.2026)", () => {
+  it("every element a form screen asks about has a mark of its type", async () => {
+    const { markKindsOf, wizardSteps, storageSteps, businessSteps } = await import("./wizard");
+    const { FACILITIES } = await import("./eventForm");
+    const ev = wizardSteps({ form: 2, products: { plan: true }, facilities: FACILITIES, generators: 1 } as never, 2000).map((s) => s.id);
+    const ids = (type: string) => kindsOf(type).map((k) => k.id);
+    for (const id of ev) for (const k of markKindsOf(id)) expect(ids("mass_event"), `${id} -> ${k}`).toContain(k);
+    for (const s of storageSteps()) for (const k of markKindsOf(s.id)) expect(ids("storage")).toContain(k);
+    for (const s of businessSteps()) for (const k of markKindsOf(s.id)) expect(ids("business_license")).toContain(k);
+    expect(ev.indexOf("base")).toBe(ev.indexOf("general") + 1);
+  });
+
+  it("a plan with no scale: what is missing, nothing in metres", () => {
+    const marks: Mark[] = [{ id: "u", kind: "unit", px: [{ x: 0, y: 0 }, { x: 10, y: 0 }, { x: 10, y: 10 }] }];
+    const c = checks("storage", marks, null, { totalKwh: 700 });
+    expect(c.some((x) => x.text.includes("חסר"))).toBe(true);
+    expect(c.some((x) => x.text.includes("קנה מידה"))).toBe(true);
+    expect(c.some((x) => /\d+(\.\d+)? מ'/.test(x.text) && x.level !== "info")).toBe(false);
+    expect(measure(marks[0], kindsOf("storage")[0], null)).toEqual({});
+  });
+
+  it("saved marks come back to go on marking", () => {
+    const marks: Mark[] = [
+      { id: "a", kind: "stage", px: [{ x: 1, y: 2 }, { x: 30, y: 2 }, { x: 30, y: 20 }], text: "במה ראשית" },
+      { id: "b", kind: "hydrant", px: [{ x: 50.25, y: 60 }], flags: { double: true } },
+    ];
+    const file = marksFile({
+      project: { id: "p", code: "E-1", type_code: "mass_event", title: "t" }, frame: null, marks, toItm: null, toWgs: null,
+      facts: {}, by: null, photoName: "plan.pdf", plan: { file: "plan.pdf", fileId: "f1", page: 2, width: 100, height: 80 },
+    });
+    expect(file.photo).toBeNull();
+    expect(file.plan?.page).toBe(2);
+    expect(file.marks[0].itm).toBeNull();
+    const back = marksFromFile(JSON.parse(JSON.stringify(file)))!;
+    expect(back.frame).toBeNull();
+    expect(back.marks.map((m) => [m.id, m.kind, m.px.length, m.text ?? null])).toEqual([["a", "stage", 3, "במה ראשית"], ["b", "hydrant", 1, null]]);
+    expect(back.marks[1].flags).toEqual({ double: true });
+    expect(marksFromFile({ schema: "other" })).toBeNull();
   });
 });

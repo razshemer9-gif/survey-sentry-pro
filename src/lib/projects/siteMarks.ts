@@ -48,12 +48,30 @@ export const KINDS: Record<string, MarkKind[]> = {
   mass_event: [
     { id: "contour", label: "קונטור האירוע / גדר", shape: "ring", color: RED, required: true, single: true, hint: "הקיפו את כל שטח האירוע" },
     { id: "stage", label: "במה", shape: "ring", color: PURPLE, hint: "4 פינות הבמה" },
+    { id: "layer", label: "בינוי לייר", shape: "ring", color: PURPLE },
+    { id: "podium", label: "פודיום", shape: "ring", color: PURPLE },
+    { id: "led", label: "מסך LED", shape: "line", color: PURPLE, hint: "קו לאורך המסך" },
+    { id: "tribune", label: "טריבונה", shape: "ring", color: PURPLE },
     { id: "structure", label: "דוכן / מבנה", shape: "ring", color: YELLOW, hint: "יורד מהשטח נטו" },
+    { id: "booths", label: "דוכנים", shape: "point", color: YELLOW },
+    { id: "food", label: "דוכני מזון", shape: "point", color: YELLOW },
+    { id: "game_booths", label: "דוכני משחק", shape: "point", color: YELLOW },
+    { id: "rides", label: "מתקני משחק", shape: "point", color: YELLOW },
+    { id: "luna", label: "לונה פארק", shape: "ring", color: YELLOW },
+    { id: "inflatables", label: "מתנפחים", shape: "point", color: YELLOW },
+    { id: "exhibit", label: "מיצג", shape: "point", color: YELLOW },
+    { id: "sound", label: "עמדת סאונד והפקה", shape: "point", color: GREY },
+    { id: "artists", label: "מתחם אמנים / VIP", shape: "ring", color: GREY },
+    { id: "other", label: "אלמנט אחר", shape: "point", color: GREY },
     { id: "entrance", label: "כניסה", shape: "point", color: BLUE },
     { id: "exit", label: "יציאת חירום", shape: "point", color: GREEN, required: true },
     { id: "vehicle_gate", label: "שער רכב חירום", shape: "point", color: ORANGE },
     { id: "hydrant", label: "ברז כיבוי", shape: "point", color: CYAN, hint: "כתבו את הקוטר במלל" },
     { id: "aran", label: "אר\"ן", shape: "point", color: RED },
+    { id: "hapak", label: "חפ\"ק", shape: "point", color: RED },
+    { id: "ev_staging", label: "היערכות רכב חירום (6×12)", shape: "ring", color: ORANGE },
+    { id: "info_point", label: "עמדת מידע וילדים אובדים", shape: "point", color: BLUE },
+    { id: "crowd_buffer", label: "שטח ויסות קהל", shape: "ring", color: BLUE },
     { id: "generator", label: "גנרטור", shape: "point", color: GREY },
     { id: "route", label: "דרך לרכב חירום", shape: "line", color: ORANGE },
     NOTE,
@@ -101,6 +119,8 @@ export const minPoints = (s: Shape) => (s === "point" ? 1 : s === "line" ? 2 : 3
 
 /** Turns photo pixels into ITM metres (the photo's frame). */
 export type ToItm = (p: Px) => Itm;
+/** null: a plan the worker uploaded, with no ground scale: nothing is measured in metres. */
+export type MaybeItm = ToItm | null;
 
 export interface Check {
   level: "ok" | "warn" | "stop" | "info";
@@ -118,8 +138,8 @@ const fmt = (n: number, d = 1) => n.toLocaleString("he-IL", { minimumFractionDig
 
 export interface Measure { area?: number; length?: number }
 
-export function measure(m: Mark, kind: MarkKind | undefined, toItm: ToItm): Measure {
-  if (!kind) return {};
+export function measure(m: Mark, kind: MarkKind | undefined, toItm: MaybeItm): Measure {
+  if (!kind || !toItm) return {};
   const itm = m.px.map(toItm);
   if (kind.shape === "ring" && itm.length >= 3) return { area: area(itm), length: length([...itm, itm[0]]) };
   if (kind.shape === "line" && itm.length >= 2) return { length: length(itm) };
@@ -132,7 +152,9 @@ const complete = (m: Mark, k: MarkKind | undefined) => !!k && m.px.length >= min
  * The live checks. Each line says what was measured or what is missing, in plain Hebrew; "stop" is a company rule that
  * is broken, "warn" something to look at, "info" a measurement.
  */
-export function checks(typeCode: string, marks: Mark[], toItm: ToItm, facts: ProjectFacts = {}): Check[] {
+export function checks(typeCode: string, marks: Mark[], itm: MaybeItm, facts: ProjectFacts = {}): Check[] {
+  const scaled = !!itm;
+  const toItm: ToItm = itm ?? (() => ({ E: 0, N: 0 }));
   const kinds = kindsOf(typeCode);
   const byId = new Map(kinds.map((k) => [k.id, k]));
   const done = marks.filter((m) => complete(m, byId.get(m.kind)));
@@ -140,10 +162,11 @@ export function checks(typeCode: string, marks: Mark[], toItm: ToItm, facts: Pro
   const out: Check[] = [];
 
   for (const k of kinds) if (k.required && of(k.id).length === 0) out.push({ level: "warn", text: `חסר: ${k.label}` });
+  if (!scaled) out.push({ level: "info", text: "תוכנית בלי קנה מידה: שטחים ומרחקים לא נמדדים כאן, המשרד ימדוד" });
 
   if (typeCode === "mass_event") {
     const contour = of("contour")[0];
-    if (contour) {
+    if (contour && scaled) {
       const ring = contour.px.map(toItm);
       const gross = area(ring);
       const minus = [...of("stage"), ...of("structure")].reduce((s, m) => s + area(m.px.map(toItm)), 0);
@@ -163,14 +186,14 @@ export function checks(typeCode: string, marks: Mark[], toItm: ToItm, facts: Pro
     } else {
       out.push({ level: "warn", text: "כמות הקהל לא ידועה: אי אפשר לבדוק כמה יציאות נדרשות" });
     }
-    if (of("stage").length === 0) out.push({ level: "info", text: "אין במה מסומנת: שטח הצפייה לא יחושב" });
+    if (scaled && of("stage").length === 0) out.push({ level: "info", text: "אין במה מסומנת: שטח הצפייה לא יחושב" });
     for (const m of of("exit")) if (!m.text?.trim()) { out.push({ level: "warn", text: "יש יציאה בלי רוחב: כתבו את רוחב הפתח במלל" }); break; }
   }
 
   if (typeCode === "storage") {
     const units = of("unit").map((m) => m.px.map(toItm));
     const hydrants = of("hydrant");
-    if (units.length > 0) {
+    if (units.length > 0 && scaled) {
       // Owner, 15.12.2026: the 3" hydrant stands 30-100 m from the system, measured to the nearest face of the nearest unit.
       for (const [i, h] of hydrants.entries()) {
         const p = toItm(h.px[0]);
@@ -211,8 +234,8 @@ export function checks(typeCode: string, marks: Mark[], toItm: ToItm, facts: Pro
 
   if (typeCode === "business_license") {
     const b = of("building")[0];
-    if (b) out.push({ level: "info", text: `שטח העסק (לפי הסימון): ${fmt(area(b.px.map(toItm)))} מ"ר` });
-    for (const [i, r] of of("room").entries()) {
+    if (b && scaled) out.push({ level: "info", text: `שטח העסק (לפי הסימון): ${fmt(area(b.px.map(toItm)))} מ"ר` });
+    for (const [i, r] of (scaled ? of("room") : []).entries()) {
       out.push({ level: "info", text: `${r.text?.trim() || `חלל ${i + 1}`}: ${fmt(area(r.px.map(toItm)))} מ"ר` });
     }
     for (const m of of("exit")) if (!m.text?.trim()) { out.push({ level: "warn", text: "יש יציאה בלי רוחב: כתבו את הרוחב במלל" }); break; }
@@ -220,8 +243,8 @@ export function checks(typeCode: string, marks: Mark[], toItm: ToItm, facts: Pro
 
   if (typeCode === "site_org") {
     const f = of("fence");
-    if (f.length) out.push({ level: "info", text: `אורך הגדר שסומנה: ${fmt(f.reduce((s, m) => s + length(m.px.map(toItm)), 0))} מ'` });
-    for (const s of of("staging")) out.push({ level: "info", text: `${s.text?.trim() || "משטח היערכות"}: ${fmt(area(s.px.map(toItm)))} מ"ר` });
+    if (f.length && scaled) out.push({ level: "info", text: `אורך הגדר שסומנה: ${fmt(f.reduce((s, m) => s + length(m.px.map(toItm)), 0))} מ'` });
+    for (const s of scaled ? of("staging") : []) out.push({ level: "info", text: `${s.text?.trim() || "משטח היערכות"}: ${fmt(area(s.px.map(toItm)))} מ"ר` });
     if (of("route").length === 0) out.push({ level: "info", text: "לא סומנה דרך לרכב חירום: לחשוב על גישת רכב" });
   }
 
@@ -229,7 +252,7 @@ export function checks(typeCode: string, marks: Mark[], toItm: ToItm, facts: Pro
 }
 
 /** What the office still has to ask: the open points, as questions. */
-export function openQuestions(typeCode: string, marks: Mark[], toItm: ToItm, facts: ProjectFacts = {}): string[] {
+export function openQuestions(typeCode: string, marks: Mark[], toItm: MaybeItm, facts: ProjectFacts = {}): string[] {
   return checks(typeCode, marks, toItm, facts)
     .filter((c) => c.level === "warn" && (c.text.startsWith("חסר") || c.text.includes("לא ידוע") || c.text.includes("בלי רוחב")))
     .map((c) => c.text);
@@ -258,10 +281,12 @@ export const SCHEMA = "shemer-site-marks/1";
 
 export function marksFile(args: {
   project: { id: string; code: string; type_code: string; title: string };
-  frame: PhotoFrame;
+  frame: PhotoFrame | null;
+  /** An uploaded plan (no ground frame): which file and page the pixels are on. */
+  plan?: { file: string; fileId: string; page: number | null; width: number; height: number } | null;
   marks: Mark[];
-  toItm: ToItm;
-  toWgs: (p: Px) => LatLon;
+  toItm: MaybeItm;
+  toWgs: ((p: Px) => LatLon) | null;
   facts: ProjectFacts;
   by?: string | null;
   photoName: string;
@@ -271,11 +296,14 @@ export function marksFile(args: {
   const r = (n: number, d = 3) => Math.round(n * 10 ** d) / 10 ** d;
   return {
     schema: SCHEMA,
-    note: "סימון שטח מהאפליקציה. קואורדינטות ITM (EPSG:2039) במטרים, לפי תצלום govmap. דיוק התצלום כ-1-3 מ'; מיקום GPS כ-5-10 מ'. מה שלא נמדד: לא ידוע.",
+    note: args.frame
+      ? "סימון שטח מהאפליקציה. קואורדינטות ITM (EPSG:2039) במטרים, לפי תצלום govmap. דיוק התצלום כ-1-3 מ'; מיקום GPS כ-5-10 מ'. מה שלא נמדד: לא ידוע."
+      : "סימון מהאפליקציה על תוכנית שהועלתה, בפיקסלים של התמונה (px). אין קנה מידה: ליישר אל התוכנית במשרד. מה שלא נמדד: לא ידוע.",
     project: args.project,
     created_at: new Date().toISOString(),
     by: args.by ?? null,
-    photo: { file: args.photoName, ...args.frame },
+    photo: args.frame ? { file: args.photoName, ...args.frame } : null,
+    plan: args.plan ?? null,
     marks: args.marks.filter((m) => complete(m, byId.get(m.kind))).map((m) => {
       const k = byId.get(m.kind)!;
       const ms = measure(m, k, args.toItm);
@@ -286,8 +314,8 @@ export function marksFile(args: {
         shape: k.shape,
         text: m.text?.trim() || null,
         flags: m.flags ?? {},
-        itm: m.px.map((p) => { const i = args.toItm(p); return [r(i.E), r(i.N)]; }),
-        wgs84: m.px.map((p) => { const g = args.toWgs(p); return [r(g.lat, 7), r(g.lon, 7)]; }),
+        itm: args.toItm ? m.px.map((p) => { const i = args.toItm!(p); return [r(i.E), r(i.N)]; }) : null,
+        wgs84: args.toWgs ? m.px.map((p) => { const g = args.toWgs!(p); return [r(g.lat, 7), r(g.lon, 7)]; }) : null,
         px: m.px.map((p) => [r(p.x, 1), r(p.y, 1)]),
         area_m2: ms.area != null ? r(ms.area, 2) : null,
         length_m: ms.length != null ? r(ms.length, 2) : null,
@@ -296,4 +324,26 @@ export function marksFile(args: {
     checks: checks(args.project.type_code, args.marks, args.toItm, args.facts),
     open_questions: openQuestions(args.project.type_code, args.marks, args.toItm, args.facts),
   };
+}
+
+/** Back from a saved marks file: the ground frame (govmap only) and the marks, to go on marking where it stopped. */
+export function marksFromFile(raw: unknown): { frame: PhotoFrame | null; marks: Mark[] } | null {
+  const d = raw as { schema?: string; photo?: (PhotoFrame & { file?: string }) | null; marks?: { id?: string; kind?: string; text?: string | null; flags?: Record<string, boolean>; px?: number[][] }[] };
+  if (!d || d.schema !== "shemer-site-marks/1" || !Array.isArray(d.marks)) return null;
+  let frame: PhotoFrame | null = null;
+  if (d.photo && typeof d.photo.mpp === "number") {
+    const { file: _f, ...rest } = d.photo;
+    frame = rest as PhotoFrame;
+  }
+  const marks: Mark[] = d.marks.flatMap((m) => {
+    if (!m.kind || !Array.isArray(m.px) || m.px.length === 0) return [];
+    return [{
+      id: m.id || Math.random().toString(36).slice(2),
+      kind: m.kind,
+      px: m.px.map(([x, y]) => ({ x, y })),
+      ...(m.text ? { text: m.text } : {}),
+      ...(m.flags && Object.keys(m.flags).length ? { flags: m.flags } : {}),
+    }];
+  });
+  return { frame, marks };
 }

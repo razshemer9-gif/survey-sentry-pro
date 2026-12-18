@@ -13,7 +13,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { useQuery, useQueryClient, type UseQueryResult } from "@tanstack/react-query";
-import { ArrowLeft, ArrowRight, Check as CheckIcon, CircleDashed, Loader2, Send, X } from "lucide-react";
+import { ArrowLeft, ArrowRight, Check as CheckIcon, CircleDashed, Loader2, MapPinned, Send, X } from "lucide-react";
 import { toast } from "sonner";
 import { Hint } from "@/components/ds";
 import {
@@ -22,7 +22,7 @@ import {
 } from "@/lib/projects/api";
 import { wantsBinder, wantsPlan } from "@/lib/projects/eventForm";
 import {
-  CATEGORY_TITLE, categoriesOf, categoryStatus, nearestStep, saveStep, savedStep, stepStatus, wizardSteps,
+  CATEGORY_TITLE, categoriesOf, categoryStatus, markKindsOf, nearestStep, saveStep, savedStep, stepStatus, wizardSteps,
   type Category, type Step, type StepId,
 } from "@/lib/projects/wizard";
 import { useAuth } from "@/contexts/AuthContext";
@@ -34,6 +34,9 @@ import { BaseSection, DocsSection, InstructionsSection, unsentCount, useAutoUplo
 import { CTA, errorText, Problem, QUIET, Spinner, useProjectsAccess } from "./shared";
 import { StorageFields, type StoragePart } from "./StorageForm";
 import { BusinessFields, type BusinessPart } from "./BusinessForm";
+import { SiteMapper } from "./SiteMapper";
+import { sheetFiles } from "@/lib/projects/siteMap";
+import { kindsOf } from "@/lib/projects/siteMarks";
 
 /** The height of what is visible: on a phone it shrinks when the keyboard opens, so the buttons stay above it. */
 function useVisibleViewport() {
@@ -113,6 +116,9 @@ function Wizard({ p, isOwner, isRequester }: { p: Project; isOwner: boolean; isR
   useEffect(() => { saveStep(p.id, current); }, [p.id, current]);
 
   const [moving, setMoving] = useState(false);
+  /** The marking screen: null closed, "" open on no element, else the element chosen. */
+  const [marking, setMarking] = useState<string | null>(null);
+  const { user } = useAuth();
   const [textDirty, setTextDirty] = useState(false);
   const main = useRef<HTMLDivElement>(null);
 
@@ -184,6 +190,7 @@ function Wizard({ p, isOwner, isRequester }: { p: Project; isOwner: boolean; isR
           )}
           {step.title !== CATEGORY_TITLE[step.cat] && !step.id.startsWith("party:") && <h2 className="text-[17px] font-bold">{step.title}</h2>}
           <StepBody
+            onMark={setMarking}
             step={step}
             p={p}
             form={form}
@@ -195,6 +202,10 @@ function Wizard({ p, isOwner, isRequester }: { p: Project; isOwner: boolean; isR
             onChanged={refresh}
             onTextDirty={setTextDirty}
           />
+          {marking !== null && (
+            <SiteMapper project={p} userId={user?.id} files={fileList} startKind={marking || null}
+              onClose={() => setMarking(null)} onSaved={refresh} />
+          )}
           {step.id === "summary" && (
             <Summary p={p} steps={steps} form={form} x={x} unsent={unsentCount(fileList)} isOwner={isOwner} onJump={(to) => void go(to, true)} />
           )}
@@ -264,7 +275,38 @@ const SECTION_OF: Partial<Record<StepId, EfSection>> = {
   standards: "licensing", placements: "plan", notes: "notes",
 };
 
-function StepBody({ step, p, form, setForm, isOwner, canSeeIds, files, parties, onChanged, onTextDirty }: {
+function StepBody(props: Parameters<typeof StepFields>[0] & { onMark: (kind: string) => void }) {
+  const { step, p, files, onMark } = props;
+  const all = kindsOf(p.type_code);
+  const kinds = markKindsOf(step.id).map((id) => all.find((k) => k.id === id)).filter((k) => !!k);
+  const hasSheet = sheetFiles(files).length > 0;
+  return (
+    <>
+      {step.id === "base" && (
+        <button className={CTA} onClick={() => onMark("")}>
+          <MapPinned className="h-5 w-5" /> {hasSheet ? "סימון על תוכנית הבסיס" : "אין תוכנית? תצלום לפי כתובת או מיקום"}
+        </button>
+      )}
+      <StepFields {...props} />
+      {kinds.length > 0 && (
+        <div className="space-y-2 rounded-2xl border border-primary/30 bg-primary/5 p-3">
+          <p className="text-[13px] font-bold">איפה זה בשטח? סמנו על תוכנית הבסיס</p>
+          <div className="flex flex-wrap gap-2">
+            {kinds.map((k) => (
+              <button key={k.id} onClick={() => onMark(k.id)}
+                className="flex min-h-11 items-center gap-1.5 rounded-xl border border-border bg-card px-3 text-[13px] font-bold">
+                <span className="h-2.5 w-2.5 rounded-full" style={{ background: k.color }} />
+                <MapPinned className="h-4 w-4" /> {k.label}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+    </>
+  );
+}
+
+function StepFields({ step, p, form, setForm, isOwner, canSeeIds, files, parties, onChanged, onTextDirty }: {
   step: Step; p: Project; form: FormValue; setForm: (f: FormValue) => void; isOwner: boolean; canSeeIds: boolean;
   files: ProjectFile[];
   parties: UseQueryResult<Party[]>;

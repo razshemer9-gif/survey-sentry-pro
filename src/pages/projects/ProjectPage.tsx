@@ -144,10 +144,10 @@ export default function ProjectPage() {
 
             {canAddFiles && (
               <button className={CTA} onClick={() => setMapOpen(true)}>
-                <MapPinned className="h-5 w-5" /> מפת האתר: מיקום וסימון על תצלום
+                <MapPinned className="h-5 w-5" /> תוכנית בסיס וסימון בשטח
               </button>
             )}
-            {mapOpen && <SiteMapper project={p} userId={user?.id} onClose={() => setMapOpen(false)} onSaved={refresh} />}
+            {mapOpen && <SiteMapper project={p} userId={user?.id} files={fileList} onClose={() => setMapOpen(false)} onSaved={refresh} />}
 
             <BaseSection project={p} files={fileList} canAdd={canAddFiles} onChanged={refresh} />
 

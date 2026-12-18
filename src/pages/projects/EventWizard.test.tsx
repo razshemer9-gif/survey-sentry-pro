@@ -119,8 +119,9 @@ describe("wizard screen", () => {
     fireEvent.change(name, { target: { value: "פסטיבל קיץ" } });
     fireEvent.click(screen.getByRole("button", { name: /הבא/ }));
     await waitFor(() => expect(api.updateDetails).toHaveBeenCalled());
-    expect(await screen.findByText("מועד ושעות")).toBeTruthy();
-    expect(localStorage.getItem("shemer-event-wizard-p1")).toBe("dates");
+    // The base plan comes right after the place (owner, 18.12.2026).
+    expect(await screen.findByText("תוכנית בסיס")).toBeTruthy();
+    expect(localStorage.getItem("shemer-event-wizard-p1")).toBe("base");
     fireEvent.click(screen.getByRole("button", { name: /הקודם/ }));
     expect(await screen.findByDisplayValue("פסטיבל קיץ")).toBeTruthy();
   });
