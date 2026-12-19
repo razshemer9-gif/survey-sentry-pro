@@ -46,7 +46,9 @@
 .pc-sheet { right: 0; transform: translateX(102%); border-left: 1px solid var(--pc-line); }
 .pc-rail[data-open="true"], .pc-sheet[data-open="true"] { transform: none; box-shadow: 0 0 60px hsl(var(--foreground) / 0.18); }
 .pc-scrim { position: fixed; inset: 0; z-index: 40; background: hsl(var(--foreground) / 0.28); border: 0; }
-.pc-main { min-width: 0; min-height: 0; display: grid; grid-template-rows: auto minmax(0, 1fr) auto; }
+/* The column is named: left to itself it grows to its widest row, and a long row of chips took the whole screen with it. */
+.pc-main { min-width: 0; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr) auto; }
+.pc-main > * { min-width: 0; }
 
 @media (min-width: 1024px) {
   .pc { direction: ltr; grid-template-columns: 296px minmax(0, 1fr) 348px; }
@@ -95,7 +97,7 @@
 .pc-head-sub b { font-weight: 600; color: var(--pc-ink); }
 .pc-head-sub b[data-turn="mine"] { color: hsl(var(--pc-wait)); }
 .pc-scroll { min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
-.pc-col { width: 100%; max-width: 44rem; margin: 0 auto; padding: 0 16px; }
+.pc-col { width: 100%; min-width: 0; max-width: 44rem; margin: 0 auto; padding: 0 16px; }
 .pc-thread { display: flex; flex-direction: column; gap: 14px; padding-top: 22px; padding-bottom: 26px; }
 .pc-day { display: flex; align-items: center; gap: 12px; margin: 6px 0 2px; font-size: 12px; font-weight: 600; color: var(--pc-soft); }
 .pc-day::before, .pc-day::after { content: ""; flex: 1; height: 1px; background: var(--pc-line); }
@@ -123,7 +125,8 @@
 .pc-files[data-mine="true"] { align-self: flex-end; justify-content: flex-end; }
 .pc-files[data-mine="false"] { align-self: flex-start; }
 .pc-file { display: flex; align-items: center; gap: 8px; max-width: 100%; padding: 7px 11px; border-radius: 10px; box-shadow: inset 0 0 0 1px var(--pc-rule); font-size: 13px; }
-.pc-file b { font-weight: 700; }
+.pc-file > svg { flex: none; }
+.pc-file b { flex: none; font-weight: 700; white-space: nowrap; }
 .pc-file span { min-width: 0; color: var(--pc-soft); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
 .pc-empty { margin: auto; padding: 48px 8px 24px; max-width: 30rem; text-align: center; }
