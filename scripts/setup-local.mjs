@@ -14,6 +14,7 @@ import { createInterface } from "node:readline";
 import { stdin, stdout, exit } from "node:process";
 
 const LIVE_REF = "dkbujtvotivpqyomyhnf";
+const TEST_URL = "https://lbyunqijwtwviothfwnh.supabase.co"; // shemer-projects-TEST
 const ENV_FILE = ".env.development.local";
 
 if (!existsSync("package.json") || !existsSync("vite.config.ts")) {
@@ -54,11 +55,11 @@ if (existsSync(ENV_FILE)) {
 
 if (writeEnv) {
   console.log("\nפרטי פרויקט הבדיקה (TEST) ב-Supabase:");
-  console.log("Supabase → פרויקט הבדיקה → Project Settings → API (או Data API / API Keys → Legacy)\n");
+  console.log("Supabase → shemer-projects-TEST → Project Settings → API Keys → Legacy API keys\n");
 
   let url = "";
   for (;;) {
-    url = (await ask("Project URL (https://xxxx.supabase.co): ")).trim().replace(/\/+$/, "");
+    url = (await ask(`Project URL [Enter = ${TEST_URL}]: `)).trim().replace(/\/+$/, "") || TEST_URL;
     if (!/^https:\/\/[a-z0-9]{20}\.supabase\.co$/.test(url)) { console.log("  הכתובת לא נראית נכונה, נסה שוב."); continue; }
     if (url.includes(LIVE_REF)) { console.log("  זה פרויקט הלקוחות האמיתי (LIVE). כאן משתמשים רק בפרויקט הבדיקה."); continue; }
     break;
