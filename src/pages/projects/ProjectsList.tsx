@@ -100,23 +100,13 @@ export default function ProjectsList() {
             >
               <RefreshCw className={cn("h-4 w-4", list.isFetching && "animate-spin")} />
             </button>
-            {isOwner && access.data?.canCreate && (
-              <Link
-                to="/projects/new"
-                className="toolbar-action toolbar-action-primary grid h-10 w-10 place-items-center rounded-full transition-colors"
-                aria-label="פרויקט חדש"
-                title="פרויקט חדש"
-              >
-                <Plus className="h-5 w-5" />
-              </Link>
-            )}
           </>
         }
       />
 
       <div className="flex min-h-[calc(100dvh-11.5rem)] flex-col gap-[var(--space-section)] px-4 pt-4 pb-8" dir="rtl">
-        {/* A worker opens projects all day: the button stays big. The owner's is the "+" above. */}
-        {!isOwner && access.data?.canCreate && (
+        {/* One big button on top, for the owner too (owner, 19.12.2026: the small "+" in the bar was easy to miss). */}
+        {access.data?.canCreate && !(list.isSuccess && projects.length === 0) && (
           <Link to="/projects/new" className={CTA}>
             <Plus className="h-5 w-5" /> פרויקט חדש
           </Link>
@@ -131,7 +121,7 @@ export default function ProjectsList() {
             <p className="text-sm text-muted-foreground">
               {access.data?.canCreate ? "עוד אין פרויקטים. אפשר לפתוח פרויקט חדש." : "עוד אין פרויקטים."}
             </p>
-            {isOwner && access.data?.canCreate && (
+            {access.data?.canCreate && (
               <Link to="/projects/new" className={CTA}>
                 <Plus className="h-5 w-5" /> פרויקט חדש
               </Link>

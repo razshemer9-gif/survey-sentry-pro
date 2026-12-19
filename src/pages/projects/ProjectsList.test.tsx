@@ -65,6 +65,24 @@ describe("projects list", () => {
     expect(screen.getByText("ישן")).toBeTruthy();
   });
 
+  it("owner: one big 'new project' button on top of the list, not a small '+' in the bar", async () => {
+    api.listProjects.mockResolvedValue([p("1", "פסטיבל", "in_review")]);
+    show();
+    await screen.findByText("פסטיבל");
+    const links = screen.getAllByRole("link", { name: /פרויקט חדש/ });
+    expect(links).toHaveLength(1);
+    expect(links[0].textContent).toMatch(/פרויקט חדש/);
+    expect(links[0].getAttribute("href")).toMatch(/projects\/new$/);
+    expect(links[0].compareDocumentPosition(screen.getByRole("region", { name: /מחכה לך/ })) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it("an empty list: one button, in the middle", async () => {
+    api.listProjects.mockResolvedValue([]);
+    show();
+    expect(await screen.findByText("עוד אין פרויקטים. אפשר לפתוח פרויקט חדש.")).toBeTruthy();
+    expect(screen.getAllByRole("link", { name: /פרויקט חדש/ })).toHaveLength(1);
+  });
+
   it("owner: the Shemer CAD switch comes after every group", async () => {
     api.listProjects.mockResolvedValue([p("1", "פסטיבל", "in_review"), p("6", "ישן", "cancelled")]);
     show();
