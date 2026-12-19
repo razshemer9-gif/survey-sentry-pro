@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { area, diagonal, distToShape, itmToWgs, mercToWgs, wgsToItm, wgsToPx, type Itm } from "./geo";
-import { checks, kindsOf, marksFile, openQuestions, type Mark } from "./siteMarks";
+import { checks, KINDS, kindsOf, marksFile, noteText, openQuestions, type Mark } from "./siteMarks";
 
 // Numbers from SHEMER CAD _CORE/scripts/gis/georef.py (the office's own conversion).
 const REF = [
@@ -114,5 +114,40 @@ describe("the file for the office", () => {
     expect(f.marks).toHaveLength(1);
     expect(f.marks[0]).toMatchObject({ kind: "unit", shape: "ring", area_m2: 2 });
     expect(f.open_questions).toContain("חסר: ברז 3\"");
+  });
+});
+
+describe("what is typed on a mark, and how to draw it (owner, 19.12.2026)", () => {
+  const ev = new Map(kindsOf("mass_event").map((k) => [k.id, k]));
+
+  it("nothing to type on a contour or a stage; their instruction is for drawing", () => {
+    expect(ev.get("contour")!.note).toBeUndefined();
+    expect(ev.get("contour")!.draw).toBe("הקיפו את כל שטח האירוע");
+    expect(ev.get("stage")!.note).toBeUndefined();
+    expect(kindsOf("business_license").find((k) => k.id === "building")!.note).toBeUndefined();
+  });
+
+  it("an exit asks for its width in metres, a hydrant for its diameter", () => {
+    expect(ev.get("exit")!.note).toEqual({ label: "רוחב", unit: "מ'" });
+    expect(kindsOf("business_license").find((k) => k.id === "exit")!.note).toEqual({ label: "רוחב", unit: "מ'" });
+    expect(ev.get("hydrant")!.note!.label).toBe("קוטר");
+  });
+
+  it("a point has no drawing instruction; every area and line has one", () => {
+    for (const kinds of [...Object.values(KINDS), kindsOf("other")]) {
+      for (const k of kinds) {
+        if (k.shape === "point") expect(k.draw, k.id).toBeUndefined();
+        else expect(k.draw, k.id).toBeTruthy();
+      }
+    }
+  });
+
+  it("the photo shows the unit after a bare number, and any other text as typed", () => {
+    expect(noteText(ev.get("exit"), " 1.8 ")).toBe("1.8 מ'");
+    expect(noteText(ev.get("exit"), "1,8")).toBe("1,8 מ'");
+    expect(noteText(ev.get("exit"), "1.8 מ' כפולה")).toBe("1.8 מ' כפולה");
+    expect(noteText(ev.get("hydrant"), "3")).toBe('3"');
+    expect(noteText(ev.get("structure"), "דוכן מזון")).toBe("דוכן מזון");
+    expect(noteText(ev.get("exit"), undefined)).toBe("");
   });
 });

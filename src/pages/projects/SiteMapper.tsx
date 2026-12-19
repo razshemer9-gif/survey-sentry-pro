@@ -19,7 +19,7 @@ import { totalKwh } from "@/lib/projects/storageForm";
 import { inIsrael, type LatLon, type Px } from "@/lib/projects/geo";
 import { fetchPhoto, frameFns, myPlace, RADII, searchPlaces, type Photo, type Place } from "@/lib/projects/siteMap";
 import {
-  checks, kindsOf, marksFile, measure, minPoints, type Check, type Mark, type MarkKind, type PhotoFrame,
+  checks, kindsOf, marksFile, measure, minPoints, noteText, type Check, type Mark, type MarkKind, type Measure, type PhotoFrame,
 } from "@/lib/projects/siteMarks";
 import { cn } from "@/lib/utils";
 import { errorText } from "./shared";
@@ -464,48 +464,24 @@ function MarkPhoto({ project, photo, marks, setMarks, here, onBack, onClose, onS
 
       {/* the selected mark */}
       {sel && selKind && !drawing && (
-        <div className="space-y-2 border-t border-border bg-card p-2">
-          <div className="flex items-center gap-2">
-            <span className="h-3 w-3 shrink-0 rounded-full" style={{ background: selKind.color }} />
-            <p className="flex-1 truncate text-sm font-bold">
-              {selKind.label}
-              {selMeasure.area != null && <span className="font-normal"> · {selMeasure.area.toFixed(1)} מ"ר</span>}
-              {selMeasure.area == null && selMeasure.length != null && <span className="font-normal"> · {selMeasure.length.toFixed(1)} מ'</span>}
-            </p>
-            <button className="grid h-10 w-10 place-items-center rounded-xl border border-border text-destructive" aria-label="מחיקה"
-              onClick={() => { setMarks((ms) => ms.filter((m) => m.id !== sel.id)); setSelected(null); }}>
-              <Trash2 className="h-4 w-4" />
-            </button>
-            <button className="grid h-10 w-10 place-items-center rounded-xl border border-border" aria-label="סגירה" onClick={() => setSelected(null)}>
-              <X className="h-4 w-4" />
-            </button>
-          </div>
-          <input value={sel.text ?? ""} placeholder={selKind.hint ?? "מלל (רוחב, גודל, שם)"}
-            onChange={(e) => setMarks((ms) => ms.map((m) => (m.id === sel.id ? { ...m, text: e.target.value } : m)))}
-            className="h-11 w-full rounded-xl border border-border bg-background px-3 text-[16px]" />
-          {selKind.flag && (
-            <label className="flex min-h-10 items-center gap-2 text-sm">
-              <input type="checkbox" className="h-5 w-5" checked={!!sel.flags?.[selKind.flag.key]}
-                onChange={(e) => setMarks((ms) => ms.map((m) => (m.id === sel.id ? { ...m, flags: { ...m.flags, [selKind.flag!.key]: e.target.checked } } : m)))} />
-              {selKind.flag.label}
-            </label>
-          )}
-          {selKind.shape !== "point" && <p className="text-xs text-muted-foreground">גוררים נקודה כדי להזיז אותה.</p>}
-        </div>
+        <MarkPanel mark={sel} kind={selKind} size={selMeasure}
+          onText={(text) => setMarks((ms) => ms.map((m) => (m.id === sel.id ? { ...m, text } : m)))}
+          onFlag={(key, on) => setMarks((ms) => ms.map((m) => (m.id === sel.id ? { ...m, flags: { ...m.flags, [key]: on } } : m)))}
+          onDelete={() => { setMarks((ms) => ms.filter((m) => m.id !== sel.id)); setSelected(null); }}
+          onClose={() => setSelected(null)} />
       )}
 
       {/* tools */}
       <div className="border-t border-border bg-card" style={{ paddingBottom: "env(safe-area-inset-bottom)" }}>
         {drawing ? (
           <div className="flex items-center gap-2 p-2">
-            <p className="flex-1 text-sm">
-              <b>{byId.get(marks.find((m) => m.id === drawing)?.kind ?? "")?.label}</b>: נגיעה מוסיפה נקודה
-              ({marks.find((m) => m.id === drawing)?.px.length ?? 0})
-            </p>
+            <DrawHint kind={byId.get(marks.find((m) => m.id === drawing)?.kind ?? "")} points={marks.find((m) => m.id === drawing)?.px.length ?? 0} />
             <button onClick={undoPoint} className="grid h-11 w-11 place-items-center rounded-xl border border-border" aria-label="ביטול נקודה"><Undo2 className="h-4 w-4" /></button>
             <button onClick={finishShape} className="min-h-11 rounded-xl bg-primary px-4 text-sm font-bold text-primary-foreground">סיום</button>
           </div>
         ) : (
+          <>
+          {!sel && <ToolHint kind={tool ? byId.get(tool) : undefined} marked={!!tool && marks.some((m) => m.kind === tool)} />}
           <div className="flex items-center gap-1.5 overflow-x-auto p-2">
             <button onClick={() => setTool(null)}
               className={cn("min-h-11 shrink-0 rounded-xl border px-3 text-[13px] font-bold", tool === null ? "border-primary bg-primary text-primary-foreground" : "border-border")}>
@@ -522,10 +498,80 @@ function MarkPhoto({ project, photo, marks, setMarks, here, onBack, onClose, onS
               <Undo2 className="h-4 w-4" />
             </button>
           </div>
+          </>
         )}
       </div>
     </>
   );
+}
+
+const fmtM = (v: number) => v.toLocaleString("he-IL", { maximumFractionDigits: 1 });
+
+/**
+ * The selected mark, in one slim line: what it is, its size, delete, close. A box only where there is something worth
+ * typing (an exit's width, a hydrant's diameter, a room's use): nothing to type on a contour or a stage.
+ */
+export function MarkPanel({ mark, kind, size, onText, onFlag, onDelete, onClose }: {
+  mark: Mark; kind: MarkKind; size: Measure;
+  onText: (text: string) => void; onFlag: (key: string, on: boolean) => void; onDelete: () => void; onClose: () => void;
+}) {
+  // A text typed before a kind lost its box stays editable, so it can be cleared.
+  const note = kind.note ?? (mark.text ? { label: "מלל" } : undefined);
+  const sub = [
+    size.area != null ? `${fmtM(size.area)} מ"ר` : size.length != null ? `${fmtM(size.length)} מ'` : null,
+    kind.shape !== "point" ? "גוררים פינה כדי לתקן" : null,
+  ].filter(Boolean).join(" · ");
+  return (
+    <div className="border-t border-border bg-card px-2 py-1.5" role="group" aria-label={kind.label}>
+      <div className="flex items-center gap-1.5">
+        <span className="h-3 w-3 shrink-0 rounded-full" style={{ background: kind.color }} aria-hidden />
+        <div className="min-w-0 flex-1 leading-tight">
+          <p className="truncate text-sm font-bold">{kind.label}</p>
+          {sub && <p className="truncate text-[11.5px] text-muted-foreground">{sub}</p>}
+        </div>
+        {note && (
+          <input value={mark.text ?? ""} aria-label={note.unit ? `${note.label} (${note.unit})` : note.label}
+            placeholder={note.unit ? `${note.label} (${note.unit})` : note.label}
+            inputMode={note.unit ? "decimal" : "text"} enterKeyHint="done"
+            onKeyDown={(e) => { if (e.key === "Enter") e.currentTarget.blur(); }}
+            onChange={(e) => onText(e.target.value)}
+            className={cn("h-10 min-w-0 shrink-0 rounded-xl border border-border bg-background px-2 text-[16px]", note.unit ? "w-[6.5rem]" : "w-36")} />
+        )}
+        <button className="grid h-10 w-10 shrink-0 place-items-center rounded-xl border border-border text-destructive" aria-label="מחיקה" onClick={onDelete}>
+          <Trash2 className="h-4 w-4" />
+        </button>
+        <button className="grid h-10 w-10 shrink-0 place-items-center rounded-xl border border-border" aria-label="סגירה" onClick={onClose}>
+          <X className="h-4 w-4" />
+        </button>
+      </div>
+      {kind.flag && (
+        <label className="mt-1 flex min-h-10 items-center gap-2 text-sm">
+          <input type="checkbox" className="h-5 w-5" checked={!!mark.flags?.[kind.flag.key]}
+            onChange={(e) => onFlag(kind.flag!.key, e.target.checked)} />
+          {kind.flag.label}
+        </label>
+      )}
+    </div>
+  );
+}
+
+/** While drawing a line or an area: what it is, how to draw it, and how many points so far. */
+export function DrawHint({ kind, points }: { kind: MarkKind | undefined; points: number }) {
+  return (
+    <div className="min-w-0 flex-1 leading-tight">
+      <p className="truncate text-sm font-bold">{kind?.label} · {points === 1 ? "נקודה אחת" : `${points} נקודות`}</p>
+      <p className="text-[12px] text-muted-foreground">{kind?.draw ? `${kind.draw}. ` : ""}כל נגיעה מוסיפה נקודה.</p>
+    </div>
+  );
+}
+
+/** Above the tools, before touching the photo: what a touch will do with the chosen tool. */
+export function ToolHint({ kind, marked }: { kind: MarkKind | undefined; marked?: boolean }) {
+  const text = !kind ? "נוגעים בסימון כדי לבחור, לתקן או למחוק אותו."
+    : kind.single && marked ? `${kind.label} כבר מסומן. ב"בחירה" נוגעים בו כדי לתקן.`
+    : kind.shape === "point" ? `${kind.label}: נוגעים בתצלום במקום.`
+    : `${kind.label}: ${kind.draw ? `${kind.draw}. ` : ""}נגיעה בתצלום מתחילה.`;
+  return <p className="px-3 pt-1.5 text-[12px] leading-snug text-muted-foreground">{text}</p>;
 }
 
 function hitMark(marks: Mark[], x: number, y: number, v: View): string | null {
@@ -572,7 +618,7 @@ function drawMarks(g: CanvasRenderingContext2D, marks: Mark[], byId: Map<string,
       g.strokeStyle = "#fff";
       g.stroke();
     }
-    const label = [o.numbers?.get(m.id), m.text?.trim()].filter(Boolean).join(" ");
+    const label = [o.numbers?.get(m.id), noteText(k, m.text)].filter(Boolean).join(" ");
     if (label) {
       const at = k.shape === "ring"
         ? { x: pts.reduce((a, p) => a + p.x, 0) / pts.length, y: pts.reduce((a, p) => a + p.y, 0) / pts.length }

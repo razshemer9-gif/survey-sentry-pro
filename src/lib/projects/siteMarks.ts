@@ -25,7 +25,18 @@ export interface MarkKind {
   single?: boolean;
   /** A yes/no the worker can tick on this mark (e.g. a double hydrant). */
   flag?: { key: string; label: string };
-  hint?: string;
+  /** How to draw it, shown in the bar while drawing ("הקיפו את כל שטח האירוע"). Never a text box's placeholder. */
+  draw?: string;
+  /** The one thing worth typing on this mark (a width, a diameter, a use), written next to it on the photo.
+   *  A kind without it takes no text: nothing to type on a contour or a stage. */
+  note?: MarkNote;
+}
+
+export interface MarkNote {
+  /** What to type, also the box's placeholder ("רוחב הפתח"). */
+  label: string;
+  /** A number in this unit: the number keypad, and the unit shown after it on the photo. */
+  unit?: string;
 }
 
 export interface Mark {
@@ -41,59 +52,67 @@ export interface Mark {
 const RED = "#e11d48", BLUE = "#2563eb", GREEN = "#16a34a", ORANGE = "#ea580c", PURPLE = "#9333ea", CYAN = "#0891b2",
   YELLOW = "#ca8a04", GREY = "#475569";
 
-const NOTE: MarkKind = { id: "note", label: "הערה במקום", shape: "point", color: GREY, hint: "נקודה עם מלל חופשי" };
+const NOTE: MarkKind = { id: "note", label: "הערה במקום", shape: "point", color: GREY, note: { label: "מה לכתוב כאן" } };
+const WIDTH: MarkNote = { label: "רוחב", unit: "מ'" };
 
 /** The marks of each project type (type_code). */
 export const KINDS: Record<string, MarkKind[]> = {
   mass_event: [
-    { id: "contour", label: "קונטור האירוע / גדר", shape: "ring", color: RED, required: true, single: true, hint: "הקיפו את כל שטח האירוע" },
-    { id: "stage", label: "במה", shape: "ring", color: PURPLE, hint: "4 פינות הבמה" },
-    { id: "structure", label: "דוכן / מבנה", shape: "ring", color: YELLOW, hint: "יורד מהשטח נטו" },
-    { id: "entrance", label: "כניסה", shape: "point", color: BLUE },
-    { id: "exit", label: "יציאת חירום", shape: "point", color: GREEN, required: true },
-    { id: "vehicle_gate", label: "שער רכב חירום", shape: "point", color: ORANGE },
-    { id: "hydrant", label: "ברז כיבוי", shape: "point", color: CYAN, hint: "כתבו את הקוטר במלל" },
+    { id: "contour", label: "קונטור האירוע / גדר", shape: "ring", color: RED, required: true, single: true, draw: "הקיפו את כל שטח האירוע" },
+    { id: "stage", label: "במה", shape: "ring", color: PURPLE, draw: "4 פינות הבמה" },
+    { id: "structure", label: "דוכן / מבנה", shape: "ring", color: YELLOW, draw: "פינות הדוכן (יורד מהשטח נטו)", note: { label: "מה זה" } },
+    { id: "entrance", label: "כניסה", shape: "point", color: BLUE, note: WIDTH },
+    { id: "exit", label: "יציאת חירום", shape: "point", color: GREEN, required: true, note: WIDTH },
+    { id: "vehicle_gate", label: "שער רכב חירום", shape: "point", color: ORANGE, note: WIDTH },
+    { id: "hydrant", label: "ברז כיבוי", shape: "point", color: CYAN, note: { label: "קוטר", unit: '"' } },
     { id: "aran", label: "אר\"ן", shape: "point", color: RED },
     { id: "generator", label: "גנרטור", shape: "point", color: GREY },
-    { id: "route", label: "דרך לרכב חירום", shape: "line", color: ORANGE },
+    { id: "route", label: "דרך לרכב חירום", shape: "line", color: ORANGE, draw: "לאורך הדרך, נקודה בכל פנייה" },
     NOTE,
   ],
   storage: [
-    { id: "unit", label: "מערכת האגירה", shape: "ring", color: BLUE, required: true, hint: "פינות היחידה (או כל יחידה בנפרד)" },
+    { id: "unit", label: "מערכת האגירה", shape: "ring", color: BLUE, required: true, draw: "פינות היחידה (או כל יחידה בנפרד)" },
     { id: "hydrant", label: "ברז 3\"", shape: "point", color: CYAN, required: true, flag: { key: "double", label: "ברז כפול 2*3\"" } },
     { id: "fire_cabinet", label: "ארון כיבוי", shape: "point", color: RED },
-    { id: "fire_wall", label: "קיר אש", shape: "line", color: ORANGE },
-    { id: "building", label: "מבנה / אלמנט סמוך", shape: "ring", color: YELLOW, hint: "לבדיקת 3 מ' פנויים" },
-    { id: "route", label: "מסלול לברז / גישה", shape: "line", color: GREEN },
+    { id: "fire_wall", label: "קיר אש", shape: "line", color: ORANGE, draw: "לאורך הקיר" },
+    { id: "building", label: "מבנה / אלמנט סמוך", shape: "ring", color: YELLOW, draw: "פינות המבנה (לבדיקת 3 מ' פנויים)", note: { label: "מה זה" } },
+    { id: "route", label: "מסלול לברז / גישה", shape: "line", color: GREEN, draw: "לאורך המסלול, נקודה בכל פנייה" },
     NOTE,
   ],
   business_license: [
-    { id: "building", label: "קונטור העסק", shape: "ring", color: RED, required: true, single: true },
-    { id: "room", label: "חלל / חדר", shape: "ring", color: PURPLE, hint: "כתבו את השימוש במלל" },
-    { id: "exit", label: "יציאה", shape: "point", color: GREEN, required: true, hint: "כתבו את הרוחב במלל" },
+    { id: "building", label: "קונטור העסק", shape: "ring", color: RED, required: true, single: true, draw: "הקיפו את כל העסק" },
+    { id: "room", label: "חלל / חדר", shape: "ring", color: PURPLE, draw: "פינות החלל", note: { label: "שימוש (מטבח, מחסן…)" } },
+    { id: "exit", label: "יציאה", shape: "point", color: GREEN, required: true, note: WIDTH },
     { id: "hydrant", label: "ברז 3\"", shape: "point", color: CYAN },
     { id: "fire_cabinet", label: "ארון כיבוי", shape: "point", color: RED },
-    { id: "staging", label: "רחבת היערכות לכבאות", shape: "ring", color: ORANGE },
+    { id: "staging", label: "רחבת היערכות לכבאות", shape: "ring", color: ORANGE, draw: "פינות הרחבה" },
     NOTE,
   ],
   site_org: [
-    { id: "fence", label: "גדר אתר", shape: "line", color: RED, required: true },
-    { id: "gate", label: "שער", shape: "point", color: GREEN, required: true },
-    { id: "staging", label: "משטח היערכות (מנוף / משאית / משאבה)", shape: "ring", color: ORANGE, hint: "כתבו למה במלל" },
-    { id: "container", label: "מכולה / מבנה", shape: "ring", color: YELLOW },
+    { id: "fence", label: "גדר אתר", shape: "line", color: RED, required: true, draw: "לאורך הגדר, נקודה בכל פינה" },
+    { id: "gate", label: "שער", shape: "point", color: GREEN, required: true, note: WIDTH },
+    { id: "staging", label: "משטח היערכות (מנוף / משאית / משאבה)", shape: "ring", color: ORANGE, draw: "פינות המשטח", note: { label: "למה (מנוף, משאית…)" } },
+    { id: "container", label: "מכולה / מבנה", shape: "ring", color: YELLOW, draw: "פינות המכולה", note: { label: "מה זה" } },
     { id: "fire_cabinet", label: "ארון כיבוי", shape: "point", color: RED },
-    { id: "route", label: "דרך לרכב חירום", shape: "line", color: BLUE },
+    { id: "route", label: "דרך לרכב חירום", shape: "line", color: BLUE, draw: "לאורך הדרך, נקודה בכל פנייה" },
     NOTE,
   ],
 };
 
 /** Unknown type: the general marks only (nothing borrowed from another type's rules). */
 const GENERAL: MarkKind[] = [
-  { id: "area", label: "תחום", shape: "ring", color: RED },
-  { id: "point", label: "נקודה", shape: "point", color: BLUE },
-  { id: "line", label: "קו", shape: "line", color: GREEN },
+  { id: "area", label: "תחום", shape: "ring", color: RED, draw: "פינות התחום", note: { label: "מה זה" } },
+  { id: "point", label: "נקודה", shape: "point", color: BLUE, note: { label: "מה זה" } },
+  { id: "line", label: "קו", shape: "line", color: GREEN, draw: "נקודה בכל פנייה", note: { label: "מה זה" } },
   NOTE,
 ];
+
+/** What is written next to a mark on the photo: the text, and the unit after a bare number ("1.8 מ'"). */
+export function noteText(kind: MarkKind | undefined, text: string | undefined): string {
+  const t = text?.trim() ?? "";
+  const unit = kind?.note?.unit;
+  return unit && /^\d+([.,]\d+)?$/.test(t) ? (unit === '"' ? `${t}"` : `${t} ${unit}`) : t;
+}
 
 export const kindsOf = (typeCode: string): MarkKind[] => KINDS[typeCode] ?? GENERAL;
 
@@ -164,7 +183,7 @@ export function checks(typeCode: string, marks: Mark[], toItm: ToItm, facts: Pro
       out.push({ level: "warn", text: "כמות הקהל לא ידועה: אי אפשר לבדוק כמה יציאות נדרשות" });
     }
     if (of("stage").length === 0) out.push({ level: "info", text: "אין במה מסומנת: שטח הצפייה לא יחושב" });
-    for (const m of of("exit")) if (!m.text?.trim()) { out.push({ level: "warn", text: "יש יציאה בלי רוחב: כתבו את רוחב הפתח במלל" }); break; }
+    for (const m of of("exit")) if (!m.text?.trim()) { out.push({ level: "warn", text: "יש יציאה בלי רוחב: נוגעים ביציאה וכותבים את רוחב הפתח" }); break; }
   }
 
   if (typeCode === "storage") {
@@ -215,7 +234,7 @@ export function checks(typeCode: string, marks: Mark[], toItm: ToItm, facts: Pro
     for (const [i, r] of of("room").entries()) {
       out.push({ level: "info", text: `${r.text?.trim() || `חלל ${i + 1}`}: ${fmt(area(r.px.map(toItm)))} מ"ר` });
     }
-    for (const m of of("exit")) if (!m.text?.trim()) { out.push({ level: "warn", text: "יש יציאה בלי רוחב: כתבו את הרוחב במלל" }); break; }
+    for (const m of of("exit")) if (!m.text?.trim()) { out.push({ level: "warn", text: "יש יציאה בלי רוחב: נוגעים ביציאה וכותבים את רוחב הפתח" }); break; }
   }
 
   if (typeCode === "site_org") {
