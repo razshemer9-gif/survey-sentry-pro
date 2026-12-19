@@ -30,6 +30,6 @@ describe("business-licence form = the template's data sheet (15.12.2026)", () =>
   });
   it("has the sheet's screens", () => {
     expect(wizardSteps({ form: "business" }, null).map((s) => s.id)).toEqual(businessSteps().map((s) => s.id));
-    expect(businessSteps().map((s) => s.id).slice(0, 5)).toEqual(["bl_business", "bl_address", "bl_data", "bl_owner", "bl_areas"]);
+    expect(businessSteps().map((s) => s.id).slice(0, 6)).toEqual(["bl_business", "bl_address", "base", "bl_data", "bl_owner", "bl_areas"]);
   });
 });

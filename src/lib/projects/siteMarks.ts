@@ -10,6 +10,8 @@
  * One project type = its own list of marks and its own checks. Nothing is taken from another type.
  */
 import { area, diagonal, distToShape, length, type Itm, type LatLon, type Px } from "./geo";
+import { exitsRequired } from "./eventForm";
+import type { Block } from "./siteEdit";
 
 export type Shape = "point" | "line" | "ring";
 
@@ -30,6 +32,8 @@ export interface MarkKind {
   /** The one thing worth typing on this mark (a width, a diameter, a use), written next to it on the photo.
    *  A kind without it takes no text: nothing to type on a contour or a stage. */
   note?: MarkNote;
+  /** A real-size block the worker drops, drags, turns and stretches (a stage, a container): its first size, metres. */
+  block?: { w: number; l: number };
 }
 
 export interface MarkNote {
@@ -47,6 +51,8 @@ export interface Mark {
   /** Free text the worker typed (a width, a size, "שער 3"). */
   text?: string;
   flags?: Record<string, boolean>;
+  /** A block's frame (centre, metres, degrees); `px` always holds its four corners. */
+  block?: Block;
 }
 
 const RED = "#e11d48", BLUE = "#2563eb", GREEN = "#16a34a", ORANGE = "#ea580c", PURPLE = "#9333ea", CYAN = "#0891b2",
@@ -59,8 +65,8 @@ const WIDTH: MarkNote = { label: "רוחב", unit: "מ'" };
 export const KINDS: Record<string, MarkKind[]> = {
   mass_event: [
     { id: "contour", label: "קונטור האירוע / גדר", shape: "ring", color: RED, required: true, single: true, draw: "הקיפו את כל שטח האירוע" },
-    { id: "stage", label: "במה", shape: "ring", color: PURPLE, draw: "4 פינות הבמה" },
-    { id: "structure", label: "דוכן / מבנה", shape: "ring", color: YELLOW, draw: "פינות הדוכן (יורד מהשטח נטו)", note: { label: "מה זה" } },
+    { id: "stage", label: "במה", shape: "ring", color: PURPLE, draw: "4 פינות הבמה", block: { w: 12, l: 8 } },
+    { id: "structure", label: "דוכן / מבנה", shape: "ring", color: YELLOW, draw: "פינות הדוכן (יורד מהשטח נטו)", note: { label: "מה זה" }, block: { w: 3, l: 3 } },
     { id: "entrance", label: "כניסה", shape: "point", color: BLUE, note: WIDTH },
     { id: "exit", label: "יציאת חירום", shape: "point", color: GREEN, required: true, note: WIDTH },
     { id: "vehicle_gate", label: "שער רכב חירום", shape: "point", color: ORANGE, note: WIDTH },
@@ -71,7 +77,7 @@ export const KINDS: Record<string, MarkKind[]> = {
     NOTE,
   ],
   storage: [
-    { id: "unit", label: "מערכת האגירה", shape: "ring", color: BLUE, required: true, draw: "פינות היחידה (או כל יחידה בנפרד)" },
+    { id: "unit", label: "מערכת האגירה", shape: "ring", color: BLUE, required: true, draw: "פינות היחידה (או כל יחידה בנפרד)", block: { w: 6, l: 2.5 } },
     { id: "hydrant", label: "ברז 3\"", shape: "point", color: CYAN, required: true, flag: { key: "double", label: "ברז כפול 2*3\"" } },
     { id: "fire_cabinet", label: "ארון כיבוי", shape: "point", color: RED },
     { id: "fire_wall", label: "קיר אש", shape: "line", color: ORANGE, draw: "לאורך הקיר" },
@@ -91,8 +97,8 @@ export const KINDS: Record<string, MarkKind[]> = {
   site_org: [
     { id: "fence", label: "גדר אתר", shape: "line", color: RED, required: true, draw: "לאורך הגדר, נקודה בכל פינה" },
     { id: "gate", label: "שער", shape: "point", color: GREEN, required: true, note: WIDTH },
-    { id: "staging", label: "משטח היערכות (מנוף / משאית / משאבה)", shape: "ring", color: ORANGE, draw: "פינות המשטח", note: { label: "למה (מנוף, משאית…)" } },
-    { id: "container", label: "מכולה / מבנה", shape: "ring", color: YELLOW, draw: "פינות המכולה", note: { label: "מה זה" } },
+    { id: "staging", label: "משטח היערכות (מנוף / משאית / משאבה)", shape: "ring", color: ORANGE, draw: "פינות המשטח", note: { label: "למה (מנוף, משאית…)" }, block: { w: 8, l: 8 } },
+    { id: "container", label: "מכולה / מבנה", shape: "ring", color: YELLOW, draw: "פינות המכולה", note: { label: "מה זה" }, block: { w: 6, l: 2.5 } },
     { id: "fire_cabinet", label: "ארון כיבוי", shape: "point", color: RED },
     { id: "route", label: "דרך לרכב חירום", shape: "line", color: BLUE, draw: "לאורך הדרך, נקודה בכל פנייה" },
     NOTE,
@@ -174,7 +180,7 @@ export function checks(typeCode: string, marks: Mark[], toItm: ToItm, facts: Pro
     const n = facts.attendance;
     const exits = of("exit").length;
     if (typeof n === "number" && n > 0) {
-      const need = n <= 1000 ? 2 : 2 + Math.ceil((n - 1000) / 1000);
+      const need = exitsRequired(n)!;
       out.push({
         level: exits >= need ? "ok" : "warn",
         text: `יציאות: סומנו ${exits}, נדרשות ${need} ל-${n.toLocaleString("he-IL")} איש`,
@@ -247,6 +253,21 @@ export function checks(typeCode: string, marks: Mark[], toItm: ToItm, facts: Pro
   return out;
 }
 
+export interface Mission { kind: string; label: string; have: number; need: number }
+
+/** What this map still needs, as a short list to tick off: each required mark, and every exit the crowd needs. */
+export function missions(typeCode: string, marks: Mark[], facts: ProjectFacts = {}): Mission[] {
+  const kinds = kindsOf(typeCode);
+  const byId = new Map(kinds.map((k) => [k.id, k]));
+  const have = (id: string) => marks.filter((m) => m.kind === id && complete(m, byId.get(id))).length;
+  return kinds.filter((k) => k.required).map((k) => ({
+    kind: k.id,
+    label: k.label,
+    have: have(k.id),
+    need: typeCode === "mass_event" && k.id === "exit" ? exitsRequired(facts.attendance) ?? 1 : 1,
+  }));
+}
+
 /** What the office still has to ask: the open points, as questions. */
 export function openQuestions(typeCode: string, marks: Mark[], toItm: ToItm, facts: ProjectFacts = {}): string[] {
   return checks(typeCode, marks, toItm, facts)
@@ -310,6 +331,7 @@ export function marksFile(args: {
         px: m.px.map((p) => [r(p.x, 1), r(p.y, 1)]),
         area_m2: ms.area != null ? r(ms.area, 2) : null,
         length_m: ms.length != null ? r(ms.length, 2) : null,
+        ...(m.block ? { block: { width_m: m.block.w, length_m: m.block.l } } : {}),
       };
     }),
     checks: checks(args.project.type_code, args.marks, args.toItm, args.facts),

@@ -107,6 +107,45 @@ export async function fetchPhoto(at: LatLon, radius: number, z: number, onProgre
 }
 
 /** Photo pixel -> WGS84 / ITM, for this photo's frame. */
+/** One govmap tile, for the sharper layer drawn over the photo when the worker zooms in. */
+export interface Tile { z: number; x: number; y: number; img: HTMLImageElement | null }
+
+/** Tiles by [z, x, y], 16 to a request (the site-map function's limit); a tile govmap lacks comes back empty. */
+export async function fetchTiles(list: [number, number, number][]): Promise<Tile[]> {
+  const out: Tile[] = [];
+  for (let i = 0; i < list.length; i += 16) {
+    const r = await call<{ tiles: { z: number; x: number; y: number; jpg: string | null }[] }>({ action: "tiles", tiles: list.slice(i, i + 16) });
+    for (const t of r.tiles) {
+      let img: HTMLImageElement | null = null;
+      if (t.jpg) { try { img = await loadImage(`data:image/jpeg;base64,${t.jpg}`); } catch { img = null; } }
+      out.push({ z: t.z, x: t.x, y: t.y, img });
+    }
+  }
+  return out;
+}
+
+/**
+ * The tiles that show the visible part of the photo sharper: one zoom step per doubling of the on-screen scale, up to
+ * govmap's 20, and never more than `max` tiles (a step less when that is too many). Null when the photo is sharp enough.
+ */
+export function sharpTiles(frame: Pick<PhotoFrame, "x0" | "y0" | "z" | "width" | "height">, view: { s: number; tx: number; ty: number },
+  screen: { w: number; h: number }, max = 48): [number, number, number][] | null {
+  if (view.s < 1.4 || frame.z >= 20) return null;
+  const px0 = Math.max(0, -view.tx / view.s), py0 = Math.max(0, -view.ty / view.s);
+  const px1 = Math.min(frame.width, (screen.w - view.tx) / view.s), py1 = Math.min(frame.height, (screen.h - view.ty) / view.s);
+  if (px1 <= px0 || py1 <= py0) return null;
+  for (let zt = Math.min(20, frame.z + Math.max(1, Math.round(Math.log2(view.s)))); zt > frame.z; zt--) {
+    const k = 2 ** (zt - frame.z);
+    const tx0 = Math.floor((frame.x0 + px0) * k / 256), tx1 = Math.floor(((frame.x0 + px1) * k - 1) / 256);
+    const ty0 = Math.floor((frame.y0 + py0) * k / 256), ty1 = Math.floor(((frame.y0 + py1) * k - 1) / 256);
+    if ((tx1 - tx0 + 1) * (ty1 - ty0 + 1) > max) continue;
+    const list: [number, number, number][] = [];
+    for (let x = tx0; x <= tx1; x++) for (let y = ty0; y <= ty1; y++) list.push([zt, x, y]);
+    return list;
+  }
+  return null;
+}
+
 export function frameFns(frame: Pick<PhotoFrame, "x0" | "y0" | "z">) {
   const toWgs = (p: Px): LatLon => pxToWgs({ x: frame.x0 + p.x, y: frame.y0 + p.y }, frame.z);
   const toItm = (p: Px): Itm => wgsToItm(toWgs(p));

@@ -9,19 +9,20 @@
  * back returns to the same point. Only what applies is asked (the products
  * ordered, the answers given). The last screen ends with "סיום": back to the
  * project's page, which is the summary (what is missing, the send button;
- * owner, 18.12.2026: as few screens as possible). The base plan's screen opens
- * the site map too ("המיקום שלי עכשיו").
+ * owner, 18.12.2026: as few screens as possible). The map and base plan come right after the place, and open the
+ * site map ("המיקום שלי עכשיו"). Tapping the head opens the list of all screens, each with how complete it is, so
+ * whoever fills it starts from what they know (owner, 19.12.2026: the details do not come in order).
  */
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { useQuery, useQueryClient, type UseQueryResult } from "@tanstack/react-query";
-import { ArrowLeft, ArrowRight, Check as CheckIcon, Loader2, X } from "lucide-react";
+import { ArrowLeft, ArrowRight, Check as CheckIcon, ChevronDown, Loader2, X } from "lucide-react";
 import { Hint } from "@/components/ds";
 import {
   getProject, listFiles, listParties, listPartyIds, type Party, type PartyRole, type Project, type ProjectFile,
 } from "@/lib/projects/api";
 import {
-  CATEGORY_TITLE, categoriesOf, nearestStep, saveStep, savedStep, wizardSteps, type Category, type Step, type StepId,
+  CATEGORY_TITLE, categoriesOf, nearestStep, saveStep, savedStep, stepStatus, wizardSteps, type Category, type Status, type Step, type StepId,
 } from "@/lib/projects/wizard";
 import { useAuth } from "@/contexts/AuthContext";
 import { cn } from "@/lib/utils";
@@ -117,7 +118,9 @@ function Wizard({ p, isOwner, isRequester, userId }: { p: Project; isOwner: bool
   const [moving, setMoving] = useState(false);
   const [textDirty, setTextDirty] = useState(false);
   const [mapOpen, setMapOpen] = useState(false);
+  const [listOpen, setListOpen] = useState(false);
   const main = useRef<HTMLDivElement>(null);
+  const statusOf = (sid: StepId) => stepStatus(sid, form.event, form.base, { parties: parties.data, files: fileList });
 
   async function go(to: StepId | "page") {
     if (textDirty && !window.confirm("יש הוראות בכתב שעוד לא נשמרו. לעבור בלי לשמור אותן?")) return;
@@ -165,12 +168,18 @@ function Wizard({ p, isOwner, isRequester, userId }: { p: Project; isOwner: bool
           >
             <X className="h-5 w-5" />
           </button>
-          <div className="min-w-0 flex-1">
-            <p className="truncate text-[15px] font-bold leading-tight">{CATEGORY_TITLE[step.cat]}</p>
-            <p className="truncate text-xs text-muted-foreground">
-              {inCat.length > 1 ? `${step.title} · ${posInCat + 1} מתוך ${inCat.length}` : p.title}
-            </p>
-          </div>
+          <button className="flex min-w-0 flex-1 items-center gap-1.5 rounded-xl text-right" onClick={() => setListOpen(true)}
+            aria-label={`כל השלבים: עכשיו ${CATEGORY_TITLE[step.cat]}`} aria-haspopup="dialog">
+            <span className="min-w-0 flex-1">
+              <span className="block truncate text-[15px] font-bold leading-tight">{CATEGORY_TITLE[step.cat]}</span>
+              <span className="block truncate text-xs text-muted-foreground">
+                {inCat.length > 1 ? `${step.title} · ${posInCat + 1} מתוך ${inCat.length}` : p.title}
+              </span>
+            </span>
+            <span className="flex shrink-0 items-center gap-0.5 rounded-full border border-border px-2 py-1 text-xs font-bold text-primary">
+              כל השלבים <ChevronDown className="h-3.5 w-3.5" />
+            </span>
+          </button>
           <SaveBadge state={state} />
         </div>
         <Progress cats={cats} at={catIndex} />
@@ -236,8 +245,63 @@ function Wizard({ p, isOwner, isRequester, userId }: { p: Project; isOwner: bool
         </div>
       </footer>
       {mapOpen && <SiteMapper project={p} userId={userId} onClose={() => setMapOpen(false)} onSaved={refresh} />}
+      {listOpen && (
+        <StepsList steps={steps} current={step.id} status={statusOf} onClose={() => setListOpen(false)}
+          onPick={(to) => { setListOpen(false); if (to !== step.id) void go(to); }} />
+      )}
     </div>
   );
+}
+
+const STATE_TEXT: Record<Status["state"], string> = { done: "מלא", partial: "חלקי", empty: "ריק", optional: "רשות" };
+
+/** All the screens, by category, each with how complete it is: tap one to go there. */
+export function StepsList({ steps, current, status, onPick, onClose }: {
+  steps: Step[]; current: StepId; status: (id: StepId) => Status; onPick: (id: StepId) => void; onClose: () => void;
+}) {
+  return (
+    <div className="fixed inset-0 z-[70] flex flex-col bg-background" style={{ background: "hsl(var(--background))" }} dir="rtl" role="dialog" aria-label="כל השלבים">
+      <div className="flex min-h-14 shrink-0 items-center gap-2 border-b border-border px-3" style={{ paddingTop: "env(safe-area-inset-top)" }}>
+        <button onClick={onClose} className="grid h-11 w-11 place-items-center rounded-full" aria-label="סגירה"><X className="h-5 w-5" /></button>
+        <div className="min-w-0 flex-1 leading-tight">
+          <h2 className="text-[17px] font-bold">כל השלבים</h2>
+          <p className="text-xs text-muted-foreground">ממלאים מה שידוע עכשיו, בכל סדר</p>
+        </div>
+      </div>
+      <div className="min-h-0 flex-1 space-y-3 overflow-y-auto p-3 pb-[max(env(safe-area-inset-bottom),0.75rem)]">
+        {categoriesOf(steps).map((c) => {
+          const own = steps.filter((x) => x.cat === c);
+          // One screen named like its category: the name once.
+          const head = !(own.length === 1 && own[0].title === CATEGORY_TITLE[c]);
+          return (
+          <section key={c} aria-label={CATEGORY_TITLE[c]}>
+            {head && <h3 className="px-1 pb-1 text-xs font-bold text-muted-foreground">{CATEGORY_TITLE[c]}</h3>}
+            <div className="divide-y divide-border overflow-hidden rounded-2xl border border-border bg-card">
+              {own.map((x) => {
+                const st = status(x.id);
+                return (
+                  <button key={x.id} onClick={() => onPick(x.id)} aria-current={x.id === current ? "step" : undefined}
+                    className={cn("flex min-h-12 w-full items-center gap-3 px-3 text-right text-[15px]", x.id === current && "bg-primary/10 font-bold")}>
+                    <StateDot state={st.state} />
+                    <span className="min-w-0 flex-1 truncate">{x.title}</span>
+                    {st.unknown > 0 && <span className="shrink-0 text-xs text-amber-600">{st.unknown} לא ידוע</span>}
+                    <span className="sr-only">{STATE_TEXT[st.state]}</span>
+                  </button>
+                );
+              })}
+            </div>
+          </section>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
+function StateDot({ state }: { state: Status["state"] }) {
+  if (state === "done") return <span className="grid h-5 w-5 shrink-0 place-items-center rounded-full bg-emerald-600 text-white" aria-hidden><CheckIcon className="h-3 w-3" /></span>;
+  if (state === "partial") return <span className="h-5 w-5 shrink-0 rounded-full border-2 border-amber-500" style={{ background: "linear-gradient(to left, rgb(245 158 11) 50%, transparent 50%)" }} aria-hidden />;
+  return <span className={cn("h-5 w-5 shrink-0 rounded-full border-2", state === "optional" ? "border-dashed border-muted-foreground/50" : "border-muted-foreground/40")} aria-hidden />;
 }
 
 /** A thin line per category: done before, the current one strong, the rest faint. */

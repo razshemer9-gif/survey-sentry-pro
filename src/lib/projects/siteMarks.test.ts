@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { area, diagonal, distToShape, itmToWgs, mercToWgs, wgsToItm, wgsToPx, type Itm } from "./geo";
-import { checks, KINDS, kindsOf, marksFile, noteText, openQuestions, type Mark } from "./siteMarks";
+import { checks, KINDS, kindsOf, marksFile, missions, noteText, openQuestions, type Mark } from "./siteMarks";
 
 // Numbers from SHEMER CAD _CORE/scripts/gis/georef.py (the office's own conversion).
 const REF = [
@@ -149,5 +149,34 @@ describe("what is typed on a mark, and how to draw it (owner, 19.12.2026)", () =
     expect(noteText(ev.get("hydrant"), "3")).toBe('3"');
     expect(noteText(ev.get("structure"), "דוכן מזון")).toBe("דוכן מזון");
     expect(noteText(ev.get("exit"), undefined)).toBe("");
+  });
+});
+
+describe("missions: what the map still needs (owner, 19.12.2026: like a game)", () => {
+  it("an event of 3,000: the contour and four exits, ticked off as they are marked", () => {
+    const facts = { attendance: 3000 };
+    expect(missions("mass_event", [], facts)).toEqual([
+      { kind: "contour", label: "קונטור האירוע / גדר", have: 0, need: 1 },
+      { kind: "exit", label: "יציאת חירום", have: 0, need: 4 },
+    ]);
+    const marks: Mark[] = [
+      { id: "c", kind: "contour", px: ring(0, 0, 100, 80) },
+      { id: "e1", kind: "exit", px: [{ x: 0, y: 5 }] },
+      { id: "e2", kind: "exit", px: [{ x: 100, y: 5 }] },
+      { id: "half", kind: "contour", px: [{ x: 1, y: 1 }] }, // only begun: not counted
+    ];
+    expect(missions("mass_event", marks, facts).map((m) => [m.kind, m.have, m.need])).toEqual([["contour", 1, 1], ["exit", 2, 4]]);
+  });
+
+  it("an unknown crowd asks for one exit; storage asks for the system and the hydrant", () => {
+    expect(missions("mass_event", []).find((m) => m.kind === "exit")!.need).toBe(1);
+    expect(missions("storage", []).map((m) => m.kind)).toEqual(["unit", "hydrant"]);
+  });
+
+  it("a stage, a stand, a storage unit and a container start at a real size", () => {
+    expect(kindsOf("mass_event").find((k) => k.id === "stage")!.block).toEqual({ w: 12, l: 8 });
+    expect(kindsOf("storage").find((k) => k.id === "unit")!.block).toEqual({ w: 6, l: 2.5 });
+    expect(kindsOf("site_org").find((k) => k.id === "container")!.block).toEqual({ w: 6, l: 2.5 });
+    expect(kindsOf("mass_event").find((k) => k.id === "contour")!.block).toBeUndefined();
   });
 });

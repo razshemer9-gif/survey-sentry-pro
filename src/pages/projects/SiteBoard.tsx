@@ -1,0 +1,768 @@
+/**
+ * The site map's board (owner, 19.12.2026: "like a game"): the aerial photo, and on it what the plan needs.
+ *
+ *   - A stage, a stand, a storage unit or a container is a real-size block: drag it from the row below onto the photo
+ *     (or tap it to drop it in the middle), then drag it, turn it by its round handle, stretch it by a corner.
+ *   - An exit, a hydrant, a gate is a pin: drag it to its place.
+ *   - The contour and lines are traced with one finger (or tapped corner by corner); then "התאמה לתצלום" moves the
+ *     sides onto the edges the photo shows, and the worker says whether that is right.
+ *   - Two fingers move and zoom the photo; zoomed in, govmap's sharper tiles come in for what is on the screen.
+ *   - What the map still needs is a short list of missions at the top; the measurements and rules fold under "בדיקות".
+ */
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { Check as CheckIcon, Loader2, Maximize, Minus, Plus, RotateCw, Sparkles, Trash2, Undo2, X } from "lucide-react";
+import { toast } from "sonner";
+import type { Project } from "@/lib/projects/api";
+import { uuid } from "@/lib/projects/files";
+import type { LatLon, Px } from "@/lib/projects/geo";
+import { fetchTiles, frameFns, sharpTiles, type Photo, type Tile } from "@/lib/projects/siteMap";
+import {
+  checks, kindsOf, measure, minPoints, missions, type Check, type Mark, type MarkKind, type Measure,
+} from "@/lib/projects/siteMarks";
+import { blockCorners, blockOf, distToPath, movePts, pointInPoly, resizeBlock, rotateBlock, rotateHandle, type Block } from "@/lib/projects/siteEdit";
+import { dropStraight, fitBox, fitShape, simplify } from "@/lib/projects/siteFit";
+import { drawMarks } from "@/lib/projects/siteDraw";
+import { totalKwh } from "@/lib/projects/storageForm";
+import { cn } from "@/lib/utils";
+
+interface View { s: number; tx: number; ty: number }
+type Grab =
+  | { t: "pan" }
+  | { t: "trace"; id: string; from: number; last: { x: number; y: number }; pts: Px[] }
+  | { t: "move"; id: string; last: Px; press?: boolean }
+  | { t: "vertex"; id: string; i: number }
+  | { t: "corner"; id: string; k: number }
+  | { t: "turn"; id: string };
+interface Gesture { start: { x: number; y: number }; view: View; moved: boolean; grab: Grab; dist?: number; mid?: { x: number; y: number } }
+interface Suggestion { id: string; px: Px[]; block?: Block; moved: number }
+
+const HIT = 22; // finger reach, screen pixels
+const TURN_GAP = 34; // the turning handle's distance from a block, screen pixels
+const complete = (m: Mark, k?: MarkKind) => !!k && m.px.length >= minPoints(k.shape);
+const fmtM = (v: number) => v.toLocaleString("he-IL", { maximumFractionDigits: 1 });
+
+export function SiteBoard({ project, photo, marks, setMarks, here, onBack, onClose, onSave }: {
+  project: Project; photo: Photo; marks: Mark[]; setMarks: React.Dispatch<React.SetStateAction<Mark[]>>;
+  here: { at: LatLon; acc: number } | null; onBack: () => void; onClose: () => void; onSave: () => Promise<void>;
+}) {
+  const kinds = useMemo(() => kindsOf(project.type_code), [project.type_code]);
+  const byId = useMemo(() => new Map(kinds.map((k) => [k.id, k])), [kinds]);
+  const fns = useMemo(() => frameFns(photo.frame), [photo.frame]);
+  const mpp = photo.frame.mpp;
+  const facts = useMemo(() => ({ attendance: project.expected_attendance, totalKwh: totalKwh(project.details ?? {}) }), [project]);
+
+  const [drawing, setDrawing] = useState<string | null>(null); // the contour / line being drawn
+  const [selected, setSelected] = useState<string | null>(null);
+  const [suggestion, setSuggestion] = useState<Suggestion | null>(null);
+  const [showChecks, setShowChecks] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [loupe, setLoupe] = useState<{ x: number; y: number } | null>(null);
+  const [ghost, setGhost] = useState<{ k: MarkKind; x: number; y: number } | null>(null);
+  const [tick, setTick] = useState(0); // a sharper tile arrived
+
+  const boxRef = useRef<HTMLDivElement>(null);
+  const cvRef = useRef<HTMLCanvasElement>(null);
+  const loupeRef = useRef<HTMLCanvasElement>(null);
+  const [size, setSize] = useState({ w: 0, h: 0 });
+  const [view, setView] = useState<View | null>(null);
+
+  // ── undo: every finished change can be taken back ──
+  const past = useRef<Mark[][]>([]);
+  const remember = useCallback(() => {
+    past.current.push(marks);
+    if (past.current.length > 60) past.current.shift();
+  }, [marks]);
+  const change = (fn: (ms: Mark[]) => Mark[]) => { remember(); setMarks(fn); };
+  const patch = (id: string, fn: (m: Mark) => Mark) => setMarks((ms) => ms.map((m) => (m.id === id ? fn(m) : m)));
+
+  useLayoutEffect(() => {
+    const el = boxRef.current;
+    if (!el) return;
+    const ro = new ResizeObserver(() => setSize({ w: el.clientWidth, h: el.clientHeight }));
+    ro.observe(el);
+    setSize({ w: el.clientWidth, h: el.clientHeight });
+    return () => ro.disconnect();
+  }, []);
+
+  const fitView = useCallback((): View => {
+    const s = Math.min(size.w / photo.canvas.width, size.h / photo.canvas.height);
+    return { s, tx: (size.w - photo.canvas.width * s) / 2, ty: (size.h - photo.canvas.height * s) / 2 };
+  }, [size, photo.canvas]);
+  useEffect(() => { if (!view && size.w > 0) setView(fitView()); }, [size, view, fitView]);
+
+  const herePx = useMemo(() => (here ? fns.fromWgs(here.at) : null), [here, fns]);
+  const live: Check[] = useMemo(() => checks(project.type_code, marks, fns.toItm, facts), [project.type_code, marks, fns, facts]);
+  const todo = useMemo(() => missions(project.type_code, marks, facts), [project.type_code, marks, facts]);
+
+  // ── sharper tiles for what is on the screen when zoomed in ──
+  const tiles = useRef(new Map<string, Tile | "loading">());
+  useEffect(() => {
+    if (!view || size.w === 0) return;
+    const t = setTimeout(() => {
+      const want = sharpTiles(photo.frame, view, size);
+      if (!want) return;
+      const list = want.filter(([z, x, y]) => !tiles.current.has(`${z}/${x}/${y}`));
+      if (list.length === 0) return;
+      list.forEach(([z, x, y]) => tiles.current.set(`${z}/${x}/${y}`, "loading"));
+      fetchTiles(list)
+        .then((got) => { got.forEach((g) => tiles.current.set(`${g.z}/${g.x}/${g.y}`, g)); setTick((n) => n + 1); })
+        .catch(() => list.forEach(([z, x, y]) => tiles.current.delete(`${z}/${x}/${y}`)));
+    }, 250);
+    return () => clearTimeout(t);
+  }, [view, size, photo.frame]);
+
+  /** The photo (and any sharper tiles) as seen through `v`, on a context of `w`×`h`. */
+  const paintPhoto = useCallback((g: CanvasRenderingContext2D, v: View, w: number, h: number) => {
+    g.fillStyle = "#18181b";
+    g.fillRect(0, 0, w, h);
+    g.imageSmoothingEnabled = v.s < 2;
+    g.drawImage(photo.canvas, v.tx, v.ty, photo.canvas.width * v.s, photo.canvas.height * v.s);
+    const sharp = [...tiles.current.values()].filter((t): t is Tile => t !== "loading" && !!t.img).sort((a, b) => a.z - b.z);
+    if (sharp.length === 0) return;
+    g.imageSmoothingEnabled = true;
+    g.save();
+    g.beginPath();
+    g.rect(v.tx, v.ty, photo.canvas.width * v.s, photo.canvas.height * v.s);
+    g.clip();
+    for (const t of sharp) {
+      const k = 2 ** (t.z - photo.frame.z);
+      const x = (t.x * 256 / k - photo.frame.x0) * v.s + v.tx, y = (t.y * 256 / k - photo.frame.y0) * v.s + v.ty, d = 256 / k * v.s;
+      if (x > w || y > h || x + d < 0 || y + d < 0) continue;
+      g.drawImage(t.img!, x, y, d, d);
+    }
+    g.restore();
+  }, [photo]);
+
+  // ── draw ──
+  useEffect(() => {
+    const cv = cvRef.current;
+    if (!cv || !view) return;
+    const dpr = window.devicePixelRatio || 1;
+    cv.width = size.w * dpr;
+    cv.height = size.h * dpr;
+    const g = cv.getContext("2d")!;
+    g.setTransform(dpr, 0, 0, dpr, 0, 0);
+    paintPhoto(g, view, size.w, size.h);
+    const sp = (p: Px) => ({ x: p.x * view.s + view.tx, y: p.y * view.s + view.ty });
+    if (herePx) {
+      const c = sp(herePx);
+      g.beginPath(); g.arc(c.x, c.y, 8, 0, Math.PI * 2); g.fillStyle = "#3b82f6"; g.fill();
+      g.lineWidth = 3; g.strokeStyle = "#fff"; g.stroke();
+    }
+    drawMarks(g, marks, byId, sp, { selected, drawing, scale: 1 });
+    const sel = marks.find((m) => m.id === selected);
+    if (sel && !suggestion) drawHandles(g, sel, byId.get(sel.kind), sp, view.s, mpp);
+    if (suggestion) drawSuggestion(g, suggestion.px.map(sp), byId.get(marks.find((m) => m.id === suggestion.id)?.kind ?? "")?.shape !== "line");
+
+    // The loupe: what is under the finger, three times nearer, with a cross on the exact spot.
+    const lc = loupeRef.current;
+    if (lc && loupe) {
+      const D = 120;
+      lc.width = D * dpr; lc.height = D * dpr;
+      const lg = lc.getContext("2d")!;
+      lg.setTransform(dpr, 0, 0, dpr, 0, 0);
+      const q = { x: (loupe.x - view.tx) / view.s, y: (loupe.y - view.ty) / view.s };
+      const s = Math.min(view.s * 3, 24);
+      const lv = { s, tx: D / 2 - q.x * s, ty: D / 2 - q.y * s };
+      paintPhoto(lg, lv, D, D);
+      drawMarks(lg, marks, byId, (p) => ({ x: p.x * s + lv.tx, y: p.y * s + lv.ty }), { selected, drawing, scale: 1 });
+      lg.strokeStyle = "#fff"; lg.lineWidth = 1.5;
+      lg.beginPath(); lg.moveTo(D / 2 - 10, D / 2); lg.lineTo(D / 2 + 10, D / 2); lg.moveTo(D / 2, D / 2 - 10); lg.lineTo(D / 2, D / 2 + 10); lg.stroke();
+    }
+  }, [view, size, marks, byId, selected, drawing, herePx, suggestion, loupe, tick, paintPhoto, mpp]);
+
+  // ── where things are ──
+  const toPhoto = useCallback((x: number, y: number): Px => ({ x: (x - view!.tx) / view!.s, y: (y - view!.ty) / view!.s }), [view]);
+  const toScreen = useCallback((p: Px) => ({ x: p.x * view!.s + view!.tx, y: p.y * view!.s + view!.ty }), [view]);
+  const local = (e: { clientX: number; clientY: number }) => { const r = cvRef.current!.getBoundingClientRect(); return { x: e.clientX - r.left, y: e.clientY - r.top }; };
+  const inPhoto = (q: Px) => q.x >= 0 && q.y >= 0 && q.x <= photo.canvas.width && q.y <= photo.canvas.height;
+  const clampIn = (q: Px): Px => ({ x: Math.max(0, Math.min(photo.canvas.width, q.x)), y: Math.max(0, Math.min(photo.canvas.height, q.y)) });
+
+  /** The mark under the finger: a pin first, then the smallest area that holds the spot, then a line. */
+  function hitAt(x: number, y: number): string | null {
+    let best: { id: string; rank: number } | null = null;
+    const p = toPhoto(x, y);
+    for (const m of marks) {
+      const k = byId.get(m.kind);
+      if (!k || !complete(m, k) || m.id === drawing) continue;
+      const pts = m.px.map(toScreen);
+      let rank = Infinity;
+      if (k.shape === "point") { const d = Math.hypot(pts[0].x - x, pts[0].y - y); if (d < HIT) rank = d; }
+      else if (k.shape === "ring" && pointInPoly(p, m.px)) rank = 1000 + Math.abs(area(m.px)) * view!.s * view!.s;
+      else if (distToPath({ x, y }, pts, k.shape === "ring") < 14) rank = 500;
+      if (rank < (best?.rank ?? Infinity)) best = { id: m.id, rank };
+    }
+    return best?.id ?? null;
+  }
+
+  /** A handle of the selected mark under the finger. */
+  function handleAt(x: number, y: number): Grab | null {
+    const m = marks.find((mm) => mm.id === selected);
+    const k = m && byId.get(m.kind);
+    if (!m || !k || !view) return null;
+    const near = (p: Px) => { const s = toScreen(p); return Math.hypot(s.x - x, s.y - y) < HIT; };
+    if (m.block) {
+      if (near(rotateHandle(m.block, mpp, TURN_GAP / view.s))) return { t: "turn", id: m.id };
+      const k4 = m.px.findIndex(near);
+      if (k4 >= 0) return { t: "corner", id: m.id, k: k4 };
+      return null;
+    }
+    if (k.shape === "point") return near(m.px[0]) ? { t: "move", id: m.id, last: m.px[0] } : null;
+    const i = m.px.findIndex(near);
+    return i >= 0 ? { t: "vertex", id: m.id, i } : null;
+  }
+
+  // ── adding ──
+  function screenCentre(): Px { return clampIn(toPhoto(size.w / 2, size.h / 2)); }
+
+  function addAt(k: MarkKind, at: Px) {
+    const id = uuid();
+    const m: Mark = k.block
+      ? (() => { const b: Block = { c: at, w: k.block!.w, l: k.block!.l, a: 0 }; return { id, kind: k.id, px: blockCorners(b, mpp), block: b }; })()
+      : { id, kind: k.id, px: [at] };
+    change((ms) => [...ms, m]);
+    setSelected(id);
+  }
+
+  /** A tap on a piece in the row: a block or a pin drops in the middle; a contour or a line starts drawing. */
+  function pick(k: MarkKind) {
+    setSuggestion(null);
+    if (drawing) finishDrawing();
+    const existing = marks.find((m) => m.kind === k.id && complete(m, k));
+    if (k.single && existing) { setSelected(existing.id); toast.message(`${k.label} כבר מסומן: אפשר לגרור את הפינות שלו`); return; }
+    if (k.shape === "point" || k.block) { addAt(k, screenCentre()); return; }
+    const id = uuid();
+    change((ms) => [...ms, { id, kind: k.id, px: [] }]);
+    setDrawing(id);
+    setSelected(null);
+  }
+
+  function finishDrawing() {
+    if (!drawing) return;
+    const m = marks.find((mm) => mm.id === drawing);
+    const k = m && byId.get(m.kind);
+    if (!m || !k) { setDrawing(null); return; }
+    if (m.px.length < minPoints(k.shape)) {
+      // Nothing usable drawn: it goes, quietly.
+      setMarks((ms) => ms.filter((mm) => mm.id !== drawing));
+      setDrawing(null);
+      return;
+    }
+    setDrawing(null);
+    setSelected(m.id);
+  }
+
+  function undo() {
+    setSuggestion(null);
+    if (drawing) {
+      const m = marks.find((mm) => mm.id === drawing);
+      if (m && m.px.length > 0) { patch(drawing, (mm) => ({ ...mm, px: mm.px.slice(0, -1) })); return; }
+    }
+    const prev = past.current.pop();
+    if (!prev) return;
+    setMarks(prev);
+    if (drawing && !prev.some((m) => m.id === drawing)) setDrawing(null);
+    if (selected && !prev.some((m) => m.id === selected)) setSelected(null);
+  }
+
+  // ── auto-fit ──
+  function fit(m: Mark) {
+    const k = byId.get(m.kind);
+    if (!k || k.shape === "point") return;
+    const search = Math.max(8, Math.min(40, 6 / mpp)); // up to 6 m from where it was drawn
+    const box = fitBox(m.px, search, photo.canvas.width, photo.canvas.height);
+    const img = photo.canvas.getContext("2d")!.getImageData(box.x0, box.y0, box.width, box.height);
+    const r = fitShape({ ...box, data: img.data }, m.px, { closed: k.shape === "ring", search, rect: !!m.block });
+    if (r.snapped === 0) { toast.message("לא מצאתי בתצלום קו ברור ליד הסימון. אפשר לתקן בגרירת הפינות"); return; }
+    if (r.maxMove * mpp < 0.2) { toast.success("הסימון כבר יושב על הקווים שבתצלום"); return; }
+    // Two sides that landed on one edge become one side (a corner left in a straight line goes).
+    const tol = Math.max(0.4 / mpp, 1);
+    const px = m.block ? r.px : k.shape === "ring" ? dropStraight(r.px, tol) : simplify(r.px, tol, false);
+    setSuggestion({ id: m.id, px, block: m.block ? blockOf(r.px, mpp) : undefined, moved: r.maxMove * mpp });
+  }
+  function acceptFit() {
+    const s = suggestion;
+    if (!s) return;
+    change((ms) => ms.map((m) => (m.id === s.id ? { ...m, px: s.px, ...(s.block ? { block: s.block } : {}) } : m)));
+    setSuggestion(null);
+    toast.success("הותאם לתצלום");
+  }
+
+  // ── touch: one finger drags (or pans), two fingers move and zoom ──
+  const ptrs = useRef(new Map<number, { x: number; y: number }>());
+  const gesture = useRef<Gesture | null>(null);
+  const lastTap = useRef<{ t: number; x: number; y: number } | null>(null);
+
+  function onDown(e: React.PointerEvent) {
+    if (!view) return;
+    (e.target as Element).setPointerCapture(e.pointerId);
+    const p = local(e);
+    ptrs.current.set(e.pointerId, p);
+    if (ptrs.current.size === 2) {
+      // A second finger: the photo moves. A trace the first finger had only begun is dropped; a longer one is kept.
+      const gs = gesture.current;
+      if (gs?.grab.t === "trace" && gs.moved) {
+        const { id, from, pts } = gs.grab;
+        if (pts.length < 8) patch(id, (m) => ({ ...m, px: m.px.slice(0, from) }));
+        else endTrace(id, from, pts, false);
+      }
+      setLoupe(null);
+      const [a, b] = [...ptrs.current.values()];
+      gesture.current = { start: p, view, moved: true, grab: { t: "pan" }, dist: Math.hypot(a.x - b.x, a.y - b.y), mid: { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 } };
+      return;
+    }
+    if (ptrs.current.size > 2 || suggestion) { gesture.current = { start: p, view, moved: true, grab: { t: "pan" } }; return; }
+    let grab: Grab = { t: "pan" };
+    if (drawing) {
+      const m = marks.find((mm) => mm.id === drawing);
+      grab = { t: "trace", id: drawing, from: m?.px.length ?? 0, last: p, pts: [] };
+    } else {
+      const h = selected ? handleAt(p.x, p.y) : null;
+      const hit = h ? null : hitAt(p.x, p.y);
+      const hm = hit ? marks.find((mm) => mm.id === hit) : undefined;
+      // A pin or a block moves at the first touch. A contour or a line is big, and a finger on it usually means
+      // "move the photo": it moves only once it is selected.
+      const grabbable = !!hm && (!!hm.block || byId.get(hm.kind)?.shape === "point" || hit === selected);
+      if (h) grab = h;
+      else if (hit && grabbable) grab = { t: "move", id: hit, last: toPhoto(p.x, p.y), press: hit !== selected };
+    }
+    gesture.current = { start: p, view, moved: false, grab };
+  }
+
+  function onMove(e: React.PointerEvent) {
+    const gs = gesture.current;
+    if (!gs || !ptrs.current.has(e.pointerId) || !view) return;
+    const p = local(e);
+    ptrs.current.set(e.pointerId, p);
+    if (ptrs.current.size >= 2 && gs.dist && gs.mid) {
+      const [a, b] = [...ptrs.current.values()];
+      const d = Math.hypot(a.x - b.x, a.y - b.y);
+      const mid = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
+      const s = clampScale(gs.view.s * d / gs.dist);
+      const k = s / gs.view.s;
+      setView({ s, tx: mid.x - (gs.mid.x - gs.view.tx) * k, ty: mid.y - (gs.mid.y - gs.view.ty) * k });
+      return;
+    }
+    const dx = p.x - gs.start.x, dy = p.y - gs.start.y;
+    if (!gs.moved && Math.hypot(dx, dy) < 6) return;
+    const first = !gs.moved;
+    gs.moved = true;
+    const g = gs.grab;
+    const q = clampIn(toPhoto(p.x, p.y));
+    if (g.t === "pan") { setView({ ...gs.view, tx: gs.view.tx + dx, ty: gs.view.ty + dy }); return; }
+    if (first) remember();
+    if (g.t === "trace") {
+      if (first) { const q0 = clampIn(toPhoto(gs.start.x, gs.start.y)); g.pts.push(q0); patch(g.id, (m) => ({ ...m, px: [...m.px, q0] })); }
+      if (Math.hypot(p.x - g.last.x, p.y - g.last.y) >= 4) { g.last = p; g.pts.push(q); patch(g.id, (m) => ({ ...m, px: [...m.px, q] })); }
+      setLoupe(p);
+      return;
+    }
+    if (g.t === "move") {
+      if (first && g.press) setSelected(g.id);
+      const ddx = q.x - g.last.x, ddy = q.y - g.last.y;
+      g.last = q;
+      patch(g.id, (m) => ({ ...m, px: movePts(m.px, ddx, ddy), ...(m.block ? { block: { ...m.block, c: { x: m.block.c.x + ddx, y: m.block.c.y + ddy } } } : {}) }));
+      if (byId.get(marks.find((m) => m.id === g.id)?.kind ?? "")?.shape === "point") setLoupe(p);
+      return;
+    }
+    if (g.t === "vertex") { patch(g.id, (m) => ({ ...m, px: m.px.map((pp, j) => (j === g.i ? q : pp)) })); setLoupe(p); return; }
+    if (g.t === "corner") {
+      patch(g.id, (m) => { if (!m.block) return m; const b = resizeBlock(m.block, g.k, q, mpp); return { ...m, block: b, px: blockCorners(b, mpp) }; });
+      setLoupe(p);
+      return;
+    }
+    if (g.t === "turn") patch(g.id, (m) => { if (!m.block) return m; const b = rotateBlock(m.block, q); return { ...m, block: b, px: blockCorners(b, mpp) }; });
+  }
+
+  function onUp(e: React.PointerEvent) {
+    const gs = gesture.current;
+    ptrs.current.delete(e.pointerId);
+    if (ptrs.current.size > 0) { if (gs) gs.moved = true; return; }
+    gesture.current = null;
+    setLoupe(null);
+    if (!gs || !view) return;
+    if (gs.moved) {
+      if (gs.grab.t === "trace") endTrace(gs.grab.id, gs.grab.from, gs.grab.pts, true);
+      return;
+    }
+    tap(gs.start.x, gs.start.y);
+  }
+
+  /**
+   * A finger's trace becomes a few corners (the points tapped before it stay); a contour closes itself. A whole
+   * trace (`done`) ends the drawing once the shape has its corners, and the mark is selected, "fit to photo" at hand.
+   */
+  function endTrace(id: string, from: number, raw: Px[], done: boolean) {
+    const m = marks.find((mm) => mm.id === id);
+    const k = m && byId.get(m.kind);
+    if (!m || !k || !view || raw.length === 0) return;
+    // A finger wobbles: what it drew becomes the few corners it meant (a side within ~12 screen px, or 1.5 m, is
+    // straight). "Fit to photo" then puts each side on the edge.
+    const tol = Math.max(12 / view.s, 1.5 / mpp);
+    let pts = simplify(raw, tol, false);
+    const ends = pts.length > 3 && Math.hypot(pts[0].x - pts[pts.length - 1].x, pts[0].y - pts[pts.length - 1].y) < tol * 4;
+    if (k.shape === "ring" && ends) pts = pts.slice(0, -1);
+    let px = [...m.px.slice(0, from), ...pts];
+    if (k.shape === "ring" && px.length > 3) px = dropStraight(px, tol);
+    patch(id, (mm) => ({ ...mm, px }));
+    if (done && px.length >= minPoints(k.shape)) { setDrawing(null); setSelected(id); }
+  }
+
+  function tap(x: number, y: number) {
+    const q = toPhoto(x, y);
+    const now = Date.now();
+    const dbl = lastTap.current && now - lastTap.current.t < 320 && Math.hypot(lastTap.current.x - x, lastTap.current.y - y) < 30;
+    lastTap.current = { t: now, x, y };
+    if (drawing) {
+      if (!inPhoto(q)) return;
+      change((ms) => ms.map((m) => (m.id === drawing ? { ...m, px: [...m.px, q] } : m)));
+      return;
+    }
+    if (dbl) { zoomAt(x, y, 2); lastTap.current = null; return; }
+    setSelected(hitAt(x, y));
+  }
+
+  function clampScale(s: number) {
+    const fit = Math.min(size.w / photo.canvas.width, size.h / photo.canvas.height);
+    return Math.max(fit * 0.8, Math.min(s, 24));
+  }
+  function zoomAt(x: number, y: number, f: number) {
+    if (!view) return;
+    const s = clampScale(view.s * f);
+    const k = s / view.s;
+    setView({ s, tx: x - (x - view.tx) * k, ty: y - (y - view.ty) * k });
+  }
+  function onWheel(e: React.WheelEvent) { const p = local(e); zoomAt(p.x, p.y, e.deltaY < 0 ? 1.2 : 1 / 1.2); }
+
+  // ── drag a piece from the row onto the photo ──
+  const drag = useRef<{ k: MarkKind; x0: number; y0: number; on: boolean } | null>(null);
+  const swallowClick = useRef(false);
+  useEffect(() => {
+    function move(e: PointerEvent) {
+      const d = drag.current;
+      if (!d) return;
+      if (!d.on && d.y0 - e.clientY > 14 && Math.abs(e.clientY - d.y0) > Math.abs(e.clientX - d.x0)) d.on = true;
+      if (d.on) setGhost({ k: d.k, x: e.clientX, y: e.clientY });
+    }
+    function up(e: PointerEvent) {
+      const d = drag.current;
+      drag.current = null;
+      if (!d?.on) return;
+      swallowClick.current = true;
+      setTimeout(() => { swallowClick.current = false; }, 400);
+      setGhost(null);
+      const r = cvRef.current?.getBoundingClientRect();
+      if (!r || !view || e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) return;
+      const q = toPhoto(e.clientX - r.left, e.clientY - r.top);
+      if (inPhoto(q)) { setSuggestion(null); if (drawing) finishDrawing(); addAt(d.k, q); }
+    }
+    function cancel() { drag.current = null; setGhost(null); }
+    window.addEventListener("pointermove", move);
+    window.addEventListener("pointerup", up);
+    window.addEventListener("pointercancel", cancel);
+    return () => { window.removeEventListener("pointermove", move); window.removeEventListener("pointerup", up); window.removeEventListener("pointercancel", cancel); };
+  });
+
+  const sel = marks.find((m) => m.id === selected) ?? null;
+  const selKind = sel ? byId.get(sel.kind) : undefined;
+  const selMeasure = sel ? measure(sel, selKind, fns.toItm) : {};
+  const stops = live.filter((c) => c.level === "stop").length;
+  const warns = live.filter((c) => c.level === "warn").length;
+  const drawingMark = drawing ? marks.find((m) => m.id === drawing) : undefined;
+
+  async function save() {
+    if (drawing) finishDrawing();
+    if (marks.length === 0 && !window.confirm("אין סימונים. לשמור רק את התצלום?")) return;
+    if (stops > 0 && !window.confirm(`יש ${stops} בעיות מול כללי החברה (באדום). לשמור בכל זאת? המשרד יראה אותן.`)) return;
+    setSaving(true);
+    try { await onSave(); } catch (err) { toast.error(err instanceof Error ? err.message : String(err)); } finally { setSaving(false); }
+  }
+
+  return (
+    <>
+      <div className="flex min-h-14 items-center gap-2 border-b border-border px-3" style={{ paddingTop: "env(safe-area-inset-top)" }}>
+        <button onClick={() => { if (marks.length === 0 || window.confirm("לצאת? הסימון נשמר בטלפון ואפשר להמשיך אחר כך")) onClose(); }}
+          className="grid h-11 w-11 place-items-center rounded-xl" aria-label="סגירה"><X className="h-5 w-5" /></button>
+        <h2 className="flex-1 truncate text-[17px] font-bold">סימון על התצלום</h2>
+        <button onClick={onBack} className="min-h-11 px-2 text-sm font-bold text-primary">מקום אחר</button>
+        <button onClick={save} disabled={saving} className="flex min-h-11 items-center gap-1 rounded-xl bg-primary px-3 text-sm font-bold text-primary-foreground disabled:opacity-50">
+          {saving ? <Loader2 className="h-4 w-4 animate-spin" /> : <CheckIcon className="h-4 w-4" />} שמירה
+        </button>
+      </div>
+
+      <div ref={boxRef} className="relative min-h-0 flex-1 touch-none select-none">
+        <canvas ref={cvRef} className="absolute inset-0 h-full w-full" style={{ touchAction: "none" }}
+          onPointerDown={onDown} onPointerMove={onMove} onPointerUp={onUp} onPointerCancel={onUp} onWheel={onWheel} />
+
+        {/* missions: what the map still needs */}
+        <div className="pointer-events-none absolute inset-x-2 top-2 flex flex-col items-start gap-1.5">
+          <div className="pointer-events-auto flex max-w-full flex-wrap gap-1.5" role="group" aria-label="משימות">
+            {todo.map((t) => {
+              const done = t.have >= t.need;
+              return (
+                <button key={t.kind} onClick={() => { const k = byId.get(t.kind); if (k) pick(k); }}
+                  className={cn("flex min-h-9 items-center gap-1 rounded-full px-3 text-[13px] font-bold shadow",
+                    done ? "bg-emerald-600 text-white" : "bg-black/75 text-white")}>
+                  {done ? <CheckIcon className="h-3.5 w-3.5" /> : <span className="h-2.5 w-2.5 rounded-full" style={{ background: byId.get(t.kind)?.color }} />}
+                  {t.label}{t.need > 1 ? ` ${Math.min(t.have, t.need)}/${t.need}` : ""}
+                </button>
+              );
+            })}
+            <button onClick={() => setShowChecks(!showChecks)} aria-expanded={showChecks}
+              className={cn("min-h-9 rounded-full px-3 text-[13px] font-bold shadow", stops > 0 ? "bg-red-600 text-white" : "bg-white/90 text-foreground")}>
+              בדיקות{stops > 0 ? ` · ${stops} באדום` : warns > 0 ? ` · ${warns}` : ""} {showChecks ? "▲" : "▼"}
+            </button>
+          </div>
+          {showChecks && live.length > 0 && (
+            <ul className="pointer-events-auto max-h-[40vh] max-w-full space-y-0.5 overflow-y-auto rounded-xl bg-black/75 p-2 text-[12.5px] leading-snug text-white">
+              {live.map((c, i) => (
+                <li key={i} className={cn(c.level === "stop" && "font-bold text-red-300", c.level === "warn" && "text-amber-200", c.level === "ok" && "text-emerald-300")}>
+                  {c.level === "stop" ? "⛔ " : c.level === "warn" ? "⚠ " : c.level === "ok" ? "✓ " : "• "}{c.text}
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+
+        {/* zoom */}
+        <div className="absolute bottom-3 left-3 flex flex-col gap-1.5">
+          <button onClick={() => zoomAt(size.w / 2, size.h / 2, 1.6)} className="grid h-11 w-11 place-items-center rounded-xl bg-white/90 shadow" aria-label="התקרבות"><Plus className="h-5 w-5" /></button>
+          <button onClick={() => zoomAt(size.w / 2, size.h / 2, 1 / 1.6)} className="grid h-11 w-11 place-items-center rounded-xl bg-white/90 shadow" aria-label="התרחקות"><Minus className="h-5 w-5" /></button>
+          <button onClick={() => setView(fitView())} className="grid h-11 w-11 place-items-center rounded-xl bg-white/90 shadow" aria-label="כל התצלום"><Maximize className="h-4 w-4" /></button>
+        </div>
+
+        <canvas ref={loupeRef} aria-hidden
+          className={cn("pointer-events-none absolute top-14 h-[120px] w-[120px] rounded-full border-4 border-white shadow-xl", loupe ? "block" : "hidden",
+            loupe && loupe.x < size.w / 2 ? "right-3" : "left-3")} />
+
+        <p className="pointer-events-none absolute bottom-1 right-2 rounded bg-black/50 px-1.5 text-[10px] text-white" dir="ltr">
+          govmap · {mpp.toFixed(2)} m/px{view && view.s >= 1.4 && photo.frame.z < 20 ? " · חד" : ""}
+        </p>
+      </div>
+
+      {/* the bottom: a suggestion to accept, the selected mark, the drawing in progress, or the pieces */}
+      <div className="border-t border-border bg-card" style={{ paddingBottom: "env(safe-area-inset-bottom)" }}>
+        {suggestion ? (
+          <FitBar moved={suggestion.moved} onYes={acceptFit} onNo={() => setSuggestion(null)} />
+        ) : drawing ? (
+          <div className="flex items-center gap-2 p-2">
+            <DrawHint kind={drawingMark ? byId.get(drawingMark.kind) : undefined} points={drawingMark?.px.length ?? 0} />
+            <button onClick={undo} className="grid h-11 w-11 shrink-0 place-items-center rounded-xl border border-border" aria-label="ביטול נקודה"><Undo2 className="h-4 w-4" /></button>
+            <button onClick={finishDrawing} className="min-h-11 shrink-0 rounded-xl bg-primary px-4 text-sm font-bold text-primary-foreground">סיום</button>
+          </div>
+        ) : sel && selKind ? (
+          <MarkPanel mark={sel} kind={selKind} size={selMeasure}
+            onText={(text) => patch(sel.id, (m) => ({ ...m, text }))}
+            onFlag={(key, on) => change((ms) => ms.map((m) => (m.id === sel.id ? { ...m, flags: { ...m.flags, [key]: on } } : m)))}
+            onDelete={() => { change((ms) => ms.filter((m) => m.id !== sel.id)); setSelected(null); }}
+            onClose={() => setSelected(null)}
+            onFit={selKind.shape !== "point" ? () => fit(sel) : undefined}
+            onTurn={sel.block ? () => change((ms) => ms.map((m) => { if (m.id !== sel.id || !m.block) return m; const b = { ...m.block, a: (m.block.a + 90) % 360 }; return { ...m, block: b, px: blockCorners(b, mpp) }; })) : undefined}
+            onSize={sel.block ? (w, l) => change((ms) => ms.map((m) => { if (m.id !== sel.id || !m.block) return m; const b = { ...m.block, w, l }; return { ...m, block: b, px: blockCorners(b, mpp) }; })) : undefined}
+          />
+        ) : (
+          <>
+            <ToolHint />
+            <div className="flex items-center gap-1.5 overflow-x-auto p-2" style={{ touchAction: "pan-x" }} role="group" aria-label="פריטים">
+              {kinds.map((k) => (
+                <button key={k.id}
+                  onPointerDown={(e) => { if (k.shape === "point" || k.block) drag.current = { k, x0: e.clientX, y0: e.clientY, on: false }; }}
+                  onClick={() => { if (swallowClick.current) { swallowClick.current = false; return; } pick(k); }}
+                  className="flex min-h-11 shrink-0 items-center gap-1.5 rounded-xl border border-border bg-background px-3 text-[13px] font-bold active:scale-95">
+                  <span className={cn("h-2.5 w-2.5", k.shape === "point" ? "rounded-full" : k.block ? "rounded-[2px]" : "rounded-full ring-2 ring-offset-1")}
+                    style={{ background: k.color, ...(k.shape !== "point" && !k.block ? { background: "transparent", boxShadow: `inset 0 0 0 2px ${k.color}` } : {}) }} />
+                  {k.label}
+                </button>
+              ))}
+              <button onClick={undo} disabled={past.current.length === 0} className="grid h-11 w-11 shrink-0 place-items-center rounded-xl border border-border disabled:opacity-40" aria-label="ביטול אחרון">
+                <Undo2 className="h-4 w-4" />
+              </button>
+            </div>
+          </>
+        )}
+      </div>
+
+      {ghost && (
+        <div className="pointer-events-none fixed z-[90] flex -translate-x-1/2 -translate-y-[130%] items-center gap-1.5 rounded-xl bg-white px-3 py-2 text-[13px] font-bold shadow-xl"
+          style={{ left: ghost.x, top: ghost.y }}>
+          <span className="h-3 w-3 rounded-full" style={{ background: ghost.k.color }} />{ghost.k.label}
+        </div>
+      )}
+    </>
+  );
+}
+
+function area(px: Px[]): number {
+  let s = 0;
+  for (let i = 0, j = px.length - 1; i < px.length; j = i++) s += (px[j].x + px[i].x) * (px[j].y - px[i].y);
+  return s / 2;
+}
+
+/** After "fit to photo": the suggestion is drawn dashed; the worker keeps it or not. */
+export function FitBar({ moved, onYes, onNo }: { moved: number; onYes: () => void; onNo: () => void }) {
+  return (
+    <div className="flex items-center gap-2 p-2" role="group" aria-label="התאמה לתצלום">
+      <div className="min-w-0 flex-1 leading-tight">
+        <p className="text-sm font-bold">ככה זה נראה נכון?</p>
+        <p className="text-[12px] text-muted-foreground">הקו המקווקו · זז עד {fmtM(moved)} מ'</p>
+      </div>
+      <button onClick={onNo} className="min-h-11 shrink-0 rounded-xl border border-border px-3 text-sm font-bold">לא</button>
+      <button onClick={onYes} className="flex min-h-11 shrink-0 items-center gap-1 rounded-xl bg-emerald-600 px-4 text-sm font-bold text-white">
+        <CheckIcon className="h-4 w-4" /> טוב
+      </button>
+    </div>
+  );
+}
+
+/** A number box for a block's size, in metres; it follows the block while it is stretched on the photo. */
+function SizeBox({ label, value, onChange }: { label: string; value: number; onChange: (v: number) => void }) {
+  const [text, setText] = useState(String(value));
+  const [focused, setFocused] = useState(false);
+  useEffect(() => { if (!focused) setText(String(value)); }, [value, focused]);
+  return (
+    <input value={text} aria-label={label} inputMode="decimal" enterKeyHint="done"
+      onFocus={() => setFocused(true)} onBlur={() => setFocused(false)}
+      onKeyDown={(e) => { if (e.key === "Enter") e.currentTarget.blur(); }}
+      onChange={(e) => { setText(e.target.value); const v = Number(e.target.value.replace(",", ".")); if (v > 0 && v < 1000) onChange(v); }}
+      className="h-10 w-16 shrink-0 rounded-xl border border-border bg-background px-2 text-center text-[16px]" />
+  );
+}
+
+/**
+ * The selected mark, slim: what it is and its size, "fit to photo" for an area or a line, delete, close. A block adds
+ * a quarter turn and its width × length; a box only where there is something worth typing (an exit's width, a use).
+ */
+export function MarkPanel({ mark, kind, size, onText, onFlag, onDelete, onClose, onFit, onTurn, onSize }: {
+  mark: Mark; kind: MarkKind; size: Measure;
+  onText: (text: string) => void; onFlag: (key: string, on: boolean) => void; onDelete: () => void; onClose: () => void;
+  onFit?: () => void; onTurn?: () => void; onSize?: (w: number, l: number) => void;
+}) {
+  // A text typed before a kind lost its box stays editable, so it can be cleared.
+  const note = kind.note ?? (mark.text ? { label: "מלל" } : undefined);
+  // Its size, or (a pin) that it moves by dragging: the knobs on the photo say the rest.
+  const sub = size.area != null ? `${fmtM(size.area)} מ"ר` : size.length != null ? `${fmtM(size.length)} מ'`
+    : kind.shape === "point" ? "גוררים כדי להזיז" : mark.block ? "גוררים, מסובבים, מותחים פינה" : "גוררים פינה כדי לתקן";
+  const noteBox = note && (
+    <input value={mark.text ?? ""} aria-label={note.unit ? `${note.label} (${note.unit})` : note.label}
+      placeholder={note.unit ? `${note.label} (${note.unit})` : note.label}
+      inputMode={note.unit ? "decimal" : "text"} enterKeyHint="done"
+      onKeyDown={(e) => { if (e.key === "Enter") e.currentTarget.blur(); }}
+      onChange={(e) => onText(e.target.value)}
+      className={cn("h-10 min-w-0 rounded-xl border border-border bg-background px-2 text-[16px]",
+        kind.shape === "point" ? (note.unit ? "w-[6.5rem] shrink-0" : "w-36 shrink-0") : "flex-1")} />
+  );
+  const second = !!onTurn || (kind.shape !== "point" && !!note);
+  return (
+    <div className="space-y-1.5 px-2 py-1.5" role="group" aria-label={kind.label}>
+      <div className="flex items-center gap-1.5">
+        <span className="h-3 w-3 shrink-0 rounded-full" style={{ background: kind.color }} aria-hidden />
+        <div className="min-w-0 flex-1 leading-tight">
+          <p className="truncate text-sm font-bold">{kind.label}</p>
+          <p className="truncate text-[11.5px] text-muted-foreground">{sub}</p>
+        </div>
+        {kind.shape === "point" && noteBox}
+        {onFit && (
+          <button onClick={onFit} className="flex h-10 shrink-0 items-center gap-1 rounded-xl bg-violet-600 px-3 text-[13px] font-bold text-white shadow">
+            <Sparkles className="h-4 w-4" /> התאמה לתצלום
+          </button>
+        )}
+        <button className="grid h-10 w-10 shrink-0 place-items-center rounded-xl border border-border text-destructive" aria-label="מחיקה" onClick={onDelete}>
+          <Trash2 className="h-4 w-4" />
+        </button>
+        <button className="grid h-10 w-10 shrink-0 place-items-center rounded-xl border border-border" aria-label="סגירה" onClick={onClose}>
+          <X className="h-4 w-4" />
+        </button>
+      </div>
+      {second && (
+        <div className="flex items-center gap-1.5">
+          {onTurn && (
+            <button onClick={onTurn} className="flex h-10 shrink-0 items-center gap-1 rounded-xl border border-border px-2.5 text-[13px] font-bold" aria-label="סיבוב ברבע">
+              <RotateCw className="h-4 w-4" /> 90°
+            </button>
+          )}
+          {onSize && mark.block && (
+            <>
+              <SizeBox label="רוחב (מ')" value={mark.block.w} onChange={(w) => onSize(w, mark.block!.l)} />
+              <span className="text-sm text-muted-foreground">×</span>
+              <SizeBox label="אורך (מ')" value={mark.block.l} onChange={(l) => onSize(mark.block!.w, l)} />
+              <span className="text-[13px] text-muted-foreground">מ'</span>
+            </>
+          )}
+          {kind.shape !== "point" && noteBox}
+        </div>
+      )}
+      {kind.flag && (
+        <label className="flex min-h-10 items-center gap-2 text-sm">
+          <input type="checkbox" className="h-5 w-5" checked={!!mark.flags?.[kind.flag.key]}
+            onChange={(e) => onFlag(kind.flag!.key, e.target.checked)} />
+          {kind.flag.label}
+        </label>
+      )}
+    </div>
+  );
+}
+
+/** While drawing a contour or a line: what it is, how to draw it, and how many corners so far. */
+export function DrawHint({ kind, points }: { kind: MarkKind | undefined; points: number }) {
+  return (
+    <div className="min-w-0 flex-1 leading-tight">
+      <p className="truncate text-sm font-bold">{kind?.label}{points > 0 ? ` · ${points === 1 ? "נקודה אחת" : `${points} נקודות`}` : ""}</p>
+      <p className="text-[12px] text-muted-foreground">
+        {kind?.draw ? `${kind.draw}. ` : ""}מעבירים אצבע לאורך הקו, או נוגעים בפינות. שתי אצבעות מזיזות את התצלום.
+      </p>
+    </div>
+  );
+}
+
+/** Above the pieces, when nothing is selected: how to play. */
+export function ToolHint() {
+  return <p className="px-3 pt-1.5 text-[12px] leading-snug text-muted-foreground">גוררים פריט מהשורה אל המקום בתצלום, או נוגעים בו. נגיעה בסימון בוחרת אותו.</p>;
+}
+
+/** The selected mark's handles: a pin's halo, an area's corners, a block's corners, size and turning handle. */
+function drawHandles(g: CanvasRenderingContext2D, m: Mark, k: MarkKind | undefined, sp: (p: Px) => Px, s: number, mpp: number) {
+  if (!k) return;
+  const knob = (p: Px, r: number) => {
+    g.beginPath(); g.arc(p.x, p.y, r, 0, Math.PI * 2);
+    g.fillStyle = "#fff"; g.fill();
+    g.lineWidth = 2.5; g.strokeStyle = k.color; g.stroke();
+  };
+  if (k.shape === "point") {
+    const p = sp(m.px[0]);
+    g.beginPath(); g.arc(p.x, p.y, 15, 0, Math.PI * 2);
+    g.lineWidth = 3; g.strokeStyle = "#fff"; g.stroke();
+    return;
+  }
+  if (m.block) {
+    const top = sp({ x: (m.px[0].x + m.px[1].x) / 2, y: (m.px[0].y + m.px[1].y) / 2 });
+    const h = sp(rotateHandle(m.block, mpp, TURN_GAP / s));
+    g.beginPath(); g.moveTo(top.x, top.y); g.lineTo(h.x, h.y); g.lineWidth = 2; g.strokeStyle = "#fff"; g.stroke();
+    knob(h, 11);
+    g.fillStyle = k.color; g.font = "bold 15px Arial, sans-serif"; g.textAlign = "center"; g.textBaseline = "middle";
+    g.fillText("↻", h.x, h.y + 1);
+    m.px.forEach((p) => knob(sp(p), 7.5));
+    // The size, under the block.
+    const b0 = sp({ x: (m.px[2].x + m.px[3].x) / 2, y: (m.px[2].y + m.px[3].y) / 2 });
+    const c = sp(m.block.c);
+    const dx = b0.x - c.x, dy = b0.y - c.y, d = Math.hypot(dx, dy) || 1;
+    const at = { x: b0.x + dx / d * 16, y: b0.y + dy / d * 16 };
+    const label = `${fmtM(m.block.w)} × ${fmtM(m.block.l)} מ'`;
+    g.font = "bold 13px Arial, sans-serif"; g.direction = "rtl";
+    g.lineWidth = 3.5; g.strokeStyle = "#000"; g.strokeText(label, at.x, at.y);
+    g.fillStyle = "#fff"; g.fillText(label, at.x, at.y);
+    return;
+  }
+  m.px.forEach((p) => knob(sp(p), 7.5));
+}
+
+function drawSuggestion(g: CanvasRenderingContext2D, pts: Px[], closed: boolean) {
+  g.save();
+  g.setLineDash([8, 6]);
+  g.beginPath();
+  pts.forEach((p, i) => (i ? g.lineTo(p.x, p.y) : g.moveTo(p.x, p.y)));
+  if (closed) g.closePath();
+  g.lineWidth = 5; g.strokeStyle = "#000"; g.stroke();
+  g.lineWidth = 3; g.strokeStyle = "#22d3ee"; g.stroke();
+  g.restore();
+  for (const p of pts) { g.beginPath(); g.arc(p.x, p.y, 5, 0, Math.PI * 2); g.fillStyle = "#22d3ee"; g.fill(); g.lineWidth = 2; g.strokeStyle = "#000"; g.stroke(); }
+}

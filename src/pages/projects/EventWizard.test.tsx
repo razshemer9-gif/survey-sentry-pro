@@ -4,7 +4,7 @@
  * 18.12.2026): the last screen ends with "סיום", back to the project's page.
  */
 import { describe, expect, it, vi, beforeEach } from "vitest";
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import type { EventDetails, Project } from "@/lib/projects/api";
@@ -94,6 +94,14 @@ describe("wizard screens", () => {
     expect(ids.indexOf("licensing")).toBeGreaterThan(ids.indexOf("activities"));
   });
 
+  it("the map and base plan come right after the place (owner, 19.12.2026)", () => {
+    const steps = wizardSteps({ form: 2, products: { plan: true, binder: true } }, 3000);
+    expect(steps.slice(0, 3).map((s) => s.id)).toEqual(["general", "base", "program"]);
+    expect(steps[1]).toEqual({ id: "base", cat: "map", title: "מפה ותוכנית בסיס" });
+    // A binder alone has no plan, so no base plan screen.
+    expect(wizardSteps({ form: 2, products: { binder: true } }, 3000).map((s) => s.id)).not.toContain("base");
+  });
+
   it("goes on from the nearest screen when the one asked for is gone", () => {
     const before = wizardSteps({ form: 2, products: { plan: true }, facilities: ["led"], elements: [{ id: "LED-1", type: "led" }] }, 1);
     const after = wizardSteps({ form: 2, products: { plan: true } }, 1);
@@ -121,8 +129,8 @@ describe("wizard screen", () => {
     fireEvent.change(name, { target: { value: "פסטיבל קיץ" } });
     fireEvent.click(screen.getByRole("button", { name: /הבא/ }));
     await waitFor(() => expect(api.updateDetails).toHaveBeenCalled());
-    expect(await screen.findByText("מועד ושעות")).toBeTruthy();
-    expect(localStorage.getItem("shemer-event-wizard-p1")).toBe("dates");
+    expect(await screen.findByText("תוכנית בסיס כאן")).toBeTruthy();
+    expect(localStorage.getItem("shemer-event-wizard-p1")).toBe("base");
     fireEvent.click(screen.getByRole("button", { name: /הקודם/ }));
     expect(await screen.findByDisplayValue("פסטיבל קיץ")).toBeTruthy();
   });
@@ -150,6 +158,22 @@ describe("wizard screen", () => {
     open("/projects/p1/form");
     expect(await screen.findByText("הערות")).toBeTruthy();
     expect(screen.getByRole("button", { name: /סיום/ })).toBeTruthy();
+  });
+
+  it("any screen opens from the list of all screens, each with how complete it is", async () => {
+    api.getProject.mockResolvedValue(project({ form: 2, products: { plan: true }, entrances: 2 }));
+    open("/projects/p1/form?step=general");
+    await screen.findByDisplayValue("פסטיבל");
+    fireEvent.click(screen.getByRole("button", { name: /כל השלבים/ }));
+    const list = screen.getByRole("dialog", { name: "כל השלבים" });
+    expect(within(list).getByRole("button", { name: /שם ומיקום/ }).getAttribute("aria-current")).toBe("step");
+    expect(within(list).getByRole("button", { name: /שם ומיקום/ }).textContent).toMatch(/מלא$/);
+    expect(within(list).getByRole("button", { name: /כניסות, יציאות ומושבים/ }).textContent).toMatch(/חלקי$/);
+    expect(within(list).getByRole("button", { name: /מלל חופשי/ }).textContent).toMatch(/רשות$/);
+    fireEvent.click(within(list).getByRole("button", { name: /גנרטורים ותאורת חירום/ }));
+    expect(await screen.findByText("חשמל ותאורה")).toBeTruthy();
+    expect(screen.queryByRole("dialog", { name: "כל השלבים" })).toBeNull();
+    await waitFor(() => expect(localStorage.getItem("shemer-event-wizard-p1")).toBe("power"));
   });
 
   it("the base plan's screen opens the site map", async () => {

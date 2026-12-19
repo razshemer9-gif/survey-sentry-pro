@@ -3,7 +3,8 @@
  * split into sub-screens where a category would not fit a phone screen.
  *
  * The order follows what the person filling it knows first and what later
- * answers depend on: the event (name, place, time, audience), then what is
+ * answers depend on: the event's name and place, then its map and base plan (owner, 19.12.2026: "the most important,
+ * to settle the map and the base plan first"), then time and audience, then what is
  * built on site, then activities, gates, power and surroundings; the
  * licensing items come after those because they are suggested from them; the
  * officials after that, because who is needed follows from the elements,
@@ -12,7 +13,8 @@
  *
  * Only what applies is shown: binder-only and plan-only questions follow the
  * products ordered, one screen per facility type that was ticked, one screen
- * per official the event needs.
+ * per official the event needs. Any screen can be opened from the list of all screens (owner, 19.12.2026: the details
+ * do not come in order; fill in what is known now).
  */
 import type { EventDetails, FacilityType, PartyRole, ProjectFile } from "./api";
 import {
@@ -20,7 +22,7 @@ import {
 } from "./eventForm";
 
 export type Category =
-  | "general" | "time" | "crowd" | "elements" | "activities" | "gates" | "power" | "services" | "surroundings" | "licensing"
+  | "general" | "map" | "time" | "crowd" | "elements" | "activities" | "gates" | "power" | "services" | "surroundings" | "licensing"
   | "officials" | "files" | "notes"
   // the storage form
   | "site" | "client" | "system"
@@ -28,7 +30,7 @@ export type Category =
   | "business" | "owner" | "areas";
 
 export const CATEGORY_TITLE: Record<Category, string> = {
-  general: "פרטים כלליים", time: "מועד ושעות", crowd: "קהל", elements: "מתקנים ואלמנטים", activities: "פעילויות ואלכוהול",
+  general: "פרטים כלליים", map: "מפה ותוכנית בסיס", time: "מועד ושעות", crowd: "קהל", elements: "מתקנים ואלמנטים", activities: "פעילויות ואלכוהול",
   gates: "כניסות, יציאות ומושבים", power: "חשמל ותאורה", services: "שירותים והגעה", surroundings: "השטח וסביבתו", licensing: "רישוי ותקנים",
   officials: "בעלי תפקידים", files: "קבצים והוראות", notes: "הערות",
   site: "האתר", client: "הלקוח", system: "המערכת וברז הכיבוי",
@@ -45,6 +47,8 @@ export type StepId =
 export interface Step { id: StepId; cat: Category; title: string }
 
 const S = (id: StepId, cat: Category, title: string): Step => ({ id, cat, title });
+/** The aerial photo from govmap and the base plan: right after the place, in every form. */
+const BASE = S("base", "map", "מפה ותוכנית בסיס");
 
 /** The screens of this project, in order, from its current answers. */
 export function wizardSteps(d: EventDetails, attendance: number | null): Step[] {
@@ -54,6 +58,7 @@ export function wizardSteps(d: EventDetails, attendance: number | null): Step[] 
   const binder = wantsBinder(d);
   const s: Step[] = [
     S("general", "general", "שם ומיקום"),
+    ...(plan ? [BASE] : []),
     ...(binder ? [S("program", "general", "תוכנית האירוע")] : []),
     S("dates", "time", "מועד"),
     S("hours", "time", "שעות"),
@@ -81,40 +86,40 @@ export function wizardSteps(d: EventDetails, attendance: number | null): Step[] 
   );
   for (const r of neededParties(d, attendance)) s.push(S(`party:${r}`, "officials", PARTY_LABEL[r]));
   s.push(S("party_other", "officials", "תפקידים נוספים"));
-  if (plan) s.push(S("base", "files", "תוכנית בסיס"), S("instructions", "files", "הוראות שרטוט"), S("placements", "files", "מיקומים בתוכנית"));
+  if (plan) s.push(S("instructions", "files", "הוראות שרטוט"), S("placements", "files", "מיקומים בתוכנית"));
   if (binder) s.push(S("docs", "files", "מסמכים לאוגדן"));
   s.push(S("notes", "notes", "מלל חופשי"));
   return s;
 }
 
 /**
- * The storage form (owner, 9.12.2026): the site, the client, the system and its hydrant, then
- * the base plan, the drawing instructions and a free note. Always the same screens.
+ * The storage form (owner, 9.12.2026): the site and its map and base plan, the client, the system and its hydrant,
+ * then the drawing instructions and a free note. Always the same screens.
  */
 export function storageSteps(): Step[] {
   return [
     S("st_site", "site", "שם ומיקום"),
+    BASE,
     S("st_client", "client", "פרטי הלקוח"),
     S("st_system", "system", "המערכת"),
     S("st_hydrant", "system", "ברז כיבוי 3\""),
-    S("base", "files", "תוכנית בסיס"),
     S("instructions", "files", "הוראות שרטוט"),
     S("notes", "notes", "מלל חופשי"),
   ];
 }
 
 /**
- * The business-licence form (owner, 15.12.2026): the site, the client, the business, its safety
- * systems, then the base plan, the drawing instructions and a free note.
+ * The business-licence form (owner, 15.12.2026): the business and its address, its map and base plan, its data,
+ * the owner, the areas, then the drawing instructions and a free note.
  */
 export function businessSteps(): Step[] {
   return [
     S("bl_business", "business", "פרטי העסק"),
     S("bl_address", "business", "כתובת העסק"),
+    BASE,
     S("bl_data", "business", "נתונים לרשיון"),
     S("bl_owner", "owner", "בעל העסק"),
     S("bl_areas", "areas", "טבלת שטחים"),
-    S("base", "files", "תוכנית בסיס"),
     S("instructions", "files", "הוראות שרטוט"),
     S("notes", "notes", "מלל חופשי"),
   ];
