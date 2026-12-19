@@ -187,7 +187,8 @@ export type FileRole =
   | "markup_json" | "markup_png" | "correction_attachment"
   | "review_pdf" | "final_pdf" | "final_dwg" | "final_dwf" | "final_zip"
   | "answer_attachment" | "previous_plan"
-  | "binder_review_pdf" | "final_binder_pdf" | "final_binder_docx" | "authority_doc" | "exhibit";
+  | "binder_review_pdf" | "final_binder_pdf" | "final_binder_docx" | "authority_doc" | "exhibit"
+  | "final_survey_pdf" | "final_survey_docx";
 
 export interface ProjectFile {
   id: string;
@@ -247,7 +248,8 @@ export interface Build {
 /** One of the four files of a final version, as registered (owner and the PC only). */
 export interface BuildFile {
   build_id: string;
-  role: "final_pdf" | "final_dwg" | "final_dwf" | "final_zip" | "final_binder_pdf" | "final_binder_docx";
+  role: "final_pdf" | "final_dwg" | "final_dwf" | "final_zip" | "final_binder_pdf" | "final_binder_docx"
+    | "final_survey_pdf" | "final_survey_docx";
   file_id: string;
   sha256: string;
   size_bytes: number;

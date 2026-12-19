@@ -133,7 +133,7 @@ Deno.serve(async (req: Request) => {
     if (action === "complete") {
       const { data: row, error } = await db.from("files").select("project_id, size_bytes, role").eq("id", fileId).maybeSingle();
       if (error || !row) return json({ error: "not found" }, 404);
-      const office = ["review_pdf", "final_pdf", "final_dwg", "final_dwf", "final_zip", "binder_review_pdf", "final_binder_pdf", "final_binder_docx"].includes(row.role);
+      const office = ["review_pdf", "final_pdf", "final_dwg", "final_dwf", "final_zip", "binder_review_pdf", "final_binder_pdf", "final_binder_docx", "final_survey_pdf", "final_survey_docx"].includes(row.role);
       const key = `${office ? "products" : "transit"}/${row.project_id}/${fileId}`;
       if (body.upload_id) {
         const parts = (body.parts ?? []).slice().sort((a, b) => a.n - b.n);

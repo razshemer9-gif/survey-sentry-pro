@@ -212,6 +212,8 @@ export const ROLE_LABEL: Record<FileRole, string> = {
   binder_review_pdf: "אוגדן לבדיקה",
   final_binder_pdf: "אוגדן PDF סופי",
   final_binder_docx: "אוגדן Word סופי",
+  final_survey_pdf: "סקר סיכונים PDF סופי",
+  final_survey_docx: "סקר סיכונים Word סופי",
   authority_doc: "דרישות מהרשויות",
   exhibit: "מיצג",
 };

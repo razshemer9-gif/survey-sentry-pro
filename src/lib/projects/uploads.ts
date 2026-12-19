@@ -20,7 +20,8 @@ import { keepLocal, localFiles, type LocalFile } from "./files";
 export type UploadState = "waiting" | "uploading" | "done" | "error";
 export interface UploadProgress { state: UploadState; pct: number; error?: string; retry: boolean }
 
-const OFFICE = ["review_pdf", "final_pdf", "final_dwg", "final_dwf", "final_zip", "binder_review_pdf", "final_binder_pdf", "final_binder_docx"];
+const OFFICE = ["review_pdf", "final_pdf", "final_dwg", "final_dwf", "final_zip", "binder_review_pdf", "final_binder_pdf", "final_binder_docx",
+  "final_survey_pdf", "final_survey_docx"];
 
 const ERR_HE: Record<string, string> = {
   "file too large for cloud transfer": "הקובץ גדול מדי להעלאה (עד 500MB). שלחו אותו למשרד ישירות.",
