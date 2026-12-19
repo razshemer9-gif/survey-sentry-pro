@@ -67,7 +67,7 @@ export function useAutoUpload(project: Project | undefined, files: ProjectFile[]
   }, [mode, files, local.byId]); // eslint-disable-line react-hooks/exhaustive-deps
   return mode;
 }
-const BASE_EXT = /\.(pdf|dwg|dxf|jpe?g|png|heic|heif|webp|tiff?)$/i;
+export const BASE_EXT = /\.(pdf|dwg|dxf|jpe?g|png|heic|heif|webp|tiff?)$/i;
 const OFFICE_ROLES: FileRole[] = ["review_pdf", "final_pdf", "final_dwg", "final_dwf", "final_zip",
   "binder_review_pdf", "final_binder_pdf", "final_binder_docx"];
 

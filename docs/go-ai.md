@@ -56,3 +56,13 @@
 - `supabase/functions/go-assistant/` (שרת: `index.ts`, `provider.ts`, `logic.ts`)
 - `src/lib/go/` (הקשר, החלה, טיוטות, צינור עיבוד, הקלטה, API)
 - `src/lib/go/live.ts` (הקשבה וחיתוך לפי הפסקות), `src/lib/go/guide.ts` (מה לשאול), `src/hooks/use-go.ts`, `src/components/GoAssistant.tsx`, `src/components/settings/GoUsage.tsx`
+
+## צ'אט הפרויקטים (פעולת `intake`)
+
+אותה פונקציה משרתת גם את צ'אט הפרויקטים (`/projects/chat`): הודעה שנכתבת בצ'אט נשלחת עם תיאור הטופס
+(השדות, האפשרויות ומה שכבר מולא), והמודל מחזיר אילו שדות ההודעה ממלאת.
+
+- האפליקציה בודקת כל ערך שוב לפני שהיא כותבת אותו לטופס (`src/lib/projects/intake.ts`), ומציגה בצ'אט מה נכתב, עם ביטול.
+- ההודעה עצמה נשמרת תמיד כהודעה רגילה בפרויקט. אם הפונקציה לא עונה, רק ההודעה נשמרת והטופס לא משתנה.
+- הקריאות נספרות יחד עם קריאות ההבנה של GO, באותה מכסה יומית למשתמש (`GO_USER_DAILY_EXTRACTS`), ונרשמות ב-`go_usage` כ-`extract`.
+- ההוראות למודל והבדיקות של תשובתו: `supabase/functions/go-assistant/intake.ts` (נבדק ב-`src/lib/projects/intakeService.test.ts`).

@@ -9,6 +9,7 @@
 //   POST {action:"status"}                       → is GO set up
 //   POST multipart action=transcribe, audio=…    → { text, duration }
 //   POST {action:"extract", context, transcript} → { result }
+//   POST {action:"intake", form, text}           → { result }   (the projects chat)
 
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from "jsr:@supabase/supabase-js@2";
@@ -21,6 +22,14 @@ import {
   sanitizeContext,
   validateResult,
 } from "./logic.ts";
+import {
+  INTAKE_SYSTEM_PROMPT,
+  buildIntakeMessage,
+  cleanMessage,
+  intakeSchema,
+  sanitizeIntakeContext,
+  validateIntake,
+} from "./intake.ts";
 import { ProviderError, RateInfo, complete, providerConfig, transcribe } from "./provider.ts";
 
 const cors = {
@@ -194,6 +203,37 @@ Deno.serve(async (req: Request) => {
         return fail(502, "provider", "התשובה מה-AI לא הייתה תקינה. ננסה שוב.");
       }
       const result = validateResult(parsed, ctx);
+      await log({
+        kind: "extract", model: cfg.llmModel, status: "ok", structured: c.structured,
+        prompt_tokens: c.usage.prompt, completion_tokens: c.usage.completion, total_tokens: c.usage.total, rate: c.rate,
+      });
+      return json({ result });
+    } catch (err) {
+      return providerFailure("extract", cfg.llmModel, err);
+    }
+  }
+
+  // ── The projects chat: a typed message, into the form's fields ─────────
+  // Counted with the extracts above: one share of the day for both.
+  if (action === "intake") {
+    const ctx = sanitizeIntakeContext(body.form);
+    const message = cleanMessage(body.text);
+    if (!ctx || !message) return fail(400, "bad_request", "בקשה לא תקינה");
+    const dailyExtracts = envInt("GO_USER_DAILY_EXTRACTS", 150);
+    if (used.extracts >= dailyExtracts) {
+      return fail(429, "quota", "הגעת למכסת העיבודים היומית. ההודעה נשמרה, ואפשר למלא את הפרטים בטופס.", 3600);
+    }
+    try {
+      const c = await complete(cfg, INTAKE_SYSTEM_PROMPT, buildIntakeMessage(ctx, message), intakeSchema(ctx));
+      const parsed = parseModelJson(c.content);
+      if (parsed === null) {
+        await log({
+          kind: "extract", model: cfg.llmModel, status: "error", error_code: "unparseable",
+          prompt_tokens: c.usage.prompt, completion_tokens: c.usage.completion, total_tokens: c.usage.total, rate: c.rate,
+        });
+        return fail(502, "provider", "התשובה מה-AI לא הייתה תקינה. ההודעה נשמרה.");
+      }
+      const result = validateIntake(parsed, ctx);
       await log({
         kind: "extract", model: cfg.llmModel, status: "ok", structured: c.structured,
         prompt_tokens: c.usage.prompt, completion_tokens: c.usage.completion, total_tokens: c.usage.total, rate: c.rate,

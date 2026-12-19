@@ -12,6 +12,7 @@
  * (storage_mode = local_only). The bytes reach the office by hand.
  */
 import { supabase } from "@/lib/supabase";
+import type { Intake, IntakeSpec } from "./intake";
 
 export type ProjectStatus =
   | "draft" | "submitted" | "ready_for_work" | "in_work" | "waiting_answers"
@@ -575,6 +576,18 @@ export async function postMessage(args: {
     p_ref_code: args.refCode ?? null, p_blocking: args.blocking ?? false,
     p_answer_type: args.answerType ?? null, p_payload: args.payload ?? null,
   });
+}
+
+/**
+ * The chat: what a typed message holds for the form. The answer is a suggestion; intake.ts checks
+ * every value before anything is written. Throws when the service cannot answer, and the caller
+ * keeps the message as a plain note either way.
+ */
+export async function understand(form: IntakeSpec, text: string): Promise<Intake> {
+  const { data, error } = await supabase.functions.invoke("go-assistant", { body: { action: "intake", form, text } });
+  if (error) throw new Error(error.message);
+  if (!data?.result || typeof data.result !== "object") throw new Error("no result");
+  return data.result as Intake;
 }
 
 export async function setMessageStatus(messageId: string, status: ProjectMessage["status"]): Promise<void> {

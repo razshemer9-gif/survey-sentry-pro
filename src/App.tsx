@@ -32,6 +32,7 @@ const ProjectsList   = lazy(() => importWithReload(() => import("./pages/project
 const NewProject     = lazy(() => importWithReload(() => import("./pages/projects/NewProject.tsx")));
 const ProjectPage    = lazy(() => importWithReload(() => import("./pages/projects/ProjectPage.tsx")));
 const EventWizard    = lazy(() => importWithReload(() => import("./pages/projects/EventWizard.tsx")));
+const ProjectsChat   = lazy(() => importWithReload(() => import("./pages/projects/chat/Workspace.tsx")));
 const ProjectPeople  = lazy(() => importWithReload(() => import("./pages/projects/ProjectPeople.tsx")));
 // Every projects screen: shown only to a user the database opens the module to (stage 6.0).
 const ProjectsGate   = lazy(() => importWithReload(() => import("./pages/projects/shared.tsx").then((m) => ({ default: m.ProjectsGate }))));
@@ -142,6 +143,8 @@ const App = () => (
                     <Route path="/projects" element={<ProtectedRoute><ProjectsGate><ProjectsList /></ProjectsGate></ProtectedRoute>} />
                     <Route path="/projects/new" element={<ProtectedRoute><ProjectsGate><NewProject /></ProjectsGate></ProtectedRoute>} />
                     <Route path="/projects/people" element={<ProtectedRoute><ProjectsGate><ProjectPeople /></ProjectsGate></ProtectedRoute>} />
+                    <Route path="/projects/chat" element={<ProtectedRoute><ProjectsGate><ProjectsChat /></ProjectsGate></ProtectedRoute>} />
+                    <Route path="/projects/chat/:id" element={<ProtectedRoute><ProjectsGate><ProjectsChat /></ProjectsGate></ProtectedRoute>} />
                     <Route path="/projects/:id" element={<ProtectedRoute><ProjectsGate><ProjectPage /></ProjectsGate></ProtectedRoute>} />
                     <Route path="/projects/:id/form" element={<ProtectedRoute><ProjectsGate><EventWizard /></ProjectsGate></ProtectedRoute>} />
                   </>

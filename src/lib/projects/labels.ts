@@ -51,6 +51,33 @@ export function ownerTurn(s: ProjectStatus): Turn {
   return "office";
 }
 
+/** The lists' groups, in the order they are read: what waits for me first, what is behind last. */
+export const OWNER_GROUPS: { turn: Turn; title: string }[] = [
+  { turn: "mine", title: "מחכה לך" },
+  { turn: "office", title: "אצל המשרד" },
+  { turn: "worker", title: "אצל העובד" },
+  { turn: "hold", title: "מושהים" },
+  { turn: "done", title: "הסתיימו ובוטלו" },
+];
+
+export const WORKER_GROUPS: { turn: Turn; title: string }[] = [
+  { turn: "mine", title: "מחכה לך" },
+  { turn: "office", title: "אצל המשרד" },
+  { turn: "done", title: "הסתיימו" },
+];
+
+/** A worker's project by the label the database gave him; before the label loads, only what the status alone says. */
+export function workerTurn(status: ProjectStatus, label: string | undefined): Turn {
+  if (label ? WORKER_MINE.includes(label) : status === "draft") return "mine";
+  if (["approved", "delivered", "closed", "cancelled"].includes(status)) return "done";
+  return "office";
+}
+
+/** Whose move a project is, for this reader. */
+export function turnFor(status: ProjectStatus, isOwner: boolean, label: string | undefined): Turn {
+  return isOwner ? ownerTurn(status) : workerTurn(status, label);
+}
+
 /** One short line for a list row: what the owner has to do, or where the project stands. */
 export function ownerRowLabel(s: ProjectStatus, round: number): string {
   switch (s) {

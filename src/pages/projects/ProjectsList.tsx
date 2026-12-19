@@ -11,35 +11,14 @@
 import { useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
-import { CalendarDays, ChevronDown, ChevronLeft, Plus, RefreshCw, Users } from "lucide-react";
+import { CalendarDays, ChevronDown, ChevronLeft, MessageSquare, Plus, RefreshCw, Users } from "lucide-react";
 import { AppShell } from "@/components/AppShell";
 import { PageHeader } from "@/components/ds";
 import { BridgeSwitch } from "./BridgeSwitch";
 import { listProjects, workerLabel, type Project } from "@/lib/projects/api";
-import { ago, ownerRowLabel, ownerTurn, shortDate, WORKER_MINE, type Turn } from "@/lib/projects/labels";
+import { ago, OWNER_GROUPS, ownerRowLabel, shortDate, turnFor, WORKER_GROUPS, type Turn } from "@/lib/projects/labels";
 import { cn } from "@/lib/utils";
-import { CTA, Problem, Spinner, StatusChip, useProjectsAccess } from "./shared";
-
-const OWNER_GROUPS: { turn: Turn; title: string }[] = [
-  { turn: "mine", title: "מחכה לך" },
-  { turn: "office", title: "אצל המשרד" },
-  { turn: "worker", title: "אצל העובד" },
-  { turn: "hold", title: "מושהים" },
-  { turn: "done", title: "הסתיימו ובוטלו" },
-];
-
-const WORKER_GROUPS: { turn: Turn; title: string }[] = [
-  { turn: "mine", title: "מחכה לך" },
-  { turn: "office", title: "אצל המשרד" },
-  { turn: "done", title: "הסתיימו" },
-];
-
-/** A worker's project by the label the database gave him; before the label loads, only what the status alone says. */
-function workerTurn(p: Project, label: string | undefined): Turn {
-  if (label ? WORKER_MINE.includes(label) : p.status === "draft") return "mine";
-  if (["approved", "delivered", "closed", "cancelled"].includes(p.status)) return "done";
-  return "office";
-}
+import { CTA, Problem, QUIET, Spinner, StatusChip, useProjectsAccess } from "./shared";
 
 export default function ProjectsList() {
   const navigate = useNavigate();
@@ -67,7 +46,7 @@ export default function ProjectsList() {
   });
 
   const projects = list.data ?? [];
-  const turnOf = (p: Project): Turn => (isOwner ? ownerTurn(p.status) : workerTurn(p, labels.data?.[p.id]));
+  const turnOf = (p: Project): Turn => turnFor(p.status, isOwner, labels.data?.[p.id]);
   const groups = (isOwner ? OWNER_GROUPS : WORKER_GROUPS)
     .map((g) => ({ ...g, items: projects.filter((p) => turnOf(p) === g.turn) }))
     .filter((g) => g.items.length > 0);
@@ -109,6 +88,13 @@ export default function ProjectsList() {
         {access.data?.canCreate && !(list.isSuccess && projects.length === 0) && (
           <Link to="/projects/new" className={CTA}>
             <Plus className="h-5 w-5" /> פרויקט חדש
+          </Link>
+        )}
+
+        {/* The same projects as a chat (owner, 19.12.2026): say what you know, the form fills itself. */}
+        {list.isSuccess && projects.length > 0 && (
+          <Link to="/projects/chat" className={QUIET}>
+            <MessageSquare className="h-4 w-4" /> תצוגת צ'אט
           </Link>
         )}
 
