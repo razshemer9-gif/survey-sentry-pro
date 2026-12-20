@@ -15,11 +15,9 @@ import { useResolvedTheme } from "@/hooks/use-theme";
 import { SETTINGS_TYPES, TypeFact, isTypeConfigured, settingsSourceType, typeFacts } from "@/lib/settings-types";
 import { surveyColor } from "@/lib/survey-colors";
 import { useAuth } from "@/contexts/AuthContext";
-import { currentUserId } from "@/lib/current-user";
 import { setNewPassword, signOut } from "@/lib/auth";
 import { authErrorMessage } from "@/lib/auth-errors";
 import { MIN_PASSWORD_LENGTH, passwordProblem } from "@/lib/password-recovery";
-import { clearCacheFor } from "@/lib/offline-db";
 import { supabase } from "@/lib/supabase";
 import { buildLabel } from "@/lib/build-version";
 
@@ -37,14 +35,15 @@ import { buildLabel } from "@/lib/build-version";
  *
  * The details and the stamps are the owner's to enter and edit — his own
  * here, and each employee's on this same screen opened from משתמשים with
- * that employee's id in the address (owner decision 13.12.2026). Anyone else
- * finds only the account section: the password and the way out. The
- * database refuses their writes as well; hiding the fields is not the lock.
+ * that employee's id in the address (owner decision 13.12.2026). Anyone else,
+ * an admin included, finds only the account section: the password and the
+ * way out, with no word on who keeps the rest (owner decision 20.12.2026).
+ * The database refuses their writes as well; hiding the fields is not the lock.
  */
 export default function Settings() {
   const navigate = useNavigate();
   const { userId: paramId } = useParams<{ userId?: string }>();
-  const { user, isAdmin, isOwner } = useAuth();
+  const { user, isOwner } = useAuth();
   // The employee whose settings the owner is editing, or undefined for his own.
   const forUserId = paramId && paramId !== user?.id ? paramId : undefined;
   const { settings: s, setSettings: setS, save, saving, dirty, loadFailed } = useSettings(forUserId);
@@ -96,14 +95,8 @@ export default function Settings() {
   }
 
   async function handleSignOut() {
-    // Drop this account's cached reports before letting go of the session:
-    // the next person to sign in on this phone must not find them.
-    try {
-      const userId = await currentUserId();
-      if (userId) await clearCacheFor(userId);
-    } catch (err) {
-      console.warn("[sign-out] could not clear the cached reports", err);
-    }
+    // The reports saved on this phone stay when the employee signs out, so
+    // they are still there when he signs back in (owner decision 20.12.2026).
     await signOut();
     navigate("/auth");
   }
@@ -137,7 +130,7 @@ export default function Settings() {
         subtitle={forUserId ? targetName || undefined : undefined}
         onBack={() => navigate(forUserId ? "/admin/users" : "/")}
         backLabel={forUserId ? "חזרה למשתמשים" : "חזרה למסך הבית"}
-        actions={!forUserId && isAdmin && (
+        actions={!forUserId && isOwner && (
           <>
             <HeaderLink onClick={() => navigate("/standards")} icon={BookOpen} tone="amber">מאגר ממצאים</HeaderLink>
             <HeaderLink onClick={() => navigate("/admin/users")} icon={Users} tone="emerald">משתמשים</HeaderLink>
@@ -146,10 +139,6 @@ export default function Settings() {
       />
 
       <div className="ds-stack px-4 pb-10 pt-4" dir="rtl">
-        {!isOwner && (
-          <Hint>הפרטים, החותמות והגדרות הדוחות מוזנים ומתעדכנים על ידי הבעלים בלבד.</Hint>
-        )}
-
         {isOwner && (
         <>
           <Section title="החברה" icon={Building2} flush>
@@ -209,7 +198,7 @@ export default function Settings() {
 
         {!forUserId && isOwner && <OvertimeMailPanel ownerId={user.id} />}
 
-        {!forUserId && isAdmin && <GoUsagePanel />}
+        {!forUserId && isOwner && <GoUsagePanel />}
 
         {!forUserId && (
         <Section title="החשבון" icon={KeyRound}>
