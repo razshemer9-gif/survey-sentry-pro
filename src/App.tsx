@@ -86,22 +86,9 @@ function RecoveryGate({ children }: { children: React.ReactNode }) {
   );
 }
 
-function AdminRoute({ children }: { children: React.ReactNode }) {
-  const { user, loading, isAdmin } = useAuth();
-  if (loading) return <LoadingSpinner />;
-  if (!user) return <Navigate to="/auth" replace />;
-  if (!isAdmin) return <Navigate to="/" replace />;
-  return <>{children}</>;
-}
-
 /**
- * Stricter than AdminRoute: the owner only.
- *
- * Other people's surveys are not a management screen. An admin runs users,
- * standards and hours; reading every account's reports is the owner's alone,
- * and the database agrees — the policies on reports and report_summaries
- * name 'owner', so an admin reaching this route would be served an empty
- * list rather than a denial. Turning them away here says why.
+ * The owner only. Users, standards and other people's records are his alone:
+ * an admin is not shown them either (owner decision 20.12.2026).
  */
 function OwnerRoute({ children }: { children: React.ReactNode }) {
   const { user, loading, isOwner } = useAuth();
@@ -135,8 +122,8 @@ const App = () => (
                 <Route path="/settings/types/:type" element={<OwnerRoute><SettingsType /></OwnerRoute>} />
                 <Route path="/admin/users/:userId/settings" element={<OwnerRoute><Settings /></OwnerRoute>} />
                 <Route path="/admin/users/:userId/settings/types/:type" element={<OwnerRoute><SettingsType /></OwnerRoute>} />
-                <Route path="/standards" element={<AdminRoute><Standards /></AdminRoute>} />
-                <Route path="/admin/users" element={<AdminRoute><UserManagement /></AdminRoute>} />
+                <Route path="/standards" element={<OwnerRoute><Standards /></OwnerRoute>} />
+                <Route path="/admin/users" element={<OwnerRoute><UserManagement /></OwnerRoute>} />
                 {/* ADD ALL CUSTOM ROUTES ABOVE THE CATCH-ALL "*" ROUTE */}
                 {projectsEnabled() && (
                   <>

@@ -66,6 +66,11 @@ describe("הגדרות, by role", () => {
     expect(screen.queryByRole("button", { name: "שמור" })).toBeNull();
     expect(screen.getByText("שינוי סיסמה")).toBeTruthy();
     expect(screen.getByText("יציאה מהחשבון")).toBeTruthy();
+    // Not told who keeps the rest, and no owner tools either (20.12.2026).
+    expect(screen.queryByText(/על ידי הבעלים/)).toBeNull();
+    expect(screen.queryByText("משתמשים")).toBeNull();
+    expect(screen.queryByText("מאגר ממצאים")).toBeNull();
+    expect(screen.queryByText("GO")).toBeNull();
   });
 
   it("owner: everything, as before", () => {
@@ -75,6 +80,9 @@ describe("הגדרות, by role", () => {
     expect(screen.getByText("סוגי דוחות")).toBeTruthy();
     expect(screen.getByRole("button", { name: "שמור" })).toBeTruthy();
     expect(screen.getByText("שינוי סיסמה")).toBeTruthy();
+    expect(screen.getByText("משתמשים")).toBeTruthy();
+    expect(screen.getByText("מאגר ממצאים")).toBeTruthy();
+    expect(screen.getByText("GO")).toBeTruthy();
     expect(asked[0]).toBeUndefined();
   });
 
