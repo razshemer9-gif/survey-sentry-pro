@@ -8,6 +8,8 @@
  *   - The contour and lines are traced with one finger (or tapped corner by corner); then "התאמה לתצלום" moves the
  *     sides onto the edges the photo shows, and the worker says whether that is right.
  *   - Two fingers move and zoom the photo; zoomed in, govmap's sharper tiles come in for what is on the screen.
+ *   - A photo that opened a little off the place is dragged (owner, 20.12.2026): once the screen shows ground past
+ *     its edge, the photo comes again round where the screen is, and every mark stays on its spot.
  *   - What the map still needs is a short list of missions at the top; the measurements and rules fold under "בדיקות".
  */
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
@@ -20,7 +22,9 @@ import { fetchTiles, frameFns, RADII, reachOf, sharpTiles, type Photo, type Tile
 import {
   checks, kindsOf, measure, minPoints, missions, type Check, type Mark, type MarkKind, type Measure,
 } from "@/lib/projects/siteMarks";
-import { blockCorners, distToPath, movePts, pointInPoly, rotateBlock, rotateHandle, type Block } from "@/lib/projects/siteEdit";
+import {
+  blockCorners, distToPath, edgeShift, movePts, pointInPoly, reframe, reframePx, rotateBlock, rotateHandle, type Block,
+} from "@/lib/projects/siteEdit";
 import { dropStraight, fitBox, fitShape, simplify } from "@/lib/projects/siteFit";
 import { drawMarks } from "@/lib/projects/siteDraw";
 import { totalKwh } from "@/lib/projects/storageForm";
@@ -43,11 +47,13 @@ const TURN_GAP = 34; // the turning handle's distance from a block, screen pixel
 const complete = (m: Mark, k?: MarkKind) => !!k && m.px.length >= minPoints(k.shape);
 const fmtM = (v: number) => v.toLocaleString("he-IL", { maximumFractionDigits: 1 });
 
-export function SiteBoard({ project, photo, marks, setMarks, here, onBack, onClose, onSave, onRange, ranging = false }: {
+export function SiteBoard({ project, photo, marks, setMarks, here, onBack, onClose, onSave, onRange, onShift, ranging = false }: {
   project: Project; photo: Photo; marks: Mark[]; setMarks: React.Dispatch<React.SetStateAction<Mark[]>>;
   here: { at: LatLon; acc: number } | null; onBack: () => void; onClose: () => void; onSave: () => Promise<void>;
   /** Another photo of the same place, this many metres round it; the marks stay where they are on the ground. */
   onRange?: (metres: number) => void;
+  /** The photo was dragged past its edge: the same photo moved this many of its pixels, the marks with the ground. */
+  onShift?: (d: Px) => void;
   /** That photo is on its way. */
   ranging?: boolean;
 }) {
@@ -119,13 +125,29 @@ export function SiteBoard({ project, photo, marks, setMarks, here, onBack, onClo
     return () => clearTimeout(t);
   }, [view, size, photo.frame]);
 
+  // Another photo of the place came in (moved, or of another reach). The marks came over already; here the rest
+  // follows: the undo steps, a block whose size is being asked, and the view. A moved photo keeps the screen on the
+  // same ground; another reach shows its whole photo. The sharper tiles stay: they are govmap's own squares, and
+  // only those sharper than the new photo are drawn.
+  const shownFrame = useRef(photo.frame);
+  useLayoutEffect(() => {
+    const from = shownFrame.current, to = photo.frame;
+    if (from === to) return;
+    shownFrame.current = to;
+    past.current = past.current.map((ms) => reframe(ms, from, to));
+    setSuggestion(null);
+    setAsking((a) => (a?.at ? { ...a, at: reframePx(a.at, from, to) } : a));
+    if (to.z !== from.z || Math.abs(to.width - from.width) > 2 || Math.abs(to.height - from.height) > 2) setView(null);
+    else setView((v) => v && { ...v, tx: v.tx + (to.x0 - from.x0) * v.s, ty: v.ty + (to.y0 - from.y0) * v.s });
+  }, [photo.frame]);
+
   /** The photo (and any sharper tiles) as seen through `v`, on a context of `w`×`h`. */
   const paintPhoto = useCallback((g: CanvasRenderingContext2D, v: View, w: number, h: number) => {
     g.fillStyle = "#18181b";
     g.fillRect(0, 0, w, h);
     g.imageSmoothingEnabled = v.s < 2;
     g.drawImage(photo.canvas, v.tx, v.ty, photo.canvas.width * v.s, photo.canvas.height * v.s);
-    const sharp = [...tiles.current.values()].filter((t): t is Tile => t !== "loading" && !!t.img).sort((a, b) => a.z - b.z);
+    const sharp = [...tiles.current.values()].filter((t): t is Tile => t !== "loading" && !!t.img && t.z > photo.frame.z).sort((a, b) => a.z - b.z);
     if (sharp.length === 0) return;
     g.imageSmoothingEnabled = true;
     g.save();
@@ -403,6 +425,11 @@ export function SiteBoard({ project, photo, marks, setMarks, here, onBack, onClo
     if (!gs || !view) return;
     if (gs.moved) {
       if (gs.grab.t === "trace") endTrace(gs.grab.id, gs.grab.from, gs.grab.pts, true);
+      else if (gs.grab.t === "pan" && onShift && !ranging) {
+        // Dragged past the edge: the photo comes again round what the screen shows.
+        const d = edgeShift(view, size, photo.canvas);
+        if (d && (d.x !== 0 || d.y !== 0)) onShift(d);
+      }
       return;
     }
     tap(gs.start.x, gs.start.y);

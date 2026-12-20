@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { blockCorners, blockOf, distToPath, inFrame, movePts, pointInPoly, reframe, rotateBlock, rotateHandle, type Block } from "./siteEdit";
+import {
+  blockCorners, blockOf, distToPath, edgeShift, inFrame, movePts, pointInPoly, reframe, reframePx, rotateBlock, rotateHandle, shiftWithin, type Block,
+} from "./siteEdit";
 import type { Mark } from "./siteMarks";
 
 const MPP = 0.1; // 10 photo pixels to the metre
@@ -99,5 +101,47 @@ describe("hit tests", () => {
     expect(distToPath({ x: -4, y: 5 }, sq, true)).toBe(4);
     expect(distToPath({ x: -4, y: 5 }, sq, false)).toBeCloseTo(Math.hypot(4, 5), 6);
     expect(movePts(sq, 2, -1)[2]).toEqual({ x: 12, y: 9 });
+  });
+});
+
+// Owner, 20.12.2026: the photo opens a little off the place; it is dragged into place.
+describe("dragging the photo past its edge", () => {
+  const screen = { w: 400, h: 600 };
+  const photo = { width: 800, height: 800 };
+  const fit = { s: 0.5, tx: 0, ty: 100 }; // the whole photo, a band above and below it
+
+  it("the whole photo on the screen, untouched: nothing to fetch, the bands do not count", () => {
+    expect(edgeShift(fit, screen, photo)).toBeNull();
+  });
+
+  it("a small drag is nothing; past the edge, the photo comes centred where the screen is", () => {
+    expect(edgeShift({ ...fit, tx: 20 }, screen, photo)).toBeNull();
+    // 100 screen px to the right = 200 photo px: the photo moves 200 px west.
+    expect(edgeShift({ ...fit, tx: 100 }, screen, photo)).toEqual({ x: -200, y: 0 });
+    // Up by 60 into the lower band: 120 px south.
+    expect(edgeShift({ ...fit, ty: 40 }, screen, photo)).toEqual({ x: 0, y: 120 });
+  });
+
+  it("zoomed in at the edge: just enough to cover the screen, and a tenth of the photo more", () => {
+    // At 2x the screen shows 200 × 300 photo px; here from x = -50 (50 px past the west edge).
+    const v = { s: 2, tx: 100, ty: -400 };
+    expect(edgeShift(v, screen, photo)).toEqual({ x: -130, y: 0 });
+    // Zoomed in, inside the photo: nothing.
+    expect(edgeShift({ s: 2, tx: -400, ty: -400 }, screen, photo)).toBeNull();
+  });
+
+  it("a mark keeps the photo from leaving it behind; without marks it goes all the way", () => {
+    expect(shiftWithin({ x: 200, y: 0 }, [], photo)).toEqual({ d: { x: 200, y: 0 }, held: false });
+    // A mark 100 px from the west edge: the photo can go 94 px east at most (6 px margin).
+    expect(shiftWithin({ x: 200, y: 0 }, [{ x: 100, y: 400 }], photo)).toEqual({ d: { x: 94, y: 0 }, held: true });
+    // West it goes as far as asked: the mark only moves further in.
+    expect(shiftWithin({ x: -200, y: 0 }, [{ x: 100, y: 400 }], photo)).toEqual({ d: { x: -200, y: 0 }, held: false });
+    // A mark on the very edge: it does not move that way at all (never pushed backwards).
+    expect(shiftWithin({ x: 50, y: 0 }, [{ x: 0, y: 400 }], photo).d.x).toBe(0);
+  });
+
+  it("a point keeps its ground spot from photo to photo", () => {
+    expect(reframePx({ x: 10, y: 20 }, { z: 19, x0: 1000, y0: 2000 }, { z: 19, x0: 1100, y0: 1950 })).toEqual({ x: -90, y: 70 });
+    expect(reframePx({ x: 10, y: 20 }, { z: 19, x0: 1000, y0: 2000 }, { z: 18, x0: 500, y0: 1000 })).toEqual({ x: 5, y: 10 });
   });
 });

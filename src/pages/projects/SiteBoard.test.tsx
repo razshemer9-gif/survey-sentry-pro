@@ -1,9 +1,10 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { fireEvent, render, screen, within } from "@testing-library/react";
 import type { Project } from "@/lib/projects/api";
 import type { Photo } from "@/lib/projects/siteMap";
 import { kindsOf, type Mark } from "@/lib/projects/siteMarks";
+import { reframe } from "@/lib/projects/siteEdit";
 import { DrawHint, FitBar, MarkPanel, SiteBoard, SizeAsk } from "./SiteBoard";
 
 const ev = new Map(kindsOf("mass_event").map((k) => [k.id, k]));
@@ -154,25 +155,99 @@ describe("the board", () => {
       Object.defineProperty(HTMLElement.prototype, key, { configurable: true, get: () => v });
       restore.push(() => { if (d) Object.defineProperty(HTMLElement.prototype, key, d); });
     }
+    // jsdom has no pointer events and no pointer capture.
+    const pe = (globalThis as { PointerEvent?: unknown }).PointerEvent;
+    class FakePointerEvent extends MouseEvent {
+      pointerId: number;
+      constructor(type: string, init: PointerEventInit = {}) { super(type, init); this.pointerId = init.pointerId ?? 0; }
+    }
+    (globalThis as { PointerEvent?: unknown }).PointerEvent = FakePointerEvent;
+    restore.push(() => { (globalThis as { PointerEvent?: unknown }).PointerEvent = pe; });
+    const cap = Element.prototype.setPointerCapture;
+    Element.prototype.setPointerCapture = noop;
+    restore.push(() => { Element.prototype.setPointerCapture = cap; });
     const ro = globalThis.ResizeObserver;
     globalThis.ResizeObserver = class { observe() {} unobserve() {} disconnect() {} } as unknown as typeof ResizeObserver;
     restore.push(() => { globalThis.ResizeObserver = ro; });
   });
   afterAll(() => restore.forEach((f) => f()));
 
-  function Board({ seen, onRange, ranging }: { seen: (m: Mark[]) => void; onRange?: (r: number) => void; ranging?: boolean }) {
+  function Board({ seen, onRange, onShift, ranging, moved = 0 }: {
+    seen: (m: Mark[]) => void; onRange?: (r: number) => void; onShift?: (d: { x: number; y: number }) => void; ranging?: boolean;
+    /** The photo moved this many pixels east, as the map screen does it: the marks come over with the ground. */
+    moved?: number;
+  }) {
     const [marks, setMarks] = useState<Mark[]>([]);
     seen(marks);
     const canvas = document.createElement("canvas");
     canvas.width = 800; canvas.height = 800;
-    const [photo] = useState<Photo>({
+    const [photo, setPhoto] = useState<Photo>({
       canvas, missing: 0, total: 16,
       frame: { provider: "govmap", layer: "x", z: 19, x0: 312_000 * 2, y0: 212_000 * 2, width: 800, height: 800, mpp: 0.25,
         centre: { lat: 32.08, lon: 34.78, E: 180000, N: 665000 }, locatedBy: "gps" },
     });
+    useEffect(() => {
+      if (!moved) return;
+      setPhoto((ph) => {
+        const to = { ...ph.frame, x0: ph.frame.x0 + moved };
+        setMarks((ms) => reframe(ms, ph.frame, to));
+        return { ...ph, frame: to };
+      });
+    }, [moved]);
     const project = { id: "p", code: "EV-1", title: "אירוע", type_code: "mass_event", expected_attendance: 3000, details: {} } as unknown as Project;
-    return <SiteBoard project={project} photo={photo} marks={marks} setMarks={setMarks} here={null} onBack={noop} onClose={noop} onSave={async () => undefined} onRange={onRange} ranging={ranging} />;
+    return <SiteBoard project={project} photo={photo} marks={marks} setMarks={setMarks} here={null} onBack={noop} onClose={noop} onSave={async () => undefined}
+      onRange={onRange} onShift={onShift} ranging={ranging} />;
   }
+
+  /** One finger across the photo, from the middle of the screen (390 × 600 here; the 800 px photo fits its width). */
+  function drag(dx: number, dy: number) {
+    const cv = document.querySelector("canvas")!;
+    fireEvent.pointerDown(cv, { pointerId: 1, clientX: 195, clientY: 300 });
+    fireEvent.pointerMove(cv, { pointerId: 1, clientX: 195 + dx / 2, clientY: 300 + dy / 2 });
+    fireEvent.pointerMove(cv, { pointerId: 1, clientX: 195 + dx, clientY: 300 + dy });
+    fireEvent.pointerUp(cv, { pointerId: 1, clientX: 195 + dx, clientY: 300 + dy });
+  }
+
+  // Owner, 20.12.2026: "sometimes it opens not quite on the place, and needs a little adjustment".
+  it("the photo dragged past its edge asks for itself moved there; a small drag does not", () => {
+    const onShift = vi.fn();
+    render(<Board seen={noop} onShift={onShift} />);
+    drag(20, 0);
+    expect(onShift).not.toHaveBeenCalled();
+    drag(100, 0); // 100 screen px more to the right: the ground to the west comes in
+    expect(onShift).toHaveBeenCalledTimes(1);
+    const d = onShift.mock.calls[0][0];
+    expect(d.y).toBe(0);
+    expect(d.x).toBeLessThan(-200); // 120 screen px at 390/800 a pixel: about 246 photo px west
+    expect(d.x).toBeGreaterThan(-300);
+  });
+
+  it("while a photo is on its way, a drag asks for nothing", () => {
+    const onShift = vi.fn();
+    render(<Board seen={noop} onShift={onShift} ranging />);
+    drag(150, 0);
+    expect(onShift).not.toHaveBeenCalled();
+  });
+
+  it("after the photo moved, undo brings back marks where they were on the ground", () => {
+    let marks: Mark[] = [];
+    const { rerender } = render(<Board seen={(m) => { marks = m; }} />);
+    const row = () => within(screen.getByRole("group", { name: "פריטים" }));
+    fireEvent.click(row().getByRole("button", { name: "יציאת חירום" }));
+    const first = marks[0].px[0];
+    rerender(<Board seen={(m) => { marks = m; }} moved={100} />);
+    expect(marks[0].px[0]).toEqual({ x: first.x - 100, y: first.y }); // the same spot on the ground
+    const close = () => fireEvent.click(within(screen.getByRole("group", { name: "יציאת חירום" })).getByRole("button", { name: "סגירה" }));
+    close();
+    fireEvent.click(row().getByRole("button", { name: "יציאת חירום" }));
+    expect(marks).toHaveLength(2);
+    close();
+    fireEvent.click(screen.getByRole("button", { name: "ביטול אחרון" }));
+    expect(marks).toHaveLength(1);
+    expect(marks[0].px[0]).toEqual({ x: first.x - 100, y: first.y });
+    fireEvent.click(screen.getByRole("button", { name: "ביטול אחרון" }));
+    expect(marks).toHaveLength(0);
+  });
 
   it("missions on top; nothing explains the buttons", () => {
     render(<Board seen={noop} />);

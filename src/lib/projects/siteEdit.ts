@@ -84,13 +84,59 @@ type Box = Pick<PhotoFrame, "z" | "x0" | "y0" | "width" | "height" | "mpp">;
  * on the ground, and a block keeps its size in metres and its angle.
  */
 export function reframe(marks: Mark[], from: Box, to: Box): Mark[] {
-  const k = 2 ** (to.z - from.z);
-  const f = (p: Px): Px => ({ x: (from.x0 + p.x) * k - to.x0, y: (from.y0 + p.y) * k - to.y0 });
+  const f = (p: Px) => reframePx(p, from, to);
   return marks.map((m) => {
     if (!m.block) return { ...m, px: m.px.map(f) };
     const block = { ...m.block, c: f(m.block.c) };
     return { ...m, block, px: blockCorners(block, to.mpp) };
   });
+}
+
+/** One point of one photo on another photo of the same place: the same spot on the ground. */
+export function reframePx(p: Px, from: Pick<Box, "z" | "x0" | "y0">, to: Pick<Box, "z" | "x0" | "y0">): Px {
+  const k = 2 ** (to.z - from.z);
+  return { x: (from.x0 + p.x) * k - to.x0, y: (from.y0 + p.y) * k - to.y0 };
+}
+
+/**
+ * The photo was dragged so that the screen shows ground past its edge (owner, 20.12.2026: "לגרור קצת את התצלום"):
+ * how far to move the photo, in its own pixels, for that ground to come in. Null while the screen shows less than
+ * `min` screen pixels past an edge (the bands of a photo narrower than the screen do not count).
+ *
+ * On a side where the whole photo is on the screen, the photo moves to be centred where the screen is: the worker
+ * put the place in the middle. On a side where it is zoomed in, it moves just enough to cover the screen, and a
+ * tenth of the photo more, so the next small drag does not ask again.
+ */
+export function edgeShift(view: { s: number; tx: number; ty: number }, screen: { w: number; h: number },
+  photo: { width: number; height: number }, min = 36): Px | null {
+  const axis = (t: number, scr: number, len: number) => {
+    const v0 = -t / view.s, v1 = (scr - t) / view.s;
+    const spare = Math.max(0, (scr - len * view.s) / 2); // the band of a photo narrower than the screen
+    const past = Math.max(t - spare, scr - (t + len * view.s) - spare);
+    let d = 0;
+    if (v1 - v0 >= len) d = (v0 + v1) / 2 - len / 2;
+    else if (v0 < 0) d = v0 - len * 0.1;
+    else if (v1 > len) d = v1 - len + len * 0.1;
+    return { past, d: Math.round(d) };
+  };
+  const x = axis(view.tx, screen.w, photo.width), y = axis(view.ty, screen.h, photo.height);
+  if (Math.max(x.past, y.past) < min) return null;
+  return { x: x.d, y: y.d };
+}
+
+/**
+ * How far a photo of `size` can move by `want` while every point of `keep` stays on it (`margin` pixels in from its
+ * edge). `held` when the marks kept it from moving all the way.
+ */
+export function shiftWithin(want: Px, keep: Px[], size: { width: number; height: number }, margin = 6): { d: Px; held: boolean } {
+  if (keep.length === 0) return { d: want, held: false };
+  const xs = keep.map((p) => p.x), ys = keep.map((p) => p.y);
+  const clamp = (v: number, lo: number, hi: number) => Math.max(Math.min(0, lo), Math.min(Math.max(0, hi), v));
+  const d = {
+    x: Math.round(clamp(want.x, Math.max(...xs) - size.width + margin, Math.min(...xs) - margin)),
+    y: Math.round(clamp(want.y, Math.max(...ys) - size.height + margin, Math.min(...ys) - margin)),
+  };
+  return { d, held: Math.abs(d.x - want.x) > 1 || Math.abs(d.y - want.y) > 1 };
 }
 
 /** Every point of every mark is inside the photo. */

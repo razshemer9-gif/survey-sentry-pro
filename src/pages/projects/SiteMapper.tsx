@@ -15,8 +15,9 @@
  * photo. "מקום אחר" is the way to a new map.
  *
  * How far round the place the photo reaches is chosen on the photo itself (owner, 20.12.2026), not before it: the
- * first photo comes at the type's usual reach, and the board offers the others. The marks move with the ground; a
- * saved map whose photo was changed this way is saved as a new photo, in place of the old one.
+ * first photo comes at the type's usual reach, and the board offers the others. A photo that opened a little off the
+ * place is dragged into place (same day). Either way the marks move with the ground; a saved map whose photo was
+ * changed is saved as a new photo, in place of the old one.
  */
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
@@ -27,9 +28,12 @@ import { forgetLocal, localFiles } from "@/lib/projects/files";
 import { openLink } from "@/lib/projects/uploads";
 import { addFileGetId } from "./FilesSection";
 import { totalKwh } from "@/lib/projects/storageForm";
-import { inIsrael, type LatLon } from "@/lib/projects/geo";
-import { fetchPhoto, fetchPhotoFrame, frameFns, frameFor, myPlace, RADII, searchPlaces, type Photo, type Place } from "@/lib/projects/siteMap";
-import { inFrame, reframe } from "@/lib/projects/siteEdit";
+import { inIsrael, type LatLon, type Px } from "@/lib/projects/geo";
+import {
+  fetchPhoto, fetchPhotoFrame, frameFns, frameFor, myPlace, RADII, searchPlaces, shiftedFrame, shiftPhoto, type Photo,
+} from "@/lib/projects/siteMap";
+import { findPlaces, isShortLink, type Found } from "@/lib/projects/placeSearch";
+import { inFrame, reframe, shiftWithin } from "@/lib/projects/siteEdit";
 import { kindsOf, marksFile, type Mark, type PhotoFrame } from "@/lib/projects/siteMarks";
 import { countText, MAP_PICTURE_NOTE, markingName, readMarksFile, sameMarks, savedMaps, type SavedMap } from "@/lib/projects/siteSaved";
 import { errorText } from "./shared";
@@ -150,20 +154,15 @@ export function SiteMapper({ project, userId, resume, onClose, onSaved }: {
   }
 
   /**
-   * Another photo of the same place, `metres` round the same point. The marks keep their spots on the ground. A
-   * narrower photo that would leave a mark outside is not taken; a photo that does not arrive changes nothing.
+   * A changed photo of the same place: it takes the board's photo's place, and the marks keep their spots. A moved
+   * photo (`part`) keeps the ground it already showed, so new ground govmap lacks only leaves a grey strip.
    */
-  async function changeRange(metres: number) {
-    const opt = RADII.find((r) => r.r === metres);
-    if (!photo || !opt || ranging) return;
-    const old = photo.frame;
-    const at = { lat: old.centre.lat, lon: old.centre.lon };
-    const next = frameFor(at, opt.r, opt.z);
-    if (!inFrame(reframe(marks, old, next), next)) { toast.error(`יש סימונים רחוקים יותר מ-${opt.r} מ'. התצלום נשאר כמו שהוא.`); return; }
+  async function swapPhoto(load: () => Promise<Photo>, part = false) {
+    const old = photo!.frame;
     setRanging(true);
     try {
-      const ph = await fetchPhoto(at, opt.r, opt.z, undefined, old.locatedBy, old.gpsAccuracyM ?? null, old.query ?? null);
-      if (ph.missing === ph.total) throw new Error("govmap לא החזיר תצלום");
+      const ph = await load();
+      if (!part && ph.missing === ph.total) throw new Error("govmap לא החזיר תצלום");
       if (ph.missing > 0) toast.message(`${ph.missing} חלקים של התצלום חסרים (אפורים)`);
       setMarks((ms) => reframe(ms, old, ph.frame));
       setPhoto(ph);
@@ -173,6 +172,35 @@ export function SiteMapper({ project, userId, resume, onClose, onSaved }: {
     } finally {
       setRanging(false);
     }
+  }
+
+  /**
+   * Another photo of the same place, `metres` round the same point. The marks keep their spots on the ground. A
+   * narrower photo that would leave a mark outside is not taken; a photo that does not arrive changes nothing.
+   */
+  function changeRange(metres: number) {
+    const opt = RADII.find((r) => r.r === metres);
+    if (!photo || !opt || ranging) return;
+    const old = photo.frame;
+    const at = { lat: old.centre.lat, lon: old.centre.lon };
+    const next = frameFor(at, opt.r, opt.z);
+    if (!inFrame(reframe(marks, old, next), next)) { toast.error(`יש סימונים רחוקים יותר מ-${opt.r} מ'. התצלום נשאר כמו שהוא.`); return; }
+    void swapPhoto(() => fetchPhoto(at, opt.r, opt.z, undefined, old.locatedBy, old.gpsAccuracyM ?? null, old.query ?? null));
+  }
+
+  /**
+   * The photo was dragged past its edge: the same photo, moved `want` of its pixels, keeping what it already shows.
+   * It moves only as far as keeps every mark on it.
+   */
+  function movePhoto(want: Px) {
+    if (!photo || ranging) return;
+    const { d, held } = shiftWithin(want, marks.flatMap((m) => m.px), photo.frame);
+    if (held) toast.message("יש סימונים בצד השני של התצלום. כדי לראות עוד, אפשר להרחיב את המרחק");
+    if (Math.abs(d.x) < 8 && Math.abs(d.y) < 8) return;
+    const next = shiftedFrame(photo.frame, d);
+    if (!inIsrael(next.centre)) { toast.error("שם כבר אין תצלום של govmap"); return; }
+    const from = photo;
+    void swapPhoto(() => shiftPhoto(from, next), true);
   }
 
   // Opening the map goes back to where the worker was: his unsaved work first (the newest thing he did), then the
@@ -222,8 +250,6 @@ export function SiteMapper({ project, userId, resume, onClose, onSaved }: {
       )}
       {stage === "mark" && photo && (
         <SiteBoard
-          // A photo of another reach is another board: its view and its undo start over.
-          key={`${photo.frame.z}/${photo.frame.x0}/${photo.frame.y0}/${photo.frame.width}`}
           project={project}
           photo={photo}
           marks={marks}
@@ -231,7 +257,8 @@ export function SiteMapper({ project, userId, resume, onClose, onSaved }: {
           here={here}
           onBack={() => { setDraft(readDraft(project.id)); setStage("find"); }}
           onClose={onClose}
-          onRange={(m) => void changeRange(m)}
+          onRange={changeRange}
+          onShift={movePhoto}
           ranging={ranging}
           onSave={async () => {
             if (origin?.saved && !origin.moved && sameMarks(marks, origin.saved)) toast.message("אין שינוי: הסימון כבר שמור");
@@ -290,7 +317,7 @@ function FindPlace({ project, draft, maps, onClose, onPick, onResume, onSaved, o
   const z = RADII.find((r) => r.r === radius)?.z ?? 19;
   const [q, setQ] = useState(project.site_address ?? "");
   const [busy, setBusy] = useState<"gps" | "search" | null>(null);
-  const [found, setFound] = useState<Place[] | null>(null);
+  const [found, setFound] = useState<{ q: string; list: Found[] } | null>(null);
 
   async function gps() {
     setBusy("gps");
@@ -306,19 +333,29 @@ function FindPlace({ project, draft, maps, onClose, onPick, onResume, onSaved, o
     }
   }
 
-  async function search() {
-    if (q.trim().length < 2) return;
+  // The answers come while typing (a short pause is enough); Enter or the button asks at once. Only the answer to
+  // what is in the box now is shown.
+  const asked = useRef("");
+  async function search(text = q.trim()) {
+    if (text.length < 2 || isShortLink(text)) return;
+    asked.current = text;
     setBusy("search");
     try {
-      const r = await searchPlaces(q.trim());
-      setFound(r);
-      if (r.length === 0) toast.message("לא נמצא. נסו רחוב ועיר, או שם מקום");
+      const list = await findPlaces(text, searchPlaces);
+      if (asked.current === text) setFound({ q: text, list });
     } catch (err) {
-      toast.error(`החיפוש נכשל: ${errorText(err)}`);
+      if (asked.current === text) toast.error(`החיפוש נכשל: ${errorText(err)}`);
     } finally {
-      setBusy(null);
+      if (asked.current === text) setBusy(null);
     }
   }
+  useEffect(() => {
+    const text = q.trim();
+    if (text.length < 3 || text === asked.current) return;
+    const t = setTimeout(() => void search(text), 600);
+    return () => clearTimeout(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- on what is typed
+  }, [q]);
 
   return (
     <>
@@ -354,18 +391,27 @@ function FindPlace({ project, draft, maps, onClose, onPick, onResume, onSaved, o
           <p className="text-[13px] font-semibold">או כתובת / שם מקום</p>
           <div className="flex gap-2">
             <input value={q} onChange={(e) => setQ(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") void search(); }}
-              placeholder="רחוב ומספר, עיר" className="h-12 min-w-0 flex-1 rounded-2xl border border-border bg-card px-3 text-[16px]" />
-            <button onClick={search} disabled={!!busy || q.trim().length < 2} className="grid h-12 w-12 place-items-center rounded-2xl border border-border" aria-label="חיפוש">
+              placeholder="רחוב ומספר, עיר" aria-label="כתובת או מקום" enterKeyHint="search" type="search" autoComplete="off" dir="auto"
+              className="h-12 min-w-0 flex-1 rounded-2xl border border-border bg-card px-3 text-[16px]" />
+            <button onClick={() => void search()} disabled={busy === "gps" || q.trim().length < 2} className="grid h-12 w-12 place-items-center rounded-2xl border border-border" aria-label="חיפוש">
               {busy === "search" ? <Loader2 className="h-5 w-5 animate-spin" /> : <Search className="h-5 w-5" />}
             </button>
           </div>
-          {found && found.length > 0 && (
-            <ul className="divide-y divide-border/60 rounded-2xl border border-border/70">
-              {found.map((f) => (
+          {isShortLink(q) && (
+            <p className="text-[13px] text-muted-foreground">קישור מקוצר לא נפתח מכאן. בגוגל מפות: לחיצה ארוכה על המקום, ולהעתיק את המספרים שמופיעים בחיפוש</p>
+          )}
+          {found && found.q === q.trim() && found.list.length === 0 && (
+            <p className="text-[13px] text-muted-foreground">לא נמצא. אפשר רחוב ומספר ועיר, שם מקום, גוש וחלקה, או נקודה מגוגל מפות</p>
+          )}
+          {found && found.list.length > 0 && q.trim().length >= 2 && !isShortLink(q) && (
+            <ul className="divide-y divide-border/60 rounded-2xl border border-border/70" aria-label="תוצאות">
+              {found.list.map((f) => (
                 <li key={f.text}>
                   <button className="flex min-h-12 w-full items-center gap-2 px-3 text-start text-sm"
-                    onClick={() => onPick({ at: f.at, radius, z, locatedBy: q === project.site_address ? "project_address" : "address", acc: null, query: f.text })}>
-                    <MapPin className="h-4 w-4 shrink-0 text-primary" /> {f.text}
+                    onClick={() => onPick({ at: f.at, radius, z, locatedBy: found.q === project.site_address?.trim() ? "project_address" : "address", acc: null, query: f.text })}>
+                    <MapPin className="h-4 w-4 shrink-0 text-primary" />
+                    <span className="min-w-0 flex-1 text-right" dir="auto">{f.text}</span>
+                    {f.note && <span className="shrink-0 text-xs text-muted-foreground">{f.note}</span>}
                   </button>
                 </li>
               ))}

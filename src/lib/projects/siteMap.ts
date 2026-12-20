@@ -71,9 +71,14 @@ function loadImage(src: string): Promise<HTMLImageElement> {
   });
 }
 
-/** The tiles under a box of global pixels at zoom `z`, drawn on one canvas. A tile govmap does not have stays grey. */
+/**
+ * The tiles under a box of global pixels at zoom `z`, drawn on one canvas. A tile govmap does not have stays grey.
+ * With `have` (a photo already drawn at the same zoom), what it covers is copied from it, and only the tiles that
+ * bring new ground are fetched.
+ */
 async function paint(z: number, x0: number, y0: number, width: number, height: number,
-  onProgress?: (done: number, total: number) => void): Promise<{ canvas: HTMLCanvasElement; missing: number; total: number }> {
+  onProgress?: (done: number, total: number) => void,
+  have?: { canvas: HTMLCanvasElement; x0: number; y0: number }): Promise<{ canvas: HTMLCanvasElement; missing: number; total: number }> {
   const x1 = x0 + width, y1 = y0 + height;
   const canvas = document.createElement("canvas");
   canvas.width = width;
@@ -81,10 +86,15 @@ async function paint(z: number, x0: number, y0: number, width: number, height: n
   const g = canvas.getContext("2d")!;
   g.fillStyle = "#d4d4d8";
   g.fillRect(0, 0, canvas.width, canvas.height);
+  if (have) g.drawImage(have.canvas, have.x0 - x0, have.y0 - y0);
+  // A tile is held when all of it that falls on the new photo is on the old one.
+  const held = (tx: number, ty: number) => !!have
+    && Math.max(tx * 256, x0) >= have.x0 && Math.max(ty * 256, y0) >= have.y0
+    && Math.min((tx + 1) * 256, x1) <= have.x0 + have.canvas.width && Math.min((ty + 1) * 256, y1) <= have.y0 + have.canvas.height;
 
   const list: [number, number, number][] = [];
   for (let tx = Math.floor(x0 / 256); tx <= Math.floor((x1 - 1) / 256); tx++)
-    for (let ty = Math.floor(y0 / 256); ty <= Math.floor((y1 - 1) / 256); ty++) list.push([z, tx, ty]);
+    for (let ty = Math.floor(y0 / 256); ty <= Math.floor((y1 - 1) / 256); ty++) if (!held(tx, ty)) list.push([z, tx, ty]);
 
   let done = 0, missing = 0;
   onProgress?.(0, list.length);
@@ -130,7 +140,24 @@ export async function fetchPhotoFrame(frame: PhotoFrame, onProgress?: (done: num
   return { ...p, frame };
 }
 
-/** Photo pixel -> WGS84 / ITM, for this photo's frame. */
+/**
+ * The same photo moved `d` of its pixels (the worker dragged it): the same zoom and size, round a new centre. How
+ * the place was found stays as it was.
+ */
+export function shiftedFrame(frame: PhotoFrame, d: Px): PhotoFrame {
+  const x0 = frame.x0 + d.x, y0 = frame.y0 + d.y;
+  const at = pxToWgs({ x: x0 + frame.width / 2, y: y0 + frame.height / 2 }, frame.z);
+  return { ...frame, x0, y0, mpp: metresPerPx(at.lat, frame.z), centre: { ...at, ...wgsToItm(at) } };
+}
+
+/** The photo on the frame `to` (moved, same zoom): what the photo already shows is kept, only the new ground is fetched. */
+export async function shiftPhoto(photo: Photo, to: PhotoFrame, onProgress?: (done: number, total: number) => void): Promise<Photo> {
+  const from = photo.frame;
+  const have = from.z === to.z ? { canvas: photo.canvas, x0: from.x0, y0: from.y0 } : undefined;
+  const p = await paint(to.z, to.x0, to.y0, to.width, to.height, onProgress, have);
+  return { ...p, frame: to };
+}
+
 /** One govmap tile, for the sharper layer drawn over the photo when the worker zooms in. */
 export interface Tile { z: number; x: number; y: number; img: HTMLImageElement | null }
 
@@ -170,6 +197,7 @@ export function sharpTiles(frame: Pick<PhotoFrame, "x0" | "y0" | "z" | "width" |
   return null;
 }
 
+/** Photo pixel -> WGS84 / ITM, for this photo's frame. */
 export function frameFns(frame: Pick<PhotoFrame, "x0" | "y0" | "z">) {
   const toWgs = (p: Px): LatLon => pxToWgs({ x: frame.x0 + p.x, y: frame.y0 + p.y }, frame.z);
   const toItm = (p: Px): Itm => wgsToItm(toWgs(p));

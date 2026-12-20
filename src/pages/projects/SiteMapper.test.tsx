@@ -12,7 +12,7 @@ import { frameFor } from "@/lib/projects/siteMap";
 
 const h = vi.hoisted(() => ({
   listFiles: vi.fn(), cancelFile: vi.fn(), localFiles: vi.fn(), forgetLocal: vi.fn(), openLink: vi.fn(),
-  addFileGetId: vi.fn(), fetchPhoto: vi.fn(), fetchPhotoFrame: vi.fn(), toast: Object.assign(vi.fn(), { error: vi.fn(), success: vi.fn(), message: vi.fn() }),
+  addFileGetId: vi.fn(), fetchPhoto: vi.fn(), fetchPhotoFrame: vi.fn(), shiftPhoto: vi.fn(), searchPlaces: vi.fn(), toast: Object.assign(vi.fn(), { error: vi.fn(), success: vi.fn(), message: vi.fn() }),
 }));
 
 vi.mock("@/lib/projects/api", () => ({ listFiles: h.listFiles, cancelFile: h.cancelFile, ProjectsError: class extends Error {} }));
@@ -23,13 +23,13 @@ vi.mock("sonner", () => ({ toast: h.toast }));
 vi.mock("@/lib/projects/siteDraw", () => ({ drawMarks: () => undefined }));
 vi.mock("@/lib/projects/siteMap", async (orig) => ({
   ...(await orig<typeof import("@/lib/projects/siteMap")>()),
-  fetchPhoto: h.fetchPhoto, fetchPhotoFrame: h.fetchPhotoFrame,
+  fetchPhoto: h.fetchPhoto, fetchPhotoFrame: h.fetchPhotoFrame, shiftPhoto: h.shiftPhoto, searchPlaces: h.searchPlaces,
   myPlace: async () => ({ at: { lat: 31.94, lon: 34.83 }, accuracy: 8 }),
 }));
 // The board itself has its own tests. Here it only shows what it was given and passes the three presses on.
 vi.mock("./SiteBoard", () => ({
   SiteBoard: (p: { marks: Mark[]; setMarks: (m: Mark[]) => void; onBack: () => void; onSave: () => Promise<void>; photo: { frame: PhotoFrame };
-    onRange: (m: number) => void; ranging: boolean }) => (
+    onRange: (m: number) => void; onShift: (d: { x: number; y: number }) => void; ranging: boolean }) => (
     <div>
       <p data-testid="board">{p.marks.map((m) => m.kind).join(",") || "ריק"}</p>
       <p data-testid="frame">{p.photo.frame.x0}/{p.photo.frame.y0}/{p.photo.frame.z}</p>
@@ -38,6 +38,8 @@ vi.mock("./SiteBoard", () => ({
       <button onClick={() => p.onRange(300)}>300 מ' מסביב</button>
       <button onClick={() => p.onRange(75)}>75 מ' מסביב</button>
       <button onClick={() => p.onRange(150)}>150 מ' מסביב</button>
+      <button onClick={() => p.onShift({ x: 200, y: 50 })}>גרירה שמאלה</button>
+      <button onClick={() => p.onShift({ x: -200, y: 0 })}>גרירה ימינה</button>
       <button onClick={() => p.setMarks([...p.marks, { id: "far", kind: "exit", px: [{ x: 5, y: 5 }] }])}>יציאה בקצה</button>
       <button onClick={() => p.setMarks([...p.marks, { id: `n${p.marks.length}`, kind: "exit", px: [{ x: 300, y: 100 }], text: "2" }])}>עוד יציאה</button>
       <button onClick={() => p.setMarks([])}>מחיקת הכל</button>
@@ -102,6 +104,7 @@ beforeEach(() => {
   h.fetchPhotoFrame.mockImplementation(async (f: PhotoFrame) => photo(f));
   // A photo by place and reach: its frame is the real one for that reach.
   h.fetchPhoto.mockImplementation(async (at: { lat: number; lon: number }, r: number, z: number) => photo({ ...frame, ...frameFor(at, r, z) }));
+  h.shiftPhoto.mockImplementation(async (_from: unknown, to: PhotoFrame) => ({ ...photo(to), total: 4 }));
   h.listFiles.mockResolvedValue([aerial, picture, json]);
   h.localFiles.mockResolvedValue([onPhone("j1", bytes([contour]))]);
   h.forgetLocal.mockResolvedValue(undefined);
@@ -221,6 +224,119 @@ describe("going back to a map that was saved", () => {
 });
 
 // Owner, 20.12.2026: "sometimes I do not know what distance I want": it is changed on the photo, marks kept.
+describe("finding the place by address", () => {
+  // govmap lists Herzl 13 and 17 but not 15: it answers 15 with the street's middle.
+  const HERE = { lat: 32.0625, lon: 34.7705 };
+  beforeEach(() => {
+    h.listFiles.mockResolvedValue([]);
+    h.searchPlaces.mockImplementation(async (q: string) => {
+      const n = /^הרצל (\d+) תל אביב$/.exec(q)?.[1];
+      if (n === "13" || n === "17") return [{ text: `הרצל ${n} תל אביב`, type: "address", at: { ...HERE, lat: HERE.lat + Number(n) * 1e-5 } }];
+      if (n) return [{ text: "הרצל תל אביב", type: "street", at: { lat: 32.07, lon: 34.77 } }];
+      return [];
+    });
+  });
+
+  it("answers while typing; a missing house offers the nearest ones, and the street's middle says what it is", async () => {
+    open();
+    const box = await screen.findByRole("searchbox", { name: "כתובת או מקום" });
+    fireEvent.change(box, { target: { value: "הרצל 15 תל אביב" } });
+    const list = await screen.findByRole("list", { name: "תוצאות" }, { timeout: 3000 });
+    expect([...list.querySelectorAll("button")].map((b) => b.textContent)).toEqual([
+      "הרצל 13 תל אביבקרוב ל-15", "הרצל 17 תל אביבקרוב ל-15", "הרצל תל אביבאמצע הרחוב",
+    ]);
+    fireEvent.click(screen.getByText("הרצל 13 תל אביב"));
+    await screen.findByTestId("board");
+    expect(h.fetchPhoto.mock.calls[0].slice(0, 3)).toEqual([{ ...HERE, lat: HERE.lat + 13e-5 }, 150, 19]);
+    expect(h.fetchPhoto.mock.calls[0].slice(4)).toEqual(["address", null, "הרצל 13 תל אביב"]);
+  });
+
+  it("a point pasted from Google Maps opens there, with no search", async () => {
+    open();
+    const box = await screen.findByRole("searchbox", { name: "כתובת או מקום" });
+    fireEvent.change(box, { target: { value: "32.0853, 34.7818" } });
+    fireEvent.keyDown(box, { key: "Enter" });
+    fireEvent.click(await screen.findByText("32.08530, 34.78180"));
+    await screen.findByTestId("board");
+    expect(h.fetchPhoto.mock.calls[0][0]).toEqual({ lat: 32.0853, lon: 34.7818 });
+    expect(h.searchPlaces).not.toHaveBeenCalled();
+  });
+
+  it("a short link says how to get the point instead; nothing found says what can be typed", async () => {
+    open();
+    const box = await screen.findByRole("searchbox", { name: "כתובת או מקום" });
+    fireEvent.change(box, { target: { value: "https://maps.app.goo.gl/AbC123" } });
+    expect(screen.getByText(/קישור מקוצר לא נפתח מכאן/)).toBeTruthy();
+    fireEvent.change(box, { target: { value: "מקום שאין" } });
+    fireEvent.keyDown(box, { key: "Enter" });
+    expect(await screen.findByText(/^לא נמצא\./)).toBeTruthy();
+    expect(h.toast.message).not.toHaveBeenCalled();
+  });
+});
+
+describe("the photo dragged a little, when it opened off the place", () => {
+  it("comes again moved, keeping what it showed, and every mark stays on its spot on the ground", async () => {
+    h.listFiles.mockResolvedValue([]);
+    open();
+    fireEvent.click(await screen.findByText("המיקום שלי עכשיו"));
+    await screen.findByTestId("board");
+    fireEvent.click(screen.getByText("עוד יציאה")); // at 300,100
+    fireEvent.click(screen.getByText("גרירה שמאלה"));
+    await waitFor(() => expect(screen.getByTestId("frame")).toHaveTextContent(`${frame.x0 + 200}/${frame.y0 + 50}/19`));
+    expect(screen.getByTestId("first-point")).toHaveTextContent("100,50");
+    const [from, to] = h.shiftPhoto.mock.calls[0] as [{ frame: PhotoFrame }, PhotoFrame];
+    expect(from.frame.x0).toBe(frame.x0);
+    expect([to.width, to.height, to.z]).toEqual([frame.width, frame.height, 19]);
+    expect(to.centre.lon).toBeGreaterThan(AT.lon); // further east
+    expect(to.centre.lat).toBeLessThan(AT.lat); // further south
+    expect(h.fetchPhoto).toHaveBeenCalledTimes(1); // only the first photo was fetched whole
+
+    fireEvent.click(screen.getByText("שמירה"));
+    await waitFor(() => expect(onSaved).toHaveBeenCalled());
+    expect(added().map((f) => f.role)).toEqual(["aerial", "markup_png", "markup_json"]);
+  });
+
+  it("moves only as far as keeps every mark on the photo, and says why it stopped", async () => {
+    h.listFiles.mockResolvedValue([]);
+    open();
+    fireEvent.click(await screen.findByText("המיקום שלי עכשיו"));
+    await screen.findByTestId("board");
+    fireEvent.click(screen.getByText("יציאה בקצה")); // at 5,5: the photo cannot go further east or south
+    fireEvent.click(screen.getByText("גרירה שמאלה"));
+    expect(h.toast.message).toHaveBeenCalledWith("יש סימונים בצד השני של התצלום. כדי לראות עוד, אפשר להרחיב את המרחק");
+    expect(h.shiftPhoto).not.toHaveBeenCalled();
+    // The other way there is room.
+    fireEvent.click(screen.getByText("גרירה ימינה"));
+    await waitFor(() => expect(screen.getByTestId("frame")).toHaveTextContent(`${frame.x0 - 200}/${frame.y0}/19`));
+    expect(screen.getByTestId("first-point")).toHaveTextContent("205,5");
+  });
+
+  it("on a saved map: the moved photo becomes the map's photo, and the old one goes", async () => {
+    open();
+    await screen.findByTestId("board");
+    fireEvent.click(screen.getByText("גרירה ימינה"));
+    await waitFor(() => expect(screen.getByTestId("frame")).toHaveTextContent(`${frame.x0 - 200}/${frame.y0}/19`));
+    expect(JSON.parse(localStorage.getItem("shemer-sitemap-draft-p")!)).toMatchObject({ from: "a1", moved: true });
+    fireEvent.click(screen.getByText("שמירה"));
+    await waitFor(() => expect(onSaved).toHaveBeenCalled());
+    expect(added().map((f) => [f.role, f.version ?? null])).toEqual([["aerial", null], ["markup_png", 1], ["markup_json", 1]]);
+    expect(h.cancelFile.mock.calls.map((c) => c[0])).toEqual(["j1", "m1", "a1"]);
+  });
+
+  it("a moved photo that does not arrive changes nothing", async () => {
+    h.listFiles.mockResolvedValue([]);
+    open();
+    fireEvent.click(await screen.findByText("המיקום שלי עכשיו"));
+    await screen.findByTestId("board");
+    fireEvent.click(screen.getByText("עוד יציאה"));
+    h.shiftPhoto.mockRejectedValueOnce(new Error("אין קליטה"));
+    fireEvent.click(screen.getByText("גרירה שמאלה"));
+    await waitFor(() => expect(h.toast.error).toHaveBeenCalledWith(expect.stringMatching(/^לא הצלחתי להביא תצלום/)));
+    expect(screen.getByTestId("frame")).toHaveTextContent(`${frame.x0}/${frame.y0}/19`);
+    expect(screen.getByTestId("first-point")).toHaveTextContent("300,100");
+  });
+});
+
 describe("how far the photo reaches, changed on the photo", () => {
   const wide = frameFor(AT, 300, 18);
 
