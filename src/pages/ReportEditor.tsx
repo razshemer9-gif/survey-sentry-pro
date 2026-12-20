@@ -349,11 +349,14 @@ export default function ReportEditor() {
     return () => { cancelled = true; unsubscribe(); };
   }, [id]);
 
-  // Pre-crop cover photo so the off-screen PDF element always has the correct size
+  // Pre-crop the cover photo to the band it prints in: 794×400 on the banner
+  // layouts, at twice that so it stays sharp in the PDF. It was 698×400 and
+  // printed 794 wide: stretched and soft. The printable crops to its band
+  // as well (a background, cover), so a narrower band takes its centre.
   useEffect(() => {
     const src = report?.coverPhoto;
     if (!src) { setCroppedCoverPhoto(null); return; }
-    cropImageDataUrl(src, 698, 400).then(setCroppedCoverPhoto);
+    cropImageDataUrl(src, 1588, 800).then(setCroppedCoverPhoto);
   }, [report?.coverPhoto]);
 
   useEffect(() => {

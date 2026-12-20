@@ -10,7 +10,7 @@ or dates, Heebo on every page.
 
 | # | Types | What | Severity | Where |
 |---|---|---|---|---|
-| 1 | accessibility, general_safety (shared cover) | Cover photo stretched: fixed 400px height, full width, no fit. ~14% in real use (editor crops 698×400, printed 794 wide), worse for other shapes; also upscaled, so soft. | high | `PrintableReport.tsx:3157-3163`, crop size `ReportEditor.tsx:356` |
+| 1 ✅ | accessibility, general_safety (shared cover) | **Fixed 20.12:** cover drawn as a background, cropped to its band; editor crops at 1588×800. Was: cover photo stretched: fixed 400px height, full width, no fit. ~14% in real use (editor crops 698×400, printed 794 wide), worse for other shapes; also upscaled, so soft. | high | `PrintableReport.tsx:3157-3163`, crop size `ReportEditor.tsx:356` |
 | 2 | education, form 8, welfare, bus stop, safety controller, element stability, risk | Table column headers print only on the first page of a table; continuation pages open on bare rows. | medium | header rows at `PrintableReport.tsx:2932`, `:1002`, `:2598`, `:1848`, `:2180`, `:1159`, `:2294`; the engine has no repeat |
 | 3 | accessibility, general_safety | On every continuation page a square full-width rule is drawn over the first rounded card / priority band (orange-yellow bar on priority bands). | medium | `pdf-slices.ts:328-329` (`atHead`), drawn at `pdf-generate.ts:522-527` |
 | 4 | welfare | State emblem in the ministry footer has black triangles in its bottom corners (PNG with no transparency) and is soft. | medium | asset `welfare-logos.ts:7` |
@@ -21,8 +21,7 @@ or dates, Heebo on every page.
 
 ## Questions for the owner
 
-- Footer email on element stability, bus stop, Ronit and playground: `Info@shemerl.co.il`, next to
-  `www.shemersafety.co.il` (`src/lib/element-stability.ts:40`). Is the address right?
+- ~~Footer email `Info@shemerl.co.il`~~: correct (owner, 20.12.2026).
 - Safety controller prints nothing in "מצב" for not-applicable and pending (by design, tested);
   should it say "לא רלוונטי" like bus stop?
 - Element stability: the heading "המתקנים נמצאו יציבים" follows a switch, not the rows, so it can

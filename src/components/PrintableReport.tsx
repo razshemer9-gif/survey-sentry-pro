@@ -3153,13 +3153,24 @@ export const PrintableReport = forwardRef<HTMLDivElement, Props>(({ report: full
             color: "#0f172a",
           }}
         >
+          {/* The cover photo fills its band and is cropped to it, centred —
+              never stretched. It was an <img> sized to the band, which pulled
+              any photo to the band's proportions (14% too wide on the banner
+              layouts, far worse for an uncropped or upright photo). A
+              background, because html2canvas does not draw object-fit. */}
           {report.coverPhoto && (
-            <img
-              src={report.coverPhoto}
-              alt="cover"
-              width={698}
-              height={400}
-              style={{ width: "100%", height: 400, display: "block" }}
+            <div
+              role="img"
+              aria-label="תמונת שער"
+              data-cover-photo=""
+              style={{
+                width: "100%",
+                height: 400,
+                backgroundImage: `url("${report.coverPhoto}")`,
+                backgroundSize: "cover",
+                backgroundPosition: "center",
+                backgroundRepeat: "no-repeat",
+              }}
             />
           )}
           <div data-pdf-no-break="" style={{
