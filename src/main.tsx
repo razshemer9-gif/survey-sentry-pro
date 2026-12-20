@@ -17,8 +17,7 @@ if (!supabaseConfig.ok) {
   // reports list, never on הגדרות. See lib/cold-start.ts.
   applyColdStart();
 
-  // Before the first paint, so the page never flashes the wrong theme: the
-  // phone's own setting, unless the consultant has chosen. See lib/theme.ts.
+  // Before the first paint: the app is light only. See lib/theme.ts.
   startTheme();
 
   // A phone keeps a page added to its Home Screen for a long time, so a

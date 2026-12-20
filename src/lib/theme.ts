@@ -80,16 +80,10 @@ export function applyTheme(theme: Theme): void {
 }
 
 /**
- * Applies the current theme and keeps following the phone until the
- * consultant makes a choice. Returns a function that stops listening.
+ * The app is light only. The office asked for the dark option to go, so the
+ * phone's setting and any choice saved by the old toggle are both ignored.
  */
 export function startTheme(): () => void {
-  const sync = () => applyTheme(resolveTheme(readPreference(), systemPrefersDark()));
-  sync();
-
-  if (typeof window === "undefined" || typeof window.matchMedia !== "function") return () => {};
-  const media = window.matchMedia("(prefers-color-scheme: dark)");
-  const onChange = () => { if (readPreference() === "system") sync(); };
-  media.addEventListener?.("change", onChange);
-  return () => media.removeEventListener?.("change", onChange);
+  applyTheme("light");
+  return () => {};
 }
