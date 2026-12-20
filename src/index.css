@@ -1578,3 +1578,32 @@ h1 + .home-cta .home-cta-row > span[aria-hidden] {
   }
   .eng-ui :is(.brand-gradient, .hero-gradient) { background: hsl(var(--header-bg)); }
 }
+
+/*
+ * The bar at the top of the inner screens, in the same light as Home and
+ * the two report lists (20.12.2026). It was a dark smoked bar on settings,
+ * hours, standards, users and projects, and nothing at all on the three
+ * main screens: the app read as two apps. Now every screen opens the same
+ * way: its name in large type on the page, the way back beside it, and its
+ * controls as plain raised buttons. The report editor keeps its own bar.
+ */
+.page-header .ds-page-title {
+  font-size: 22px;
+  font-weight: 800;
+  letter-spacing: -0.01em;
+}
+.page-header .toolbar-action,
+.page-header .toolbar-action-primary {
+  border: 1px solid var(--home-surface-border);
+  background: var(--home-surface);
+  color: hsl(var(--foreground));
+  box-shadow: 0 1px 3px hsl(217 40% 20% / 0.12);
+}
+.page-header .toolbar-action:hover,
+.page-header .toolbar-action-primary:hover {
+  background: var(--home-field);
+}
+.page-header .toolbar-action:focus-visible {
+  outline: 2px solid var(--home-cta-top);
+  outline-offset: 2px;
+}

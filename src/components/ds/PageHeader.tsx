@@ -19,7 +19,7 @@ export function PageHeader({ title, subtitle, onBack, backLabel = "חזרה", ac
   className?: string;
 }) {
   return (
-    <header className={cn("brand-gradient page-header safe-top px-4 pb-3 text-white", className)}>
+    <header className={cn("page-header safe-top px-4 pb-1 pt-4 text-foreground", className)}>
       <div className="flex min-h-10 flex-wrap items-center gap-x-3 gap-y-2 pt-1">
         {onBack && (
           <button
@@ -34,7 +34,7 @@ export function PageHeader({ title, subtitle, onBack, backLabel = "חזרה", ac
         {actions && <div className="ms-auto flex shrink-0 items-center gap-2">{actions}</div>}
       </div>
       {subtitle && (
-        <p className={cn("mt-1 text-xs tabular-nums text-white/70", onBack && "ps-[3.25rem]")}>{subtitle}</p>
+        <p className={cn("mt-1 text-[13px] tabular-nums text-[var(--home-muted)]", onBack && "ps-[3.25rem]")}>{subtitle}</p>
       )}
     </header>
   );
@@ -42,7 +42,7 @@ export function PageHeader({ title, subtitle, onBack, backLabel = "חזרה", ac
 
 /**
  * A shortcut in the page bar to another screen: an icon and a name, drawn
- * like every other control in the bar (white outline on the dark bar). It
+ * like every other control in the bar. It
  * had a colour of its own, amber and green, which made the bar the loudest
  * thing on the screen and looked like a warning and a confirmation. When
  * the bar is too narrow for the name and the shortcuts together, the
