@@ -10,7 +10,8 @@
     "lint": "eslint .",
     "preview": "vite preview",
     "test": "vitest run",
-    "test:watch": "vitest"
+    "test:watch": "vitest",
+    "qa:pdf": "vite --config qa/pdf/vite.config.ts --mode test"
   },
   "dependencies": {
     "@hookform/resolvers": "^3.10.0",
