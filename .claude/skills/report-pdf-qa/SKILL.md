@@ -35,6 +35,10 @@ Options in the address:
 When the title of the tab ends in "הסתיים", `window.__pdfQa.results` holds, per type:
 pages, file size (KB), time (ms) and an error if the type failed.
 
+Every page is also saved as `qa/pdf/out/<type>/page-NN.jpg` (not committed). Read them
+as images to review; for a full review, split the types among a few subagents, each
+reading its own folders, so the Browser pane is not shared.
+
 ## 2. Compare with the last good run
 
 `qa/pdf/baseline.md` holds pages and size per type from the last approved run. A

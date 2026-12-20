@@ -142,6 +142,10 @@ async function draw(type: SurveyType, label: string, out: HTMLElement): Promise<
       fig.innerHTML = `<img alt="עמוד ${i + 1}" src="${src}"><figcaption>עמוד ${i + 1} מתוך ${pages.length}</figcaption>`;
       pagesBox.appendChild(fig);
     });
+    // Each page also to qa/pdf/out/<type>/, through the check page's server.
+    for (let i = 0; i < pages.length; i++) {
+      await fetch("/__save", { method: "POST", body: JSON.stringify({ type, page: i + 1, dataUrl: pages[i] }) }).catch(() => {});
+    }
     const res = { type, label, pages: pages.length, fileKb: Math.round(file.size / 1024), ms: Math.round(performance.now() - started) };
     status.textContent = `${res.pages} עמודים · ${res.fileKb} KB · ${(res.ms / 1000).toFixed(1)} שניות`;
     return res;
