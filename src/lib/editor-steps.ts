@@ -39,6 +39,7 @@ export const EDITOR_STEPS: Record<SurveyType, StepNames> = {
   accessibility_form_8b: { findings: null, closing: "חוות הדעת" },
   construction_ronit_farm: { findings: null, closing: "הבדיקה" },
   playground_1498: { findings: null, closing: "הבדיקה" },
+  police_annex_a: { findings: null, closing: "האישור" },
   // Short enough to stay one page.
   accessibility_form_8_event: { findings: null, closing: null },
 };

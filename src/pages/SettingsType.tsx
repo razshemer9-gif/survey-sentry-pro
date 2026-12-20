@@ -12,6 +12,7 @@ import { useSettings } from "@/hooks/use-settings";
 import { hasSettingsScreen, LICENSE_TYPES, SETTINGS_TYPES, labelForType, settingsSourceType, usesCredentials } from "@/lib/settings-types";
 import { ELEMENT_STABILITY_DEFAULT_TERMS } from "@/lib/element-stability";
 import { RONIT_PROFESSIONS, RONIT_REGISTRIES, ronitConsultant } from "@/lib/ronit-farm";
+import { POLICE_PROFESSIONS } from "@/lib/police-annex";
 import { BUS_STOP_DEFAULT_REGULATION, BUS_STOP_DEFAULT_REQUIREMENTS, BusStopRequirement } from "@/lib/bus-stop";
 import { SurveyReportFormat, SurveyType } from "@/lib/types";
 
@@ -308,6 +309,57 @@ export default function SettingsType() {
             <Hint>שם הבודק נלקח מפרטי העובד בהגדרות. החותמת שלמעלה מודפסת בסוף התעודה, ליד השם וה-מ.ר.</Hint>
           </>
         )}
+
+        {/* נספח א' משטרה: section ה' of the form, as this person signs it. */}
+        {id === "police_annex_a" && (() => {
+          const yesNo = [{ value: "yes", label: "כן" }, { value: "no", label: "לא" }, { value: "none", label: "לא לסמן" }] as const;
+          return (
+            <>
+              <Hint>השם ומספר תעודת הזהות נלקחים מפרטי העובד בהגדרות. החותמת שלמעלה מודפסת בסעיף ז' של הנספח.</Hint>
+              <Section title="פרטי מהנדס / אדריכל / הנדסאי / ממונה" bodyClassName="space-y-3">
+                <ChoiceGroup
+                  layout="wrap"
+                  label="מקצוע"
+                  value={fmt.policeProfession ?? "none"}
+                  onChange={(v) => v && upd({ policeProfession: v === "none" ? undefined : v })}
+                  options={[...POLICE_PROFESSIONS.map((p) => ({ value: p, label: p })), { value: "none", label: "לא לסמן" }]}
+                />
+                <Input
+                  value={fmt.policeTraining ?? ""}
+                  onChange={(e) => upd({ policeTraining: e.target.value || undefined })}
+                  placeholder="הכשרה רלבנטית — לדוגמה: הנדסאי בניין - הנדסת מבנים"
+                />
+                <ChoiceGroup
+                  label="רשום בפנקס המהנדסים והאדריכלים"
+                  value={fmt.policeEngineersRegistered ?? "none"}
+                  onChange={(v) => v && upd({ policeEngineersRegistered: v === "none" ? undefined : v })}
+                  options={yesNo}
+                />
+                <ChoiceGroup
+                  label="רשום בפנקס ההנדסאים"
+                  value={fmt.policeTechniciansRegistered ?? "none"}
+                  onChange={(v) => v && upd({ policeTechniciansRegistered: v === "none" ? undefined : v })}
+                  options={yesNo}
+                />
+              </Section>
+              <Section title="כפי שיודפס בנספח" flush>
+                <Row label="מס' רישום / רשוי">
+                  <RowInput value={fmt.policeRegistration ?? ""} onChange={(v) => upd({ policeRegistration: v || undefined })} dir="ltr" placeholder="47025007" />
+                </Row>
+                <Row label="כתובת">
+                  <RowInput value={fmt.policeAddress ?? ""} onChange={(v) => upd({ policeAddress: v || undefined })} placeholder={settings.address || "הכתובת מפרטי העובד"} />
+                </Row>
+                <Row label="טלפון">
+                  <RowInput value={fmt.policePhone ?? ""} onChange={(v) => upd({ policePhone: v || undefined })} dir="ltr" placeholder={settings.phone || ""} />
+                </Row>
+                <Row label="טלפון סלולארי">
+                  <RowInput value={fmt.policeMobile ?? ""} onChange={(v) => upd({ policeMobile: v || undefined })} dir="ltr" />
+                </Row>
+              </Section>
+              <Hint>כתובת וטלפון ריקים — יודפסו הכתובת והטלפון מפרטי העובד.</Hint>
+            </>
+          );
+        })()}
 
         {/* קונסטרוקציה- חוות רונית: what "פרטי יועץ בטיחות" asks beyond the
             person's own name, identity number and mobile. */}

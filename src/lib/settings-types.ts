@@ -19,6 +19,7 @@ export const SETTINGS_TYPES: { id: SurveyType; label: string }[] = [
   { id: "bus_stop_accessibility", label: "תחנות אוטובוס" },
   { id: "safety_controller",    label: "בקר בטיחות" },
   { id: "playground_1498",      label: "מתקן משחקים- ת״י 1498" },
+  { id: "police_annex_a",       label: "נספח א' משטרה" },
 ];
 
 /**
@@ -66,6 +67,9 @@ export const COMPANY_TEMPLATE_TYPES: readonly SurveyType[] = [
   // The certificate prints "בודק מוסמך" and the inspector's מ.ר, set on its
   // own settings section.
   "playground_1498",
+  // The police's annex asks for a profession, a training and registers of
+  // its own, on its own settings section.
+  "police_annex_a",
 ];
 
 /** Whether this type's settings ask for, and its report prints, the role /
@@ -163,6 +167,12 @@ export function typeFacts(settings: ConsultantSettings | null, shown: SurveyType
     facts.push(
       { label: "מקצוע", value: fmt?.ronitProfession },
       { label: "פנקס", value: fmt?.ronitRegistry },
+    );
+  }
+  if (type === "police_annex_a") {
+    facts.push(
+      { label: "מקצוע", value: fmt?.policeProfession },
+      { label: "מס' רישום", value: fmt?.policeRegistration },
     );
   }
   if (type === "element_stability") {
