@@ -162,16 +162,19 @@ async function draw(type: SurveyType, label: string, out: HTMLElement): Promise<
 
 const style = document.createElement("style");
 style.textContent = `
-  body { margin: 0; padding: 24px; background: #e9edf2; font-family: system-ui, sans-serif; color: #1b2330; }
-  h1 { font-size: 22px; margin: 0 0 4px; }
-  section { margin: 32px 0; }
-  section.failed h2 { color: #b42318; }
-  h2 { font-size: 18px; margin: 0; } h2 small { font-weight: 400; color: #5b6575; }
-  .status { margin: 4px 0 12px; color: #5b6575; }
-  .pages { display: flex; flex-wrap: wrap; gap: 16px; }
-  figure { margin: 0; width: 420px; }
-  figure img { width: 100%; display: block; background: #fff; box-shadow: 0 1px 3px rgba(0,0,0,.2); }
-  figcaption { font-size: 12px; color: #5b6575; margin-top: 4px; text-align: center; }
+  /* Only under #qa: the report is drawn on this same page, and a rule for
+     section, h2 or figure would reach into it and move its pages. */
+  body { margin: 0; background: #e9edf2; }
+  #qa { padding: 24px; font-family: system-ui, sans-serif; color: #1b2330; }
+  #qa > h1 { font-size: 22px; margin: 0 0 4px; }
+  #qa > section { margin: 32px 0; }
+  #qa > section.failed h2 { color: #b42318; }
+  #qa > section > h2 { font-size: 18px; margin: 0; } #qa > section > h2 small { font-weight: 400; color: #5b6575; }
+  #qa .status { margin: 4px 0 12px; color: #5b6575; }
+  #qa .pages { display: flex; flex-wrap: wrap; gap: 16px; }
+  #qa .pages > figure { margin: 0; width: 420px; }
+  #qa .pages > figure img { width: 100%; display: block; background: #fff; box-shadow: 0 1px 3px rgba(0,0,0,.2); }
+  #qa .pages > figure figcaption { font-size: 12px; color: #5b6575; margin-top: 4px; text-align: center; }
 `;
 document.head.appendChild(style);
 
@@ -179,6 +182,7 @@ const host = document.getElementById("qa")!;
 host.innerHTML = `<h1>בדיקת דוחות PDF</h1><p>דוחות לדוגמה, מודפסים בקוד של האפליקציה. כל תמונה היא עמוד כפי שהוא נכנס לקובץ.</p>`;
 window.__pdfQa = { done: false, results: [] };
 (async () => {
+  await document.fonts.ready;
   const types = SURVEY_TYPES.filter((t) => !onlyType || t.id === onlyType);
   for (const t of types) window.__pdfQa!.results.push(await draw(t.id, t.label, host));
   window.__pdfQa!.done = true;
