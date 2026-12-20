@@ -132,8 +132,8 @@ export default function Settings() {
         backLabel={forUserId ? "חזרה למשתמשים" : "חזרה למסך הבית"}
         actions={!forUserId && isOwner && (
           <>
-            <HeaderLink onClick={() => navigate("/standards")} icon={BookOpen} tone="amber">מאגר ממצאים</HeaderLink>
-            <HeaderLink onClick={() => navigate("/admin/users")} icon={Users} tone="emerald">משתמשים</HeaderLink>
+            <HeaderLink onClick={() => navigate("/standards")} icon={BookOpen}>מאגר ממצאים</HeaderLink>
+            <HeaderLink onClick={() => navigate("/admin/users")} icon={Users}>משתמשים</HeaderLink>
           </>
         )}
       />

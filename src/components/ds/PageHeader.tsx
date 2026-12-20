@@ -20,7 +20,7 @@ export function PageHeader({ title, subtitle, onBack, backLabel = "חזרה", ac
 }) {
   return (
     <header className={cn("brand-gradient page-header safe-top px-4 pb-3 text-white", className)}>
-      <div className="flex min-h-10 items-center gap-3 pt-1">
+      <div className="flex min-h-10 flex-wrap items-center gap-x-3 gap-y-2 pt-1">
         {onBack && (
           <button
             onClick={onBack}
@@ -30,8 +30,8 @@ export function PageHeader({ title, subtitle, onBack, backLabel = "חזרה", ac
             <ArrowRight className="h-5 w-5" />
           </button>
         )}
-        <h1 className="ds-page-title min-w-0 flex-1 truncate">{title}</h1>
-        {actions && <div className="flex shrink-0 items-center gap-2">{actions}</div>}
+        <h1 className="ds-page-title min-w-[7rem] flex-1 truncate">{title}</h1>
+        {actions && <div className="ms-auto flex shrink-0 items-center gap-2">{actions}</div>}
       </div>
       {subtitle && (
         <p className={cn("mt-1 text-xs tabular-nums text-white/70", onBack && "ps-[3.25rem]")}>{subtitle}</p>
@@ -41,28 +41,28 @@ export function PageHeader({ title, subtitle, onBack, backLabel = "חזרה", ac
 }
 
 /**
- * A shortcut in the page bar to another screen: a colour of its own and a
- * name, so it reads as a place to go. On the narrowest phones the name gives
- * way and the icon stays.
+ * A shortcut in the page bar to another screen: an icon and a name, drawn
+ * like every other control in the bar (white outline on the dark bar). It
+ * had a colour of its own, amber and green, which made the bar the loudest
+ * thing on the screen and looked like a warning and a confirmation. When
+ * the bar is too narrow for the name and the shortcuts together, the
+ * shortcuts move to a line of their own under the name.
  */
-export function HeaderLink({ onClick, icon: Icon, children, tone }: {
+export function HeaderLink({ onClick, icon: Icon, children }: {
   onClick: () => void;
   icon: React.ComponentType<{ className?: string }>;
   children: React.ReactNode;
-  tone: "amber" | "emerald";
+  /** No longer used: every shortcut looks the same. */
+  tone?: "amber" | "emerald";
 }) {
   return (
     <button
       type="button"
       onClick={onClick}
-      title={typeof children === "string" ? children : undefined}
-      className={cn(
-        "flex h-10 items-center gap-1.5 rounded-md px-3 text-[13px] font-bold shadow-sm transition active:scale-95",
-        tone === "amber" ? "bg-amber-400 text-slate-900 hover:bg-amber-300" : "bg-emerald-500 text-white hover:bg-emerald-400",
-      )}
+      className="toolbar-action flex h-10 items-center gap-1.5 rounded-full px-3.5 text-[13px] font-semibold transition active:scale-95"
     >
       <Icon className="h-4 w-4 shrink-0" />
-      <span className="max-[359px]:sr-only">{children}</span>
+      <span>{children}</span>
     </button>
   );
 }
