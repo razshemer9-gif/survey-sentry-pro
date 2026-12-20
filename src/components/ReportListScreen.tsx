@@ -13,6 +13,7 @@ import { importWithReload } from "@/lib/dynamic-import";
 import { canShareFiles } from "@/lib/pdf";
 import { reportIdentitySync } from "@/lib/report-identity";
 import { loadSettingsForReports } from "@/lib/report-author-settings";
+import { loadEduSigner, signedByOwner, withEduSigner } from "@/lib/edu-signer";
 import { Button } from "@/components/ui/button";
 import {
   Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle,
@@ -188,7 +189,14 @@ export function ReportListScreen({
       const settingsOf = user
         ? await loadSettingsForReports(fetched, user.id, role, loadOr)
         : new Map<string, { accountId: string; settings: ConsultantSettings }>();
-      const settingsFor = (r: SurveyReport) => settingsOf.get(r.id)?.settings ?? { ...DEFAULT_SETTINGS };
+      // A מוס"ח report prints the owner's name and stamp — see lib/edu-signer.
+      const eduSigner = fetched.some(signedByOwner) ? await loadEduSigner(20_000) : null;
+      if (fetched.some(signedByOwner) && !eduSigner) {
+        toast.error("פרטי החותם של מוס\"ח (יוסי) לא נטענו — בדוק חיבור לאינטרנט ונסה שוב. הדוחות לא הופקו.");
+        return;
+      }
+      const settingsFor = (r: SurveyReport) =>
+        withEduSigner(r, settingsOf.get(r.id)?.settings ?? { ...DEFAULT_SETTINGS }, eduSigner);
       const noSettings = fetched.filter((r) => unsigned.has(settingsOf.get(r.id)?.accountId ?? ""));
       if (noSettings.length > 0) {
         toast.error("ההגדרות (שם הבודק והחותמת) לא נטענו — בדוק חיבור לאינטרנט ונסה שוב. הדוחות לא הופקו.");
