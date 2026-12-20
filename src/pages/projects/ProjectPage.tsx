@@ -37,7 +37,7 @@ import { isBusiness } from "@/lib/projects/businessForm";
 import { CardLink, HeaderMenu, HubCard, MapButton, MissingBox, RowList, Sheets, useSheet, type MenuItem, type Row } from "./ProjectLayout";
 import { CTA, errorText, Problem, QUIET, SEND, Spinner, useProjectsAccess } from "./shared";
 import { SiteMapper } from "./SiteMapper";
-import { savedMaps } from "@/lib/projects/siteSaved";
+import { savedText } from "@/lib/projects/siteSaved";
 
 export default function ProjectPage() {
   const { id = "" } = useParams();
@@ -96,7 +96,7 @@ export default function ProjectPage() {
   const filesPanel = (
     <>
       <SendToOffice project={p} files={fileList} onChanged={refresh} />
-      {canAddFiles && <MapButton onClick={() => setMap({})} saved={savedMaps(fileList).length > 0} />}
+      {canAddFiles && <MapButton onClick={() => setMap({})} saved={savedText(fileList)} />}
       <BaseSection project={p} files={fileList} canAdd={canAddFiles} onChanged={refresh} onOpenMap={(resume) => setMap({ resume })} />
       <InstructionsSection project={p} files={fileList} canAdd={canAddFiles} canEditText={canEdit} onChanged={refresh} onTextDirty={setTextDirty} />
       {isV2(p.details) && wantsBinder(p.details) && <DocsSection project={p} files={fileList} canAdd={canAddFiles} onChanged={refresh} />}

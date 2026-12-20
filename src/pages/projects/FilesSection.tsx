@@ -397,9 +397,6 @@ export function BaseSection({ project, files, canAdd, onChanged, onOpenMap }: {
           ))}
         </ul>
       )}
-      {canAdd && bases.some((f) => isImage(f) || isPdf(f)) && (
-        <Hint>"סימון": לסמן על התוכנית את השערים, הבמה והעמדות.</Hint>
-      )}
 
       {canAdd && (
         <div className="space-y-2.5">

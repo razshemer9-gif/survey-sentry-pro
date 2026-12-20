@@ -183,13 +183,13 @@ describe("wizard screen", () => {
     api.getProject.mockResolvedValue(project({ form: 2, products: { plan: true } }));
     open("/projects/p1/form?step=base");
     expect(await screen.findByText("תוכנית בסיס כאן")).toBeTruthy();
-    expect(screen.getByRole("button", { name: /מפת האתר/ }).textContent).toMatch(/המיקום שלי עכשיו/);
+    expect(screen.getByRole("button", { name: /מפת האתר/ }).textContent).toBe("מפת האתר"); // the name says it: no line under it
     fireEvent.click(screen.getByRole("button", { name: /מפת האתר/ }));
     expect(screen.getByText("מפת האתר פתוחה: האחרונה")).toBeTruthy();
   });
 
   // Owner, 20.12.2026: saved by mistake, and there was no way back to go on marking.
-  it("a map that was saved: the button says it goes on from it, and the photo's own marking opens that map", async () => {
+  it("a map that was saved: the button says what is saved, and the photo's own marking opens that map", async () => {
     api.getProject.mockResolvedValue(project({ form: 2, products: { plan: true } }));
     const f = { project_id: "p1", round_no: 1, mime_type: null, size_bytes: 10, sha256: "x", transfer_state: "declared", uploaded_by: "u1", note: null, created_at: "2026-12-20T10:00:00Z" };
     api.listFiles.mockResolvedValueOnce([
@@ -197,7 +197,7 @@ describe("wizard screen", () => {
       { ...f, id: "j1", role: "markup_json", parent_file_id: "a1", markup_version: 1, original_name: "govmap-EV-1-סימון-1.json", note: "1 סימונים עם קואורדינטות ITM" },
     ] as never);
     open("/projects/p1/form?step=base");
-    await waitFor(() => expect(screen.getByRole("button", { name: /מפת האתר/ }).textContent).toMatch(/להמשיך לסמן על התצלום השמור/));
+    await waitFor(() => expect(screen.getByRole("button", { name: /מפת האתר/ }).textContent).toMatch(/סימון אחד שמור/));
     fireEvent.click(screen.getByRole("button", { name: "סימון על התצלום" }));
     expect(screen.getByText("מפת האתר פתוחה: a1")).toBeTruthy();
   });

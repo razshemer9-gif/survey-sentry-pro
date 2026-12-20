@@ -1,9 +1,11 @@
 /**
- * The site map as a game board (owner, 19.12.2026): a stage, a stand or a container is a real-size block that the
- * worker drops on the photo, drags, turns and stretches; a hydrant or an exit is a pin dragged to its place. This is
- * the geometry behind it, in photo pixels; sizes the worker sees are metres (`mpp` = metres per photo pixel).
+ * The site map as a game board (owner, 19.12.2026): a stage, a stand or a container is a real-size block; a hydrant
+ * or an exit is a pin dragged to its place. A block's size is typed in metres before it lands (owner, 20.12.2026):
+ * on the photo it is only moved and turned. This is the geometry behind it, in photo pixels; sizes the worker sees
+ * are metres (`mpp` = metres per photo pixel).
  */
 import type { Px } from "./geo";
+import type { Mark, PhotoFrame } from "./siteMarks";
 
 /** A block: centre in photo pixels, width and length in metres, angle in degrees (clockwise on the photo). */
 export interface Block { c: Px; w: number; l: number; a: number }
@@ -32,20 +34,6 @@ export function blockOf(px: Px[], mpp: number): Block {
 
 const round2 = (n: number) => Math.round(n * 100) / 100;
 const norm = (a: number) => ((a % 360) + 360) % 360;
-
-/** Drag corner k to `to`; the opposite corner stays. Never smaller than `min` metres, never turned inside out. */
-export function resizeBlock(b: Block, k: number, to: Px, mpp: number, min = 0.5): Block {
-  const { u, v } = axes(b.a);
-  const fixed = blockCorners(b, mpp)[(k + 2) % 4];
-  const dx = to.x - fixed.x, dy = to.y - fixed.y;
-  const wpx = Math.max(min / mpp, (dx * u.x + dy * u.y) * SU[k]);
-  const lpx = Math.max(min / mpp, (dx * v.x + dy * v.y) * SV[k]);
-  return {
-    ...b,
-    w: round2(wpx * mpp), l: round2(lpx * mpp),
-    c: { x: fixed.x + u.x * SU[k] * wpx / 2 + v.x * SV[k] * lpx / 2, y: fixed.y + u.y * SU[k] * wpx / 2 + v.y * SV[k] * lpx / 2 },
-  };
-}
 
 /** Turn so the turning handle points at `to`; lands on 0°, 45°, 90°… when within 4° of one. */
 export function rotateBlock(b: Block, to: Px): Block {
@@ -87,4 +75,25 @@ export function distToPath(p: Px, pts: Px[], closed: boolean): number {
 
 export function movePts(pts: Px[], dx: number, dy: number): Px[] {
   return pts.map((p) => ({ x: p.x + dx, y: p.y + dy }));
+}
+
+type Box = Pick<PhotoFrame, "z" | "x0" | "y0" | "width" | "height" | "mpp">;
+
+/**
+ * The same marks on another photo of the same place (wider or narrower, another zoom): every point keeps its spot
+ * on the ground, and a block keeps its size in metres and its angle.
+ */
+export function reframe(marks: Mark[], from: Box, to: Box): Mark[] {
+  const k = 2 ** (to.z - from.z);
+  const f = (p: Px): Px => ({ x: (from.x0 + p.x) * k - to.x0, y: (from.y0 + p.y) * k - to.y0 });
+  return marks.map((m) => {
+    if (!m.block) return { ...m, px: m.px.map(f) };
+    const block = { ...m.block, c: f(m.block.c) };
+    return { ...m, block, px: blockCorners(block, to.mpp) };
+  });
+}
+
+/** Every point of every mark is inside the photo. */
+export function inFrame(marks: Mark[], frame: Pick<PhotoFrame, "width" | "height">): boolean {
+  return marks.every((m) => m.px.every((p) => p.x >= 0 && p.y >= 0 && p.x <= frame.width && p.y <= frame.height));
 }

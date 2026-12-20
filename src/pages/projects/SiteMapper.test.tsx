@@ -3,6 +3,7 @@ import { act, fireEvent, render, screen, waitFor } from "@testing-library/react"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { Project, ProjectFile } from "@/lib/projects/api";
 import { marksFile, type Mark, type PhotoFrame } from "@/lib/projects/siteMarks";
+import { frameFor } from "@/lib/projects/siteMap";
 
 /**
  * Owner, 20.12.2026: "I pressed save by mistake and now I cannot go back and mark the rest." Saving is not the end
@@ -14,7 +15,7 @@ const h = vi.hoisted(() => ({
   addFileGetId: vi.fn(), fetchPhoto: vi.fn(), fetchPhotoFrame: vi.fn(), toast: Object.assign(vi.fn(), { error: vi.fn(), success: vi.fn(), message: vi.fn() }),
 }));
 
-vi.mock("@/lib/projects/api", () => ({ listFiles: h.listFiles, cancelFile: h.cancelFile }));
+vi.mock("@/lib/projects/api", () => ({ listFiles: h.listFiles, cancelFile: h.cancelFile, ProjectsError: class extends Error {} }));
 vi.mock("@/lib/projects/files", () => ({ localFiles: h.localFiles, forgetLocal: h.forgetLocal }));
 vi.mock("@/lib/projects/uploads", () => ({ openLink: h.openLink }));
 vi.mock("./FilesSection", () => ({ addFileGetId: h.addFileGetId }));
@@ -27,10 +28,17 @@ vi.mock("@/lib/projects/siteMap", async (orig) => ({
 }));
 // The board itself has its own tests. Here it only shows what it was given and passes the three presses on.
 vi.mock("./SiteBoard", () => ({
-  SiteBoard: (p: { marks: Mark[]; setMarks: (m: Mark[]) => void; onBack: () => void; onSave: () => Promise<void>; photo: { frame: PhotoFrame } }) => (
+  SiteBoard: (p: { marks: Mark[]; setMarks: (m: Mark[]) => void; onBack: () => void; onSave: () => Promise<void>; photo: { frame: PhotoFrame };
+    onRange: (m: number) => void; ranging: boolean }) => (
     <div>
       <p data-testid="board">{p.marks.map((m) => m.kind).join(",") || "ריק"}</p>
       <p data-testid="frame">{p.photo.frame.x0}/{p.photo.frame.y0}/{p.photo.frame.z}</p>
+      <p data-testid="first-point">{p.marks[0] ? `${Math.round(p.marks[0].px[0].x)},${Math.round(p.marks[0].px[0].y)}` : ""}</p>
+      {p.ranging && <p>מביא תצלום</p>}
+      <button onClick={() => p.onRange(300)}>300 מ' מסביב</button>
+      <button onClick={() => p.onRange(75)}>75 מ' מסביב</button>
+      <button onClick={() => p.onRange(150)}>150 מ' מסביב</button>
+      <button onClick={() => p.setMarks([...p.marks, { id: "far", kind: "exit", px: [{ x: 5, y: 5 }] }])}>יציאה בקצה</button>
       <button onClick={() => p.setMarks([...p.marks, { id: `n${p.marks.length}`, kind: "exit", px: [{ x: 300, y: 100 }], text: "2" }])}>עוד יציאה</button>
       <button onClick={() => p.setMarks([])}>מחיקת הכל</button>
       <button onClick={p.onBack}>מקום אחר</button>
@@ -42,11 +50,13 @@ vi.mock("./SiteBoard", () => ({
 import { SiteMapper } from "./SiteMapper";
 
 const project = { id: "p", code: "EV-2026-0005", title: "פורים", type_code: "mass_event", status: "draft", row_version: 3, expected_attendance: 3000, details: {}, site_address: null } as unknown as Project;
+// A real frame: 150 m round a point, as the app makes it. The other reaches are worked out from the same point.
+const AT = { lat: 31.94, lon: 34.83 };
 const frame: PhotoFrame = {
-  provider: "govmap", layer: "orto", z: 19, x0: 312000, y0: 211000, width: 1200, height: 1180, mpp: 0.253,
-  centre: { lat: 31.94, lon: 34.83, E: 184210, N: 649573 }, locatedBy: "gps", gpsAccuracyM: 8, query: null,
+  provider: "govmap", layer: "orto", ...frameFor(AT, 150, 19),
+  centre: { ...AT, E: 184210, N: 649573 }, locatedBy: "gps", gpsAccuracyM: 8, query: null,
 };
-const contour: Mark = { id: "c1", kind: "contour", px: [{ x: 100, y: 100 }, { x: 900, y: 110 }, { x: 880, y: 800 }, { x: 120, y: 790 }] };
+const contour: Mark = { id: "c1", kind: "contour", px: [{ x: 400, y: 400 }, { x: 800, y: 410 }, { x: 780, y: 800 }, { x: 420, y: 790 }] };
 const exit: Mark = { id: "e1", kind: "exit", px: [{ x: 300, y: 100 }], text: "1.8" };
 
 const file = (over: Partial<ProjectFile> & { id: string }): ProjectFile => ({
@@ -90,7 +100,8 @@ beforeEach(() => {
   localStorage.clear();
   const photo = (f: PhotoFrame) => ({ canvas: document.createElement("canvas"), frame: f, missing: 0, total: 16 });
   h.fetchPhotoFrame.mockImplementation(async (f: PhotoFrame) => photo(f));
-  h.fetchPhoto.mockImplementation(async () => photo({ ...frame, x0: 999000, y0: 888000 }));
+  // A photo by place and reach: its frame is the real one for that reach.
+  h.fetchPhoto.mockImplementation(async (at: { lat: number; lon: number }, r: number, z: number) => photo({ ...frame, ...frameFor(at, r, z) }));
   h.listFiles.mockResolvedValue([aerial, picture, json]);
   h.localFiles.mockResolvedValue([onPhone("j1", bytes([contour]))]);
   h.forgetLocal.mockResolvedValue(undefined);
@@ -103,7 +114,7 @@ describe("going back to a map that was saved", () => {
   it("opens straight on the same photo with the marks that were saved", async () => {
     open();
     expect(await screen.findByTestId("board")).toHaveTextContent("contour");
-    expect(screen.getByTestId("frame")).toHaveTextContent("312000/211000/19");
+    expect(screen.getByTestId("frame")).toHaveTextContent(`${frame.x0}/${frame.y0}/19`);
     expect(h.fetchPhotoFrame.mock.calls[0][0]).toEqual(frame);
     expect(h.fetchPhoto).not.toHaveBeenCalled();
   });
@@ -209,6 +220,96 @@ describe("going back to a map that was saved", () => {
   });
 });
 
+// Owner, 20.12.2026: "sometimes I do not know what distance I want": it is changed on the photo, marks kept.
+describe("how far the photo reaches, changed on the photo", () => {
+  const wide = frameFor(AT, 300, 18);
+
+  it("a wider photo of the same place comes in and every mark stays on its spot on the ground", async () => {
+    h.listFiles.mockResolvedValue([]);
+    open();
+    fireEvent.click(await screen.findByText("המיקום שלי עכשיו"));
+    await screen.findByTestId("board");
+    fireEvent.click(screen.getByText("יציאה בקצה"));
+    expect(screen.getByTestId("first-point")).toHaveTextContent("5,5");
+    fireEvent.click(screen.getByText("300 מ' מסביב"));
+    await waitFor(() => expect(screen.getByTestId("frame")).toHaveTextContent(`${wide.x0}/${wide.y0}/18`));
+    expect(h.fetchPhoto.mock.calls[1].slice(0, 3)).toEqual([AT, 300, 18]);
+    // (x0 + 5) at zoom 19 is half of it at zoom 18
+    const x = Math.round((frame.x0 + 5) / 2 - wide.x0), y = Math.round((frame.y0 + 5) / 2 - wide.y0);
+    expect(screen.getByTestId("first-point")).toHaveTextContent(`${x},${y}`);
+
+    // Saved: the photo that is on the board, and the marks on it.
+    fireEvent.click(screen.getByText("שמירה"));
+    await waitFor(() => expect(onSaved).toHaveBeenCalled());
+    expect(added().map((f) => f.role)).toEqual(["aerial", "markup_png", "markup_json"]);
+  });
+
+  it("a narrower photo that would leave a mark outside is not taken", async () => {
+    h.listFiles.mockResolvedValue([]);
+    open();
+    fireEvent.click(await screen.findByText("המיקום שלי עכשיו"));
+    await screen.findByTestId("board");
+    fireEvent.click(screen.getByText("יציאה בקצה"));
+    fireEvent.click(screen.getByText("75 מ' מסביב"));
+    expect(h.toast.error).toHaveBeenCalledWith("יש סימונים רחוקים יותר מ-75 מ'. התצלום נשאר כמו שהוא.");
+    expect(h.fetchPhoto).toHaveBeenCalledTimes(1);
+    expect(screen.getByTestId("frame")).toHaveTextContent(`${frame.x0}/${frame.y0}/19`);
+  });
+
+  it("a photo that does not arrive changes nothing", async () => {
+    h.listFiles.mockResolvedValue([]);
+    open();
+    fireEvent.click(await screen.findByText("המיקום שלי עכשיו"));
+    await screen.findByTestId("board");
+    fireEvent.click(screen.getByText("יציאה בקצה"));
+    h.fetchPhoto.mockRejectedValueOnce(new Error("אין קליטה"));
+    fireEvent.click(screen.getByText("300 מ' מסביב"));
+    await waitFor(() => expect(h.toast.error).toHaveBeenCalledWith(expect.stringMatching(/^לא הצלחתי להביא תצלום/)));
+    expect(screen.getByTestId("frame")).toHaveTextContent(`${frame.x0}/${frame.y0}/19`);
+    expect(screen.getByTestId("first-point")).toHaveTextContent("5,5");
+    expect(screen.queryByText("מביא תצלום")).toBeNull();
+  });
+
+  it("on a saved map: the wider photo is saved as the map's photo, and the old photo and its marks go", async () => {
+    open();
+    await screen.findByTestId("board");
+    fireEvent.click(screen.getByText("300 מ' מסביב"));
+    await waitFor(() => expect(screen.getByTestId("frame")).toHaveTextContent(`${wide.x0}/${wide.y0}/18`));
+    expect(JSON.parse(localStorage.getItem("shemer-sitemap-draft-p")!)).toMatchObject({ from: "a1", moved: true });
+    fireEvent.click(screen.getByText("שמירה"));
+    await waitFor(() => expect(onSaved).toHaveBeenCalled());
+    const files = added();
+    expect(files.map((f) => [f.role, f.version ?? null])).toEqual([["aerial", null], ["markup_png", 1], ["markup_json", 1]]);
+    expect(files[1].parentId).toBe("new1"); // on the new photo, not on the old one
+    expect(h.cancelFile.mock.calls.map((c) => c[0])).toEqual(["j1", "m1", "a1"]); // the marks first: a photo with marks on it cannot go
+    expect(h.toast.message).not.toHaveBeenCalledWith("התצלום הקודם נשאר בפרויקט");
+  });
+
+  it("on a saved map: back to the reach it was saved with, nothing changed, nothing is saved again", async () => {
+    open();
+    await screen.findByTestId("board");
+    fireEvent.click(screen.getByText("300 מ' מסביב"));
+    await waitFor(() => expect(screen.getByTestId("frame")).toHaveTextContent(`${wide.x0}/${wide.y0}/18`));
+    fireEvent.click(screen.getByText("150 מ' מסביב"));
+    await waitFor(() => expect(screen.getByTestId("frame")).toHaveTextContent(`${frame.x0}/${frame.y0}/19`));
+    fireEvent.click(screen.getByText("שמירה"));
+    await waitFor(() => expect(onClose).toHaveBeenCalled());
+    expect(h.addFileGetId).not.toHaveBeenCalled();
+    expect(h.cancelFile).not.toHaveBeenCalled();
+  });
+
+  it("the old photo is already at the office: it stays, and the worker is told", async () => {
+    h.cancelFile.mockImplementation(async (id: string) => { if (id === "a1") throw new Error("הקובץ כבר במשרד"); });
+    open();
+    await screen.findByTestId("board");
+    fireEvent.click(screen.getByText("300 מ' מסביב"));
+    await waitFor(() => expect(screen.getByTestId("frame")).toHaveTextContent(`${wide.x0}/${wide.y0}/18`));
+    fireEvent.click(screen.getByText("שמירה"));
+    await waitFor(() => expect(onSaved).toHaveBeenCalled());
+    expect(h.toast.message).toHaveBeenCalledWith("התצלום הקודם נשאר בפרויקט");
+  });
+});
+
 describe("the list of files is slow", () => {
   it("waits a moment for it, then opens from what the phone knows; the saved map shows up when the list arrives", async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
@@ -236,9 +337,11 @@ describe("a new map is still one press away", () => {
     expect(screen.getByText(/סימון אחד/)).toBeInTheDocument();
     expect(screen.getByText("מפה חדשה, במקום אחר")).toBeInTheDocument();
 
+    // No "how far round" to answer first: the photo comes at the type's usual reach (an event: 150 m).
+    expect(screen.queryByText("כמה שטח מסביב")).toBeNull();
     fireEvent.click(screen.getByText("המיקום שלי עכשיו"));
     expect(await screen.findByTestId("board")).toHaveTextContent("ריק");
-    expect(screen.getByTestId("frame")).toHaveTextContent("999000/888000/19");
+    expect(h.fetchPhoto.mock.calls[0].slice(0, 3)).toEqual([AT, 150, 19]);
     fireEvent.click(screen.getByText("עוד יציאה"));
     fireEvent.click(screen.getByText("שמירה"));
     await waitFor(() => expect(onSaved).toHaveBeenCalled());

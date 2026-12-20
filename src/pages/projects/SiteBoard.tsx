@@ -1,8 +1,9 @@
 /**
  * The site map's board (owner, 19.12.2026: "like a game"): the aerial photo, and on it what the plan needs.
  *
- *   - A stage, a stand, a storage unit or a container is a real-size block: drag it from the row below onto the photo
- *     (or tap it to drop it in the middle), then drag it, turn it by its round handle, stretch it by a corner.
+ *   - A stage, a stand, a storage unit or a container is a real-size block. Picking it asks for its size in metres
+ *     first (owner, 20.12.2026); then it lands on the photo, where it is only moved and turned. A tap on it offers
+ *     its size again, or to remove it.
  *   - An exit, a hydrant, a gate is a pin: drag it to its place.
  *   - The contour and lines are traced with one finger (or tapped corner by corner); then "התאמה לתצלום" moves the
  *     sides onto the edges the photo shows, and the worker says whether that is right.
@@ -10,16 +11,16 @@
  *   - What the map still needs is a short list of missions at the top; the measurements and rules fold under "בדיקות".
  */
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { Check as CheckIcon, Loader2, Maximize, Minus, Plus, RotateCw, Sparkles, Trash2, Undo2, X } from "lucide-react";
+import { Check as CheckIcon, ChevronUp, Loader2, Maximize, Minus, Pencil, Plus, Sparkles, Trash2, Undo2, X } from "lucide-react";
 import { toast } from "sonner";
 import type { Project } from "@/lib/projects/api";
 import { uuid } from "@/lib/projects/files";
 import type { LatLon, Px } from "@/lib/projects/geo";
-import { fetchTiles, frameFns, sharpTiles, type Photo, type Tile } from "@/lib/projects/siteMap";
+import { fetchTiles, frameFns, RADII, reachOf, sharpTiles, type Photo, type Tile } from "@/lib/projects/siteMap";
 import {
   checks, kindsOf, measure, minPoints, missions, type Check, type Mark, type MarkKind, type Measure,
 } from "@/lib/projects/siteMarks";
-import { blockCorners, blockOf, distToPath, movePts, pointInPoly, resizeBlock, rotateBlock, rotateHandle, type Block } from "@/lib/projects/siteEdit";
+import { blockCorners, distToPath, movePts, pointInPoly, rotateBlock, rotateHandle, type Block } from "@/lib/projects/siteEdit";
 import { dropStraight, fitBox, fitShape, simplify } from "@/lib/projects/siteFit";
 import { drawMarks } from "@/lib/projects/siteDraw";
 import { totalKwh } from "@/lib/projects/storageForm";
@@ -31,19 +32,24 @@ type Grab =
   | { t: "trace"; id: string; from: number; last: { x: number; y: number }; pts: Px[] }
   | { t: "move"; id: string; last: Px; press?: boolean }
   | { t: "vertex"; id: string; i: number }
-  | { t: "corner"; id: string; k: number }
   | { t: "turn"; id: string };
 interface Gesture { start: { x: number; y: number }; view: View; moved: boolean; grab: Grab; dist?: number; mid?: { x: number; y: number } }
-interface Suggestion { id: string; px: Px[]; block?: Block; moved: number }
+interface Suggestion { id: string; px: Px[]; moved: number }
+/** A block's size being asked: a new one of `kind` (dropped at `at`, or the middle of the screen), or the block `id`. */
+interface Ask { kind: MarkKind; at: Px | null; id?: string }
 
 const HIT = 22; // finger reach, screen pixels
 const TURN_GAP = 34; // the turning handle's distance from a block, screen pixels
 const complete = (m: Mark, k?: MarkKind) => !!k && m.px.length >= minPoints(k.shape);
 const fmtM = (v: number) => v.toLocaleString("he-IL", { maximumFractionDigits: 1 });
 
-export function SiteBoard({ project, photo, marks, setMarks, here, onBack, onClose, onSave }: {
+export function SiteBoard({ project, photo, marks, setMarks, here, onBack, onClose, onSave, onRange, ranging = false }: {
   project: Project; photo: Photo; marks: Mark[]; setMarks: React.Dispatch<React.SetStateAction<Mark[]>>;
   here: { at: LatLon; acc: number } | null; onBack: () => void; onClose: () => void; onSave: () => Promise<void>;
+  /** Another photo of the same place, this many metres round it; the marks stay where they are on the ground. */
+  onRange?: (metres: number) => void;
+  /** That photo is on its way. */
+  ranging?: boolean;
 }) {
   const kinds = useMemo(() => kindsOf(project.type_code), [project.type_code]);
   const byId = useMemo(() => new Map(kinds.map((k) => [k.id, k])), [kinds]);
@@ -58,6 +64,8 @@ export function SiteBoard({ project, photo, marks, setMarks, here, onBack, onClo
   const [saving, setSaving] = useState(false);
   const [loupe, setLoupe] = useState<{ x: number; y: number } | null>(null);
   const [ghost, setGhost] = useState<{ k: MarkKind; x: number; y: number } | null>(null);
+  const [asking, setAsking] = useState<Ask | null>(null);
+  const [rangeOpen, setRangeOpen] = useState(false);
   const [tick, setTick] = useState(0); // a sharper tile arrived
 
   const boxRef = useRef<HTMLDivElement>(null);
@@ -201,12 +209,8 @@ export function SiteBoard({ project, photo, marks, setMarks, here, onBack, onClo
     const k = m && byId.get(m.kind);
     if (!m || !k || !view) return null;
     const near = (p: Px) => { const s = toScreen(p); return Math.hypot(s.x - x, s.y - y) < HIT; };
-    if (m.block) {
-      if (near(rotateHandle(m.block, mpp, TURN_GAP / view.s))) return { t: "turn", id: m.id };
-      const k4 = m.px.findIndex(near);
-      if (k4 >= 0) return { t: "corner", id: m.id, k: k4 };
-      return null;
-    }
+    // A block's size was typed: on the photo it only moves and turns.
+    if (m.block) return near(rotateHandle(m.block, mpp, TURN_GAP / view.s)) ? { t: "turn", id: m.id } : null;
     if (k.shape === "point") return near(m.px[0]) ? { t: "move", id: m.id, last: m.px[0] } : null;
     const i = m.px.findIndex(near);
     return i >= 0 ? { t: "vertex", id: m.id, i } : null;
@@ -217,20 +221,40 @@ export function SiteBoard({ project, photo, marks, setMarks, here, onBack, onClo
 
   function addAt(k: MarkKind, at: Px) {
     const id = uuid();
-    const m: Mark = k.block
-      ? (() => { const b: Block = { c: at, w: k.block!.w, l: k.block!.l, a: 0 }; return { id, kind: k.id, px: blockCorners(b, mpp), block: b }; })()
-      : { id, kind: k.id, px: [at] };
-    change((ms) => [...ms, m]);
+    change((ms) => [...ms, { id, kind: k.id, px: [at] }]);
     setSelected(id);
   }
 
-  /** A tap on a piece in the row: a block or a pin drops in the middle; a contour or a line starts drawing. */
+  /** The size was typed: a new block lands (where it was dropped, or the middle of the screen), or an old one changes. */
+  function sized(w: number, l: number, text: string) {
+    const ask = asking;
+    if (!ask) return;
+    setAsking(null);
+    const note = text.trim() ? { text: text.trim() } : {};
+    if (ask.id) {
+      change((ms) => ms.map((m) => {
+        if (m.id !== ask.id || !m.block) return m;
+        const b: Block = { ...m.block, w, l };
+        return { ...m, text: note.text, block: b, px: blockCorners(b, mpp) };
+      }));
+      return;
+    }
+    const id = uuid();
+    const b: Block = { c: ask.at ?? screenCentre(), w, l, a: 0 };
+    change((ms) => [...ms, { id, kind: ask.kind.id, px: blockCorners(b, mpp), block: b, ...note }]);
+    setSelected(id);
+  }
+
+  /** A tap on a piece in the row: a block asks its size, a pin drops in the middle, a contour or a line starts drawing. */
   function pick(k: MarkKind) {
     setSuggestion(null);
+    setRangeOpen(false);
     if (drawing) finishDrawing();
     const existing = marks.find((m) => m.kind === k.id && complete(m, k));
     if (k.single && existing) { setSelected(existing.id); toast.message(`${k.label} כבר מסומן: אפשר לגרור את הפינות שלו`); return; }
-    if (k.shape === "point" || k.block) { addAt(k, screenCentre()); return; }
+    if (k.block) { setSelected(null); setAsking({ kind: k, at: null }); return; }
+    setAsking(null);
+    if (k.shape === "point") { addAt(k, screenCentre()); return; }
     const id = uuid();
     change((ms) => [...ms, { id, kind: k.id, px: [] }]);
     setDrawing(id);
@@ -268,22 +292,22 @@ export function SiteBoard({ project, photo, marks, setMarks, here, onBack, onClo
   // ── auto-fit ──
   function fit(m: Mark) {
     const k = byId.get(m.kind);
-    if (!k || k.shape === "point") return;
+    if (!k || k.shape === "point" || m.block) return;
     const search = Math.max(8, Math.min(40, 6 / mpp)); // up to 6 m from where it was drawn
     const box = fitBox(m.px, search, photo.canvas.width, photo.canvas.height);
     const img = photo.canvas.getContext("2d")!.getImageData(box.x0, box.y0, box.width, box.height);
-    const r = fitShape({ ...box, data: img.data }, m.px, { closed: k.shape === "ring", search, rect: !!m.block });
+    const r = fitShape({ ...box, data: img.data }, m.px, { closed: k.shape === "ring", search });
     if (r.snapped === 0) { toast.message("לא מצאתי בתצלום קו ברור ליד הסימון. אפשר לתקן בגרירת הפינות"); return; }
     if (r.maxMove * mpp < 0.2) { toast.success("הסימון כבר יושב על הקווים שבתצלום"); return; }
     // Two sides that landed on one edge become one side (a corner left in a straight line goes).
     const tol = Math.max(0.4 / mpp, 1);
-    const px = m.block ? r.px : k.shape === "ring" ? dropStraight(r.px, tol) : simplify(r.px, tol, false);
-    setSuggestion({ id: m.id, px, block: m.block ? blockOf(r.px, mpp) : undefined, moved: r.maxMove * mpp });
+    const px = k.shape === "ring" ? dropStraight(r.px, tol) : simplify(r.px, tol, false);
+    setSuggestion({ id: m.id, px, moved: r.maxMove * mpp });
   }
   function acceptFit() {
     const s = suggestion;
     if (!s) return;
-    change((ms) => ms.map((m) => (m.id === s.id ? { ...m, px: s.px, ...(s.block ? { block: s.block } : {}) } : m)));
+    change((ms) => ms.map((m) => (m.id === s.id ? { ...m, px: s.px } : m)));
     setSuggestion(null);
     toast.success("הותאם לתצלום");
   }
@@ -311,7 +335,8 @@ export function SiteBoard({ project, photo, marks, setMarks, here, onBack, onClo
       gesture.current = { start: p, view, moved: true, grab: { t: "pan" }, dist: Math.hypot(a.x - b.x, a.y - b.y), mid: { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 } };
       return;
     }
-    if (ptrs.current.size > 2 || suggestion) { gesture.current = { start: p, view, moved: true, grab: { t: "pan" } }; return; }
+    // While a suggestion or a size is being answered, a finger only moves the photo.
+    if (ptrs.current.size > 2 || suggestion || asking) { gesture.current = { start: p, view, moved: true, grab: { t: "pan" } }; return; }
     let grab: Grab = { t: "pan" };
     if (drawing) {
       const m = marks.find((mm) => mm.id === drawing);
@@ -366,11 +391,6 @@ export function SiteBoard({ project, photo, marks, setMarks, here, onBack, onClo
       return;
     }
     if (g.t === "vertex") { patch(g.id, (m) => ({ ...m, px: m.px.map((pp, j) => (j === g.i ? q : pp)) })); setLoupe(p); return; }
-    if (g.t === "corner") {
-      patch(g.id, (m) => { if (!m.block) return m; const b = resizeBlock(m.block, g.k, q, mpp); return { ...m, block: b, px: blockCorners(b, mpp) }; });
-      setLoupe(p);
-      return;
-    }
     if (g.t === "turn") patch(g.id, (m) => { if (!m.block) return m; const b = rotateBlock(m.block, q); return { ...m, block: b, px: blockCorners(b, mpp) }; });
   }
 
@@ -419,6 +439,7 @@ export function SiteBoard({ project, photo, marks, setMarks, here, onBack, onClo
       return;
     }
     if (dbl) { zoomAt(x, y, 2); lastTap.current = null; return; }
+    setRangeOpen(false);
     setSelected(hitAt(x, y));
   }
 
@@ -454,7 +475,10 @@ export function SiteBoard({ project, photo, marks, setMarks, here, onBack, onClo
       const r = cvRef.current?.getBoundingClientRect();
       if (!r || !view || e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) return;
       const q = toPhoto(e.clientX - r.left, e.clientY - r.top);
-      if (inPhoto(q)) { setSuggestion(null); if (drawing) finishDrawing(); addAt(d.k, q); }
+      if (!inPhoto(q)) return;
+      setSuggestion(null);
+      if (drawing) finishDrawing();
+      if (d.k.block) { setSelected(null); setAsking({ kind: d.k, at: q }); } else addAt(d.k, q);
     }
     function cancel() { drag.current = null; setGhost(null); }
     window.addEventListener("pointermove", move);
@@ -469,6 +493,7 @@ export function SiteBoard({ project, photo, marks, setMarks, here, onBack, onClo
   const stops = live.filter((c) => c.level === "stop").length;
   const warns = live.filter((c) => c.level === "warn").length;
   const drawingMark = drawing ? marks.find((m) => m.id === drawing) : undefined;
+  const reach = reachOf(photo.frame);
 
   async function save() {
     if (drawing) finishDrawing();
@@ -494,8 +519,18 @@ export function SiteBoard({ project, photo, marks, setMarks, here, onBack, onClo
         <canvas ref={cvRef} className="absolute inset-0 h-full w-full" style={{ touchAction: "none" }}
           onPointerDown={onDown} onPointerMove={onMove} onPointerUp={onUp} onPointerCancel={onUp} onWheel={onWheel} />
 
+        {/* A block's size, asked before it lands. At the top: the keypad covers the bottom of the screen. */}
+        {asking && (
+          <div className="absolute inset-x-2 top-2 z-10">
+            <SizeAsk key={asking.id ?? `new-${asking.kind.id}`} kind={asking.kind}
+              block={asking.id ? marks.find((m) => m.id === asking.id)?.block : undefined}
+              text={asking.id ? marks.find((m) => m.id === asking.id)?.text : undefined}
+              onOk={sized} onCancel={() => setAsking(null)} />
+          </div>
+        )}
+
         {/* missions: what the map still needs */}
-        <div className="pointer-events-none absolute inset-x-2 top-2 flex flex-col items-start gap-1.5">
+        <div className={cn("pointer-events-none absolute inset-x-2 top-2 flex flex-col items-start gap-1.5", asking && "hidden")}>
           <div className="pointer-events-auto flex max-w-full flex-wrap gap-1.5" role="group" aria-label="משימות">
             {todo.map((t) => {
               const done = t.have >= t.need;
@@ -535,9 +570,36 @@ export function SiteBoard({ project, photo, marks, setMarks, here, onBack, onClo
           className={cn("pointer-events-none absolute top-14 h-[120px] w-[120px] rounded-full border-4 border-white shadow-xl", loupe ? "block" : "hidden",
             loupe && loupe.x < size.w / 2 ? "right-3" : "left-3")} />
 
+        {/* how far round the place the photo reaches: changed here, the marks stay on their spots */}
+        {onRange && (
+          <div className="absolute bottom-7 right-3 flex flex-col items-end gap-1.5">
+            {rangeOpen && (
+              <div className="flex flex-col gap-1 rounded-2xl bg-white/95 p-1.5 shadow-xl" role="group" aria-label="כמה שטח מסביב">
+                {RADII.map((r) => (
+                  <button key={r.r} aria-pressed={r.r === reach}
+                    onClick={() => { setRangeOpen(false); if (r.r !== reach) onRange(r.r); }}
+                    className={cn("min-h-10 rounded-xl px-4 text-sm font-bold", r.r === reach ? "bg-primary text-primary-foreground" : "text-foreground active:bg-muted")}>
+                    {r.label}
+                  </button>
+                ))}
+              </div>
+            )}
+            <button onClick={() => setRangeOpen(!rangeOpen)} aria-expanded={rangeOpen}
+              className="flex min-h-11 items-center gap-1 rounded-xl bg-white/90 px-3 text-[13px] font-bold shadow">
+              {reach} מ' מסביב <ChevronUp className={cn("h-4 w-4 transition-transform", rangeOpen && "rotate-180")} />
+            </button>
+          </div>
+        )}
+
         <p className="pointer-events-none absolute bottom-1 right-2 rounded bg-black/50 px-1.5 text-[10px] text-white" dir="ltr">
           govmap · {mpp.toFixed(2)} m/px{view && view.s >= 1.4 && photo.frame.z < 20 ? " · חד" : ""}
         </p>
+
+        {ranging && (
+          <div className="absolute inset-0 z-20 grid place-items-center bg-black/55 text-white" role="status">
+            <div className="flex items-center gap-2 text-sm font-bold"><Loader2 className="h-5 w-5 animate-spin" /> מביא תצלום…</div>
+          </div>
+        )}
       </div>
 
       {/* the bottom: a suggestion to accept, the selected mark, the drawing in progress, or the pieces */}
@@ -554,15 +616,13 @@ export function SiteBoard({ project, photo, marks, setMarks, here, onBack, onClo
           <MarkPanel mark={sel} kind={selKind} size={selMeasure}
             onText={(text) => patch(sel.id, (m) => ({ ...m, text }))}
             onFlag={(key, on) => change((ms) => ms.map((m) => (m.id === sel.id ? { ...m, flags: { ...m.flags, [key]: on } } : m)))}
-            onDelete={() => { change((ms) => ms.filter((m) => m.id !== sel.id)); setSelected(null); }}
-            onClose={() => setSelected(null)}
-            onFit={selKind.shape !== "point" ? () => fit(sel) : undefined}
-            onTurn={sel.block ? () => change((ms) => ms.map((m) => { if (m.id !== sel.id || !m.block) return m; const b = { ...m.block, a: (m.block.a + 90) % 360 }; return { ...m, block: b, px: blockCorners(b, mpp) }; })) : undefined}
-            onSize={sel.block ? (w, l) => change((ms) => ms.map((m) => { if (m.id !== sel.id || !m.block) return m; const b = { ...m.block, w, l }; return { ...m, block: b, px: blockCorners(b, mpp) }; })) : undefined}
+            onDelete={() => { change((ms) => ms.filter((m) => m.id !== sel.id)); setSelected(null); setAsking(null); }}
+            onClose={() => { setSelected(null); setAsking(null); }}
+            onFit={selKind.shape !== "point" && !sel.block ? () => fit(sel) : undefined}
+            onEdit={sel.block ? () => setAsking({ kind: selKind, at: null, id: sel.id }) : undefined}
           />
         ) : (
           <>
-            <ToolHint />
             <div className="flex items-center gap-1.5 overflow-x-auto p-2" style={{ touchAction: "pan-x" }} role="group" aria-label="פריטים">
               {kinds.map((k) => (
                 <button key={k.id}
@@ -604,7 +664,7 @@ export function FitBar({ moved, onYes, onNo }: { moved: number; onYes: () => voi
     <div className="flex items-center gap-2 p-2" role="group" aria-label="התאמה לתצלום">
       <div className="min-w-0 flex-1 leading-tight">
         <p className="text-sm font-bold">ככה זה נראה נכון?</p>
-        <p className="text-[12px] text-muted-foreground">הקו המקווקו · זז עד {fmtM(moved)} מ'</p>
+        <p className="text-[12px] text-muted-foreground">זז עד {fmtM(moved)} מ'</p>
       </div>
       <button onClick={onNo} className="min-h-11 shrink-0 rounded-xl border border-border px-3 text-sm font-bold">לא</button>
       <button onClick={onYes} className="flex min-h-11 shrink-0 items-center gap-1 rounded-xl bg-emerald-600 px-4 text-sm font-bold text-white">
@@ -614,34 +674,67 @@ export function FitBar({ moved, onYes, onNo }: { moved: number; onYes: () => voi
   );
 }
 
-/** A number box for a block's size, in metres; it follows the block while it is stretched on the photo. */
-function SizeBox({ label, value, onChange }: { label: string; value: number; onChange: (v: number) => void }) {
-  const [text, setText] = useState(String(value));
-  const [focused, setFocused] = useState(false);
-  useEffect(() => { if (!focused) setText(String(value)); }, [value, focused]);
+const metres = (t: string) => { const v = Number(t.trim().replace(",", ".")); return t.trim() !== "" && v > 0 && v < 1000 ? v : null; };
+
+/**
+ * A block's size, asked before it lands on the photo (owner, 20.12.2026), and again when the worker wants to change
+ * it. The boxes start empty: the size is the worker's number, never one made up here. A kind with something worth
+ * typing (what a stand is) asks it here too, so the block's own bar stays one line.
+ */
+export function SizeAsk({ kind, block, text, onOk, onCancel }: {
+  kind: MarkKind; block?: { w: number; l: number }; text?: string;
+  onOk: (w: number, l: number, text: string) => void; onCancel: () => void;
+}) {
+  const [w, setW] = useState(block ? String(block.w) : "");
+  const [l, setL] = useState(block ? String(block.l) : "");
+  const [note, setNote] = useState(text ?? "");
+  const lRef = useRef<HTMLInputElement>(null);
+  const wv = metres(w), lv = metres(l);
+  const ok = () => { if (wv != null && lv != null) onOk(wv, lv, note); };
+  const box = "h-11 w-[4.75rem] shrink-0 rounded-xl border border-border bg-background px-2 text-center text-[16px]";
   return (
-    <input value={text} aria-label={label} inputMode="decimal" enterKeyHint="done"
-      onFocus={() => setFocused(true)} onBlur={() => setFocused(false)}
-      onKeyDown={(e) => { if (e.key === "Enter") e.currentTarget.blur(); }}
-      onChange={(e) => { setText(e.target.value); const v = Number(e.target.value.replace(",", ".")); if (v > 0 && v < 1000) onChange(v); }}
-      className="h-10 w-16 shrink-0 rounded-xl border border-border bg-background px-2 text-center text-[16px]" />
+    // Solid, not glass: it sits on the photo.
+    <form className="space-y-2 rounded-2xl p-2.5 shadow-xl ring-1 ring-border" style={{ background: "hsl(var(--background))" }}
+      role="group" aria-label={`מידות: ${kind.label}`} onSubmit={(e) => { e.preventDefault(); ok(); }}>
+      <div className="flex items-center gap-2">
+        <span className="h-3 w-3 shrink-0 rounded-[3px]" style={{ background: kind.color }} aria-hidden />
+        <p className="min-w-0 flex-1 truncate text-sm font-bold">{kind.label}: מידות במטרים</p>
+        <button type="button" onClick={onCancel} className="grid h-10 w-10 shrink-0 place-items-center rounded-xl border border-border" aria-label="ביטול">
+          <X className="h-4 w-4" />
+        </button>
+      </div>
+      <div className="flex flex-wrap items-center gap-1.5">
+        <input value={w} onChange={(e) => setW(e.target.value)} autoFocus aria-label="רוחב (מ')" placeholder="רוחב" inputMode="decimal" enterKeyHint="next"
+          onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); lRef.current?.focus(); } }} className={box} />
+        <span className="text-sm text-muted-foreground" aria-hidden>×</span>
+        <input ref={lRef} value={l} onChange={(e) => setL(e.target.value)} aria-label="אורך (מ')" placeholder="אורך" inputMode="decimal" enterKeyHint="done" className={box} />
+        {kind.note && (
+          <input value={note} onChange={(e) => setNote(e.target.value)} aria-label={kind.note.label} placeholder={kind.note.label} enterKeyHint="done"
+            className="h-11 min-w-0 flex-1 rounded-xl border border-border bg-background px-2 text-[16px]" />
+        )}
+        <button type="submit" disabled={wv == null || lv == null}
+          className="ms-auto flex min-h-11 shrink-0 items-center gap-1 rounded-xl bg-primary px-4 text-sm font-bold text-primary-foreground disabled:opacity-40">
+          <CheckIcon className="h-4 w-4" /> {block ? "עדכון" : "הוספה"}
+        </button>
+      </div>
+    </form>
   );
 }
 
 /**
- * The selected mark, slim: what it is and its size, "fit to photo" for an area or a line, delete, close. A block adds
- * a quarter turn and its width × length; a box only where there is something worth typing (an exit's width, a use).
+ * The selected mark, slim: what it is and its size, then what can be done with it. A block: its size again
+ * ("עריכה"), or out. An area or a line: "fit to photo". A box only where there is something worth typing (an exit's
+ * width, a use). No line that explains a button: each says what it does.
  */
-export function MarkPanel({ mark, kind, size, onText, onFlag, onDelete, onClose, onFit, onTurn, onSize }: {
+export function MarkPanel({ mark, kind, size, onText, onFlag, onDelete, onClose, onFit, onEdit }: {
   mark: Mark; kind: MarkKind; size: Measure;
   onText: (text: string) => void; onFlag: (key: string, on: boolean) => void; onDelete: () => void; onClose: () => void;
-  onFit?: () => void; onTurn?: () => void; onSize?: (w: number, l: number) => void;
+  onFit?: () => void; onEdit?: () => void;
 }) {
-  // A text typed before a kind lost its box stays editable, so it can be cleared.
-  const note = kind.note ?? (mark.text ? { label: "מלל" } : undefined);
-  // Its size, or (a pin) that it moves by dragging: the knobs on the photo say the rest.
-  const sub = size.area != null ? `${fmtM(size.area)} מ"ר` : size.length != null ? `${fmtM(size.length)} מ'`
-    : kind.shape === "point" ? "גוררים כדי להזיז" : mark.block ? "גוררים, מסובבים, מותחים פינה" : "גוררים פינה כדי לתקן";
+  // A block's text is typed with its size. Elsewhere: a text typed before a kind lost its box stays editable.
+  const note = mark.block ? undefined : kind.note ?? (mark.text ? { label: "מלל" } : undefined);
+  const sub = mark.block ? [`${fmtM(mark.block.w)} × ${fmtM(mark.block.l)} מ'`, mark.text?.trim()].filter(Boolean).join(" · ")
+    : size.area != null ? `${fmtM(size.area)} מ"ר` : size.length != null ? `${fmtM(size.length)} מ'` : null;
   const noteBox = note && (
     <input value={mark.text ?? ""} aria-label={note.unit ? `${note.label} (${note.unit})` : note.label}
       placeholder={note.unit ? `${note.label} (${note.unit})` : note.label}
@@ -651,19 +744,23 @@ export function MarkPanel({ mark, kind, size, onText, onFlag, onDelete, onClose,
       className={cn("h-10 min-w-0 rounded-xl border border-border bg-background px-2 text-[16px]",
         kind.shape === "point" ? (note.unit ? "w-[6.5rem] shrink-0" : "w-36 shrink-0") : "flex-1")} />
   );
-  const second = !!onTurn || (kind.shape !== "point" && !!note);
   return (
     <div className="space-y-1.5 px-2 py-1.5" role="group" aria-label={kind.label}>
       <div className="flex items-center gap-1.5">
         <span className="h-3 w-3 shrink-0 rounded-full" style={{ background: kind.color }} aria-hidden />
         <div className="min-w-0 flex-1 leading-tight">
           <p className="truncate text-sm font-bold">{kind.label}</p>
-          <p className="truncate text-[11.5px] text-muted-foreground">{sub}</p>
+          {sub && <p className="truncate text-[11.5px] text-muted-foreground">{sub}</p>}
         </div>
         {kind.shape === "point" && noteBox}
         {onFit && (
           <button onClick={onFit} className="flex h-10 shrink-0 items-center gap-1 rounded-xl bg-violet-600 px-3 text-[13px] font-bold text-white shadow">
             <Sparkles className="h-4 w-4" /> התאמה לתצלום
+          </button>
+        )}
+        {onEdit && (
+          <button onClick={onEdit} className="flex h-10 shrink-0 items-center gap-1 rounded-xl border border-border px-3 text-[13px] font-bold">
+            <Pencil className="h-4 w-4" /> עריכה
           </button>
         )}
         <button className="grid h-10 w-10 shrink-0 place-items-center rounded-xl border border-border text-destructive" aria-label="מחיקה" onClick={onDelete}>
@@ -673,24 +770,7 @@ export function MarkPanel({ mark, kind, size, onText, onFlag, onDelete, onClose,
           <X className="h-4 w-4" />
         </button>
       </div>
-      {second && (
-        <div className="flex items-center gap-1.5">
-          {onTurn && (
-            <button onClick={onTurn} className="flex h-10 shrink-0 items-center gap-1 rounded-xl border border-border px-2.5 text-[13px] font-bold" aria-label="סיבוב ברבע">
-              <RotateCw className="h-4 w-4" /> 90°
-            </button>
-          )}
-          {onSize && mark.block && (
-            <>
-              <SizeBox label="רוחב (מ')" value={mark.block.w} onChange={(w) => onSize(w, mark.block!.l)} />
-              <span className="text-sm text-muted-foreground">×</span>
-              <SizeBox label="אורך (מ')" value={mark.block.l} onChange={(l) => onSize(mark.block!.w, l)} />
-              <span className="text-[13px] text-muted-foreground">מ'</span>
-            </>
-          )}
-          {kind.shape !== "point" && noteBox}
-        </div>
-      )}
+      {kind.shape !== "point" && noteBox}
       {kind.flag && (
         <label className="flex min-h-10 items-center gap-2 text-sm">
           <input type="checkbox" className="h-5 w-5" checked={!!mark.flags?.[kind.flag.key]}
@@ -702,24 +782,17 @@ export function MarkPanel({ mark, kind, size, onText, onFlag, onDelete, onClose,
   );
 }
 
-/** While drawing a contour or a line: what it is, how to draw it, and how many corners so far. */
+/** While drawing a contour or a line: what it is, how many corners so far, and what to go round. */
 export function DrawHint({ kind, points }: { kind: MarkKind | undefined; points: number }) {
   return (
     <div className="min-w-0 flex-1 leading-tight">
       <p className="truncate text-sm font-bold">{kind?.label}{points > 0 ? ` · ${points === 1 ? "נקודה אחת" : `${points} נקודות`}` : ""}</p>
-      <p className="text-[12px] text-muted-foreground">
-        {kind?.draw ? `${kind.draw}. ` : ""}מעבירים אצבע לאורך הקו, או נוגעים בפינות. שתי אצבעות מזיזות את התצלום.
-      </p>
+      {kind?.draw && <p className="truncate text-[12px] text-muted-foreground">{kind.draw}</p>}
     </div>
   );
 }
 
-/** Above the pieces, when nothing is selected: how to play. */
-export function ToolHint() {
-  return <p className="px-3 pt-1.5 text-[12px] leading-snug text-muted-foreground">גוררים פריט מהשורה אל המקום בתצלום, או נוגעים בו. נגיעה בסימון בוחרת אותו.</p>;
-}
-
-/** The selected mark's handles: a pin's halo, an area's corners, a block's corners, size and turning handle. */
+/** The selected mark's handles: a pin's halo, an area's corners, a block's turning handle and its size. */
 function drawHandles(g: CanvasRenderingContext2D, m: Mark, k: MarkKind | undefined, sp: (p: Px) => Px, s: number, mpp: number) {
   if (!k) return;
   const knob = (p: Px, r: number) => {
@@ -740,7 +813,6 @@ function drawHandles(g: CanvasRenderingContext2D, m: Mark, k: MarkKind | undefin
     knob(h, 11);
     g.fillStyle = k.color; g.font = "bold 15px Arial, sans-serif"; g.textAlign = "center"; g.textBaseline = "middle";
     g.fillText("↻", h.x, h.y + 1);
-    m.px.forEach((p) => knob(sp(p), 7.5));
     // The size, under the block.
     const b0 = sp({ x: (m.px[2].x + m.px[3].x) / 2, y: (m.px[2].y + m.px[3].y) / 2 });
     const c = sp(m.block.c);

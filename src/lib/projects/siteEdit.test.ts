@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { blockCorners, blockOf, distToPath, movePts, pointInPoly, resizeBlock, rotateBlock, rotateHandle, type Block } from "./siteEdit";
+import { blockCorners, blockOf, distToPath, inFrame, movePts, pointInPoly, reframe, rotateBlock, rotateHandle, type Block } from "./siteEdit";
+import type { Mark } from "./siteMarks";
 
 const MPP = 0.1; // 10 photo pixels to the metre
 const close = (a: number, b: number, tol = 1e-6) => expect(Math.abs(a - b)).toBeLessThan(tol);
@@ -28,28 +29,42 @@ describe("a block is real size on the photo", () => {
   });
 });
 
-describe("stretching by a corner", () => {
-  const b: Block = { c: { x: 500, y: 400 }, w: 12, l: 8, a: 0 };
+// Owner, 20.12.2026: how far round the place the photo reaches is changed on the map itself, marks kept.
+describe("the same marks on a wider or a narrower photo", () => {
+  // 150 m round a point at zoom 19, and 300 m round the same point at zoom 18 (half the pixels to the metre).
+  const near = { z: 19, x0: 312000, y0: 211000, width: 1200, height: 1200, mpp: 0.25 };
+  const wide = { z: 18, x0: 155700, y0: 105200, width: 1200, height: 1200, mpp: 0.5 };
+  const stage: Block = { c: { x: 600, y: 600 }, w: 12, l: 8, a: 30 };
+  const marks: Mark[] = [
+    { id: "e", kind: "exit", px: [{ x: 100, y: 200 }], text: "1.8" },
+    { id: "s", kind: "stage", px: blockCorners(stage, near.mpp), block: stage },
+  ];
 
-  it("the opposite corner stays put", () => {
-    const r = resizeBlock(b, 2, { x: 600, y: 460 }, MPP);
-    expect(r.w).toBe(16); expect(r.l).toBe(10);
-    const px = blockCorners(r, MPP);
-    close(px[0].x, 440); close(px[0].y, 360);
+  it("a pin keeps its spot on the ground", () => {
+    const [e] = reframe(marks, near, wide);
+    // global pixel (312100, 211200) at zoom 19 is (156050, 105600) at zoom 18
+    expect(e.px[0]).toEqual({ x: 156050 - 155700, y: 105600 - 105200 });
+    expect(e.text).toBe("1.8");
   });
 
-  it("never smaller than half a metre, never inside out", () => {
-    const r = resizeBlock(b, 2, { x: 300, y: 100 }, MPP);
-    expect(r.w).toBe(0.5); expect(r.l).toBe(0.5);
+  it("a block keeps its metres and its angle; on the wider photo it is half the pixels", () => {
+    const [, s] = reframe(marks, near, wide);
+    expect(s.block).toMatchObject({ w: 12, l: 8, a: 30 });
+    close(Math.hypot(s.px[1].x - s.px[0].x, s.px[1].y - s.px[0].y), 12 / 0.5);
+    close(Math.hypot(s.px[3].x - s.px[0].x, s.px[3].y - s.px[0].y), 8 / 0.5);
+    close(s.block!.c.x, (312000 + 600) / 2 - 155700);
   });
 
-  it("works on a turned block too", () => {
-    const t: Block = { ...b, a: 90 };
-    const before = blockCorners(t, MPP);
-    const r = resizeBlock(t, 1, { x: before[1].x, y: before[1].y + 20 }, MPP);
-    expect(r.w).toBe(14); expect(r.l).toBe(8);
-    const after = blockCorners(r, MPP);
-    close(after[3].x, before[3].x); close(after[3].y, before[3].y);
+  it("there and back is the same map", () => {
+    const back = reframe(reframe(marks, near, wide), wide, near);
+    back.forEach((m, i) => m.px.forEach((p, k) => { close(p.x, marks[i].px[k].x); close(p.y, marks[i].px[k].y); }));
+  });
+
+  it("knows when a narrower photo would leave a mark outside", () => {
+    const tight = { z: 20, x0: 624600, y0: 422600, width: 1200, height: 1200, mpp: 0.125 };
+    expect(inFrame(reframe(marks, near, wide), wide)).toBe(true);
+    expect(inFrame(reframe(marks, near, tight), tight)).toBe(false); // the exit is 125 m from the middle
+    expect(inFrame(reframe([marks[1]], near, tight), tight)).toBe(true);
   });
 });
 

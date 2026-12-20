@@ -33,7 +33,7 @@ import { BaseSection, DocsSection, InstructionsSection, useAutoUpload } from "./
 import { MapButton } from "./ProjectLayout";
 import { Problem, QUIET, Spinner, useProjectsAccess } from "./shared";
 import { SiteMapper } from "./SiteMapper";
-import { savedMaps } from "@/lib/projects/siteSaved";
+import { savedText } from "@/lib/projects/siteSaved";
 import { StorageFields, type StoragePart } from "./StorageForm";
 import { BusinessFields, type BusinessPart } from "./BusinessForm";
 
@@ -352,7 +352,7 @@ function StepBody({ step, p, form, setForm, isOwner, canSeeIds, files, parties, 
   }
   if (id === "base") return (
     <>
-      <MapButton onClick={() => onOpenMap()} saved={savedMaps(files).length > 0} />
+      <MapButton onClick={() => onOpenMap()} saved={savedText(files)} />
       <BaseSection project={p} files={files} canAdd onChanged={onChanged} onOpenMap={onOpenMap} />
     </>
   );

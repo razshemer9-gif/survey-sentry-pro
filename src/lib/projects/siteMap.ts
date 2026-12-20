@@ -30,13 +30,30 @@ export async function searchPlaces(q: string): Promise<Place[]> {
   return (r.results ?? []).map((p) => ({ text: p.text, type: p.type, at: mercToWgs(p.x, p.y) }));
 }
 
-/** How far round the point, in metres, and the zoom that keeps the photo near 1,200 px across. */
+/** How far round the point, in metres, and the zoom that keeps the photo between 1,200 and 1,600 px across. */
 export const RADII = [
   { r: 75, z: 20, label: "75 מ'" },
+  { r: 100, z: 20, label: "100 מ'" },
   { r: 150, z: 19, label: "150 מ'" },
+  { r: 200, z: 19, label: "200 מ'" },
   { r: 300, z: 18, label: "300 מ'" },
   { r: 600, z: 17, label: "600 מ'" },
 ] as const;
+
+/** Where a photo sits and how big it is: enough to move a mark from one photo of a place to another. */
+export type FrameBox = Pick<PhotoFrame, "z" | "x0" | "y0" | "width" | "height" | "mpp">;
+
+/** The frame of the photo round `at`, `radius` metres each way at zoom `z`: known before a single tile is fetched. */
+export function frameFor(at: LatLon, radius: number, z: number): FrameBox {
+  const c = wgsToPx(at, z);
+  const mpp = metresPerPx(at.lat, z);
+  const half = radius / mpp;
+  const x0 = Math.floor(c.x - half), y0 = Math.floor(c.y - half);
+  return { z, x0, y0, width: Math.ceil(c.x + half) - x0, height: Math.ceil(c.y + half) - y0, mpp };
+}
+
+/** How far round its centre a photo reaches, in whole metres. */
+export const reachOf = (f: Pick<PhotoFrame, "width" | "mpp">): number => Math.round((f.width * f.mpp) / 2);
 
 export interface Photo {
   canvas: HTMLCanvasElement;
@@ -98,18 +115,10 @@ async function paint(z: number, x0: number, y0: number, width: number, height: n
  */
 export async function fetchPhoto(at: LatLon, radius: number, z: number, onProgress?: (done: number, total: number) => void,
   locatedBy: PhotoFrame["locatedBy"] = "gps", gpsAccuracyM: number | null = null, query: string | null = null): Promise<Photo> {
-  const c = wgsToPx(at, z);
-  const half = radius / metresPerPx(at.lat, z);
-  const x0 = Math.floor(c.x - half), y0 = Math.floor(c.y - half), x1 = Math.ceil(c.x + half), y1 = Math.ceil(c.y + half);
-  const p = await paint(z, x0, y0, x1 - x0, y1 - y0, onProgress);
+  const f = frameFor(at, radius, z);
+  const p = await paint(z, f.x0, f.y0, f.width, f.height, onProgress);
   const ci = wgsToItm(at);
-  return {
-    ...p,
-    frame: {
-      provider: "govmap", layer: LAYER, z, x0, y0, width: p.canvas.width, height: p.canvas.height,
-      mpp: metresPerPx(at.lat, z), centre: { ...at, ...ci }, locatedBy, gpsAccuracyM, query,
-    },
-  };
+  return { ...p, frame: { provider: "govmap", layer: LAYER, ...f, centre: { ...at, ...ci }, locatedBy, gpsAccuracyM, query } };
 }
 
 /**

@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { ProjectFile } from "./api";
 import { blockCorners } from "./siteEdit";
 import { marksFile, type Mark, type PhotoFrame } from "./siteMarks";
-import { countText, markingName, readMarksFile, sameMarks, savedMaps } from "./siteSaved";
+import { countText, markingName, readMarksFile, sameMarks, savedMaps, savedText } from "./siteSaved";
 
 const file = (over: Partial<ProjectFile> & { id: string }): ProjectFile => ({
   project_id: "p", round_no: 1, role: "aerial", parent_file_id: null, markup_version: null, original_name: `${over.id}.jpg`,
@@ -143,5 +143,14 @@ describe("the maps saved in a project", () => {
     expect(markingName(a, 1, "jpg")).toBe("govmap-EV-2026-0005-202612191141-סימון-1.jpg");
     expect(countText(1)).toBe("סימון אחד");
     expect(countText(4)).toBe("4 סימונים");
+  });
+
+  it("under the map's button: what is saved, and nothing when there is no map", () => {
+    const j = (note: string | null) => file({ id: "j", role: "markup_json", parent_file_id: "a", markup_version: 1, note });
+    expect(savedText([a])).toBeUndefined();
+    expect(savedText([a, j("1 סימונים עם קואורדינטות ITM")])).toBe("סימון אחד שמור");
+    expect(savedText([a, j("3 סימונים עם קואורדינטות ITM · גרסה 2, מחליפה את הקודמות")])).toBe("3 סימונים שמורים");
+    expect(savedText([a, j("0 סימונים עם קואורדינטות ITM")])).toBe("תצלום שמור, בלי סימונים");
+    expect(savedText([a, j(null)])).toBe("מפה שמורה");
   });
 });

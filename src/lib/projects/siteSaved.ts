@@ -137,6 +137,15 @@ export function sameMarks(a: Mark[], b: Mark[]): boolean {
 /** "סימון אחד" / "3 סימונים". */
 export const countText = (n: number) => (n === 1 ? "סימון אחד" : `${n} סימונים`);
 
+/** Under the site-map button: what is saved there, or nothing. It says what there is, not what the button does. */
+export function savedText(files: ProjectFile[]): string | undefined {
+  const m = savedMaps(files)[0];
+  if (!m) return undefined;
+  if (m.count == null) return "מפה שמורה";
+  if (m.count === 0) return "תצלום שמור, בלי סימונים";
+  return `${countText(m.count)} ${m.count === 1 ? "שמור" : "שמורים"}`;
+}
+
 /** A marking's file name on a saved map: "<photo name>-סימון-<n>.<ext>". */
 export function markingName(aerial: Pick<ProjectFile, "original_name">, n: number, ext: "jpg" | "json"): string {
   return `${aerial.original_name.replace(/\.[^.]+$/, "")}-סימון-${n}.${ext}`;
