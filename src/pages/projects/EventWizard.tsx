@@ -33,6 +33,7 @@ import { BaseSection, DocsSection, InstructionsSection, useAutoUpload } from "./
 import { MapButton } from "./ProjectLayout";
 import { Problem, QUIET, Spinner, useProjectsAccess } from "./shared";
 import { SiteMapper } from "./SiteMapper";
+import { savedMaps } from "@/lib/projects/siteSaved";
 import { StorageFields, type StoragePart } from "./StorageForm";
 import { BusinessFields, type BusinessPart } from "./BusinessForm";
 
@@ -117,7 +118,8 @@ function Wizard({ p, isOwner, isRequester, userId }: { p: Project; isOwner: bool
 
   const [moving, setMoving] = useState(false);
   const [textDirty, setTextDirty] = useState(false);
-  const [mapOpen, setMapOpen] = useState(false);
+  // The site map, open: on whatever is newest, or on one saved map by its photo.
+  const [map, setMap] = useState<{ resume?: string } | null>(null);
   const [listOpen, setListOpen] = useState(false);
   const main = useRef<HTMLDivElement>(null);
   const statusOf = (sid: StepId) => stepStatus(sid, form.event, form.base, { parties: parties.data, files: fileList });
@@ -209,7 +211,7 @@ function Wizard({ p, isOwner, isRequester, userId }: { p: Project; isOwner: bool
             parties={parties}
             onChanged={refresh}
             onTextDirty={setTextDirty}
-            onOpenMap={() => setMapOpen(true)}
+            onOpenMap={(resume) => setMap({ resume })}
           />
         </div>
       </main>
@@ -244,7 +246,7 @@ function Wizard({ p, isOwner, isRequester, userId }: { p: Project; isOwner: bool
           )}
         </div>
       </footer>
-      {mapOpen && <SiteMapper project={p} userId={userId} onClose={() => setMapOpen(false)} onSaved={refresh} />}
+      {map && <SiteMapper project={p} userId={userId} resume={map.resume} onClose={() => setMap(null)} onSaved={refresh} />}
       {listOpen && (
         <StepsList steps={steps} current={step.id} status={statusOf} onClose={() => setListOpen(false)}
           onPick={(to) => { setListOpen(false); if (to !== step.id) void go(to); }} />
@@ -326,7 +328,7 @@ function StepBody({ step, p, form, setForm, isOwner, canSeeIds, files, parties, 
   step: Step; p: Project; form: FormValue; setForm: (f: FormValue) => void; isOwner: boolean; canSeeIds: boolean;
   files: ProjectFile[];
   parties: UseQueryResult<Party[]>;
-  onChanged: () => void; onTextDirty: (dirty: boolean) => void; onOpenMap: () => void;
+  onChanged: () => void; onTextDirty: (dirty: boolean) => void; onOpenMap: (aerialFileId?: string) => void;
 }) {
   const id = step.id;
   if (id.startsWith("st_")) {
@@ -348,7 +350,12 @@ function StepBody({ step, p, form, setForm, isOwner, canSeeIds, files, parties, 
   if (id.startsWith("party:") || id === "party_other") {
     return <Officials step={step} p={p} canSeeIds={canSeeIds} parties={parties} onChanged={onChanged} />;
   }
-  if (id === "base") return <><MapButton onClick={onOpenMap} /><BaseSection project={p} files={files} canAdd onChanged={onChanged} /></>;
+  if (id === "base") return (
+    <>
+      <MapButton onClick={() => onOpenMap()} saved={savedMaps(files).length > 0} />
+      <BaseSection project={p} files={files} canAdd onChanged={onChanged} onOpenMap={onOpenMap} />
+    </>
+  );
   if (id === "instructions") {
     return <InstructionsSection project={p} files={files} canAdd canEditText onChanged={onChanged} onTextDirty={onTextDirty} />;
   }

@@ -54,18 +54,13 @@ function loadImage(src: string): Promise<HTMLImageElement> {
   });
 }
 
-/**
- * The aerial photo round `at`: `radius` metres each way at zoom `z`. Tiles come 16 at a time; a tile govmap does not
- * have stays grey and is counted in `missing`.
- */
-export async function fetchPhoto(at: LatLon, radius: number, z: number, onProgress?: (done: number, total: number) => void,
-  locatedBy: PhotoFrame["locatedBy"] = "gps", gpsAccuracyM: number | null = null, query: string | null = null): Promise<Photo> {
-  const c = wgsToPx(at, z);
-  const half = radius / metresPerPx(at.lat, z);
-  const x0 = Math.floor(c.x - half), y0 = Math.floor(c.y - half), x1 = Math.ceil(c.x + half), y1 = Math.ceil(c.y + half);
+/** The tiles under a box of global pixels at zoom `z`, drawn on one canvas. A tile govmap does not have stays grey. */
+async function paint(z: number, x0: number, y0: number, width: number, height: number,
+  onProgress?: (done: number, total: number) => void): Promise<{ canvas: HTMLCanvasElement; missing: number; total: number }> {
+  const x1 = x0 + width, y1 = y0 + height;
   const canvas = document.createElement("canvas");
-  canvas.width = x1 - x0;
-  canvas.height = y1 - y0;
+  canvas.width = width;
+  canvas.height = height;
   const g = canvas.getContext("2d")!;
   g.fillStyle = "#d4d4d8";
   g.fillRect(0, 0, canvas.width, canvas.height);
@@ -94,16 +89,36 @@ export async function fetchPhoto(at: LatLon, radius: number, z: number, onProgre
       onProgress?.(done, list.length);
     }));
   }
+  return { canvas, missing, total: list.length };
+}
+
+/**
+ * The aerial photo round `at`: `radius` metres each way at zoom `z`. Tiles come 16 at a time; a tile govmap does not
+ * have stays grey and is counted in `missing`.
+ */
+export async function fetchPhoto(at: LatLon, radius: number, z: number, onProgress?: (done: number, total: number) => void,
+  locatedBy: PhotoFrame["locatedBy"] = "gps", gpsAccuracyM: number | null = null, query: string | null = null): Promise<Photo> {
+  const c = wgsToPx(at, z);
+  const half = radius / metresPerPx(at.lat, z);
+  const x0 = Math.floor(c.x - half), y0 = Math.floor(c.y - half), x1 = Math.ceil(c.x + half), y1 = Math.ceil(c.y + half);
+  const p = await paint(z, x0, y0, x1 - x0, y1 - y0, onProgress);
   const ci = wgsToItm(at);
   return {
-    canvas,
-    missing,
-    total: list.length,
+    ...p,
     frame: {
-      provider: "govmap", layer: LAYER, z, x0, y0, width: canvas.width, height: canvas.height,
+      provider: "govmap", layer: LAYER, z, x0, y0, width: p.canvas.width, height: p.canvas.height,
       mpp: metresPerPx(at.lat, z), centre: { ...at, ...ci }, locatedBy, gpsAccuracyM, query,
     },
   };
+}
+
+/**
+ * The same photo again, for a map that was saved: the very frame it was marked on, so every mark falls on the pixel
+ * it was put on.
+ */
+export async function fetchPhotoFrame(frame: PhotoFrame, onProgress?: (done: number, total: number) => void): Promise<Photo> {
+  const p = await paint(frame.z, frame.x0, frame.y0, frame.width, frame.height, onProgress);
+  return { ...p, frame };
 }
 
 /** Photo pixel -> WGS84 / ITM, for this photo's frame. */

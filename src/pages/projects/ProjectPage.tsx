@@ -37,6 +37,7 @@ import { isBusiness } from "@/lib/projects/businessForm";
 import { CardLink, HeaderMenu, HubCard, MapButton, MissingBox, RowList, Sheets, useSheet, type MenuItem, type Row } from "./ProjectLayout";
 import { CTA, errorText, Problem, QUIET, SEND, Spinner, useProjectsAccess } from "./shared";
 import { SiteMapper } from "./SiteMapper";
+import { savedMaps } from "@/lib/projects/siteSaved";
 
 export default function ProjectPage() {
   const { id = "" } = useParams();
@@ -60,7 +61,7 @@ export default function ProjectPage() {
   });
 
   const [textDirty, setTextDirty] = useState(false);
-  const [mapOpen, setMapOpen] = useState(false);
+  const [map, setMap] = useState<{ resume?: string } | null>(null);
 
   const refresh = () => {
     void qc.invalidateQueries({ queryKey: ["projects"] });
@@ -95,8 +96,8 @@ export default function ProjectPage() {
   const filesPanel = (
     <>
       <SendToOffice project={p} files={fileList} onChanged={refresh} />
-      {canAddFiles && <MapButton onClick={() => setMapOpen(true)} />}
-      <BaseSection project={p} files={fileList} canAdd={canAddFiles} onChanged={refresh} />
+      {canAddFiles && <MapButton onClick={() => setMap({})} saved={savedMaps(fileList).length > 0} />}
+      <BaseSection project={p} files={fileList} canAdd={canAddFiles} onChanged={refresh} onOpenMap={(resume) => setMap({ resume })} />
       <InstructionsSection project={p} files={fileList} canAdd={canAddFiles} canEditText={canEdit} onChanged={refresh} onTextDirty={setTextDirty} />
       {isV2(p.details) && wantsBinder(p.details) && <DocsSection project={p} files={fileList} canAdd={canAddFiles} onChanged={refresh} />}
     </>
@@ -119,7 +120,7 @@ export default function ProjectPage() {
         />
       )}
       {/* Full screen, over everything: a closed screen must never hide it. */}
-      {mapOpen && <SiteMapper project={p} userId={user?.id} onClose={() => setMapOpen(false)} onSaved={refresh} />}
+      {map && <SiteMapper project={p} userId={user?.id} resume={map.resume} onClose={() => setMap(null)} onSaved={refresh} />}
     </AppShell>
   );
 }

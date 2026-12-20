@@ -29,12 +29,15 @@ vi.mock("@/lib/projects/files", () => ({ uuid: () => "00000000-0000-4000-8000-00
 vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn(), message: vi.fn() } }));
 vi.mock("@/contexts/AuthContext", () => ({ useAuth: () => ({ user: { id: "u1" } }) }));
 vi.mock("./FilesSection", () => ({
-  BaseSection: () => <div>תוכנית בסיס כאן</div>,
+  BaseSection: ({ onOpenMap }: { onOpenMap?: (id: string) => void }) => (
+    <div>תוכנית בסיס כאן<button onClick={() => onOpenMap?.("a1")}>סימון על התצלום</button></div>
+  ),
   InstructionsSection: () => <div>הוראות כאן</div>,
   DocsSection: () => <div>מסמכים כאן</div>,
   unsentCount: () => 0,
   useAutoUpload: () => "local_only",
 }));
+vi.mock("./SiteMapper", () => ({ SiteMapper: ({ resume }: { resume?: string }) => <p>מפת האתר פתוחה: {resume ?? "האחרונה"}</p> }));
 vi.mock("./shared", async (orig) => ({
   ...(await orig<typeof import("./shared")>()),
   useProjectsAccess: () => ({ isLoading: false, data: { isOwner: false, allowed: true, canCreate: true } }),
@@ -181,6 +184,22 @@ describe("wizard screen", () => {
     open("/projects/p1/form?step=base");
     expect(await screen.findByText("תוכנית בסיס כאן")).toBeTruthy();
     expect(screen.getByRole("button", { name: /מפת האתר/ }).textContent).toMatch(/המיקום שלי עכשיו/);
+    fireEvent.click(screen.getByRole("button", { name: /מפת האתר/ }));
+    expect(screen.getByText("מפת האתר פתוחה: האחרונה")).toBeTruthy();
+  });
+
+  // Owner, 20.12.2026: saved by mistake, and there was no way back to go on marking.
+  it("a map that was saved: the button says it goes on from it, and the photo's own marking opens that map", async () => {
+    api.getProject.mockResolvedValue(project({ form: 2, products: { plan: true } }));
+    const f = { project_id: "p1", round_no: 1, mime_type: null, size_bytes: 10, sha256: "x", transfer_state: "declared", uploaded_by: "u1", note: null, created_at: "2026-12-20T10:00:00Z" };
+    api.listFiles.mockResolvedValueOnce([
+      { ...f, id: "a1", role: "aerial", parent_file_id: null, markup_version: null, original_name: "govmap-EV-1.jpg" },
+      { ...f, id: "j1", role: "markup_json", parent_file_id: "a1", markup_version: 1, original_name: "govmap-EV-1-סימון-1.json", note: "1 סימונים עם קואורדינטות ITM" },
+    ] as never);
+    open("/projects/p1/form?step=base");
+    await waitFor(() => expect(screen.getByRole("button", { name: /מפת האתר/ }).textContent).toMatch(/להמשיך לסמן על התצלום השמור/));
+    fireEvent.click(screen.getByRole("button", { name: "סימון על התצלום" }));
+    expect(screen.getByText("מפת האתר פתוחה: a1")).toBeTruthy();
   });
 });
 

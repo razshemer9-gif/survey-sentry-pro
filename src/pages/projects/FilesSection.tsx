@@ -37,6 +37,7 @@ import {
   dataUrlToBlob, forgetLocal, keepLocal, localFiles, markShared, sendToOffice, sha256, uuid, type LocalFile,
 } from "@/lib/projects/files";
 import { categoryOf, fileSize, ROLE_LABEL } from "@/lib/projects/labels";
+import { countText, savedMaps } from "@/lib/projects/siteSaved";
 import { cn } from "@/lib/utils";
 import { errorText, QUIET, useProjectsAccess } from "./shared";
 
@@ -305,8 +306,10 @@ export function markupName(parent: ProjectFile, n: number, page?: number, word =
 
 // ── תוכנית בסיס ─────────────────────────────────────────────
 
-export function BaseSection({ project, files, canAdd, onChanged }: {
+export function BaseSection({ project, files, canAdd, onChanged, onOpenMap }: {
   project: Project; files: ProjectFile[]; canAdd: boolean; onChanged: () => void;
+  /** Opens the site map on a saved map's photo. Without it "סימון" draws free-hand on the photo, as on any plan. */
+  onOpenMap?: (aerialFileId: string) => void;
 }) {
   const local = useLocal(project.id);
   const rm = useRemove(canAdd, () => { void local.refresh(); onChanged(); });
@@ -320,6 +323,14 @@ export function BaseSection({ project, files, canAdd, onChanged }: {
   const bases = files.filter((f) => categoryOf(f.role) === "base");
   const previous = files.filter((f) => categoryOf(f.role) === "previous");
   const linkedCount = (id: string) => files.filter((f) => f.parent_file_id === id).length;
+  // A photo the site map saved: its "סימון" goes back to the map itself, every mark where it was, to go on from there.
+  const maps = useMemo(() => new Map(savedMaps(files).map((m) => [m.aerial.id, m])), [files]);
+  const onMap = (f: ProjectFile) => (onOpenMap ? maps.get(f.id) : undefined);
+  const marksText = (f: ProjectFile) => {
+    const n = maps.get(f.id)?.count;
+    if (n != null) return `${countText(n)} במפה`;
+    return linkedCount(f.id) > 0 ? `${linkedCount(f.id)} סימונים עליה` : undefined;
+  };
 
   const markup = useBaseMarkup(project, async (blob, parent, page) => {
     const version = files.filter((x) => x.parent_file_id === parent.id && x.role === "markup_png").length + 1;
@@ -369,11 +380,15 @@ export function BaseSection({ project, files, canAdd, onChanged }: {
               f={f}
               local={local.byId.get(f.id)}
               onFree={() => forgetLocal(f.id).then(local.refresh)}
-              extra={linkedCount(f.id) > 0 ? `${linkedCount(f.id)} סימונים עליה` : undefined}
+              extra={marksText(f)}
               onRemove={rm.allowed(f) ? () => rm.remove(f, linkedCount(f.id)) : undefined}
               removing={rm.busy === f.id}
               onLocalChanged={() => void local.refresh()}
-              action={canAdd && markup.canMark(f) ? (
+              action={canAdd && onMap(f) ? (
+                <button onClick={() => onOpenMap?.(f.id)} className="flex min-h-11 shrink-0 items-center gap-1 rounded-xl border border-border px-3 text-[13px] font-bold">
+                  <PenLine className="h-4 w-4" /> סימון
+                </button>
+              ) : canAdd && markup.canMark(f) ? (
                 <button onClick={() => markup.open(f)} disabled={markup.busyId === f.id} className="flex min-h-11 shrink-0 items-center gap-1 rounded-xl border border-border px-3 text-[13px] font-bold">
                   {markup.busyId === f.id ? <Loader2 className="h-4 w-4 animate-spin" /> : <PenLine className="h-4 w-4" />} סימון
                 </button>

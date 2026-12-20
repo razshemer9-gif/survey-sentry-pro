@@ -8,22 +8,41 @@
  *   - the marks with their ITM coordinates (markup_json, on that base), which the office PC draws from directly.
  *
  * A draft is kept on the phone (marks + where the photo was), so a reload or a lost signal loses nothing.
+ *
+ * Saving is not the end of the map (owner, 20.12.2026). Opening it again goes straight back to the photo with every
+ * mark where it was: unsaved work first, then the map that was saved, read back from its own marks file. Saving
+ * again puts the next version of the marks on the same photo and takes the earlier one out; it never makes a second
+ * photo. "מקום אחר" is the way to a new map.
  */
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Crosshair, Loader2, MapPin, Search, X } from "lucide-react";
+import { useQuery } from "@tanstack/react-query";
+import { Crosshair, Loader2, MapPin, PenLine, Search, X } from "lucide-react";
 import { toast } from "sonner";
-import type { Project, ProjectFile } from "@/lib/projects/api";
+import { cancelFile, listFiles, type Project, type ProjectFile } from "@/lib/projects/api";
+import { forgetLocal, localFiles } from "@/lib/projects/files";
+import { openLink } from "@/lib/projects/uploads";
 import { addFileGetId } from "./FilesSection";
 import { totalKwh } from "@/lib/projects/storageForm";
 import { inIsrael, type LatLon } from "@/lib/projects/geo";
-import { fetchPhoto, frameFns, myPlace, RADII, searchPlaces, type Photo, type Place } from "@/lib/projects/siteMap";
+import { fetchPhoto, fetchPhotoFrame, frameFns, myPlace, RADII, searchPlaces, type Photo, type Place } from "@/lib/projects/siteMap";
 import { kindsOf, marksFile, type Mark, type PhotoFrame } from "@/lib/projects/siteMarks";
+import { countText, MAP_PICTURE_NOTE, markingName, readMarksFile, sameMarks, savedMaps, type SavedMap } from "@/lib/projects/siteSaved";
 import { cn } from "@/lib/utils";
 import { errorText } from "./shared";
 import { SiteBoard } from "./SiteBoard";
 import { drawMarks } from "@/lib/projects/siteDraw";
 
-interface Draft { at: LatLon; radius: number; z: number; locatedBy: PhotoFrame["locatedBy"]; acc: number | null; query: string | null; marks: Mark[]; savedAt: number }
+/** Where to fetch a new photo: what the first screen hands over. */
+interface Spot { at: LatLon; radius: number; z: number; locatedBy: PhotoFrame["locatedBy"]; acc: number | null; query: string | null }
+interface Draft extends Partial<Spot> {
+  /** The photo's own frame: the draft opens on the very photo it was marked on. A draft kept before 20.12.2026 has
+   *  only the place (`at`, `radius`, `z`), which gives the same photo back. */
+  frame?: PhotoFrame;
+  marks: Mark[];
+  savedAt: number;
+  /** The saved map this unsaved work continues: its aerial photo's file id. */
+  from?: string | null;
+}
 const draftKey = (id: string) => `shemer-sitemap-draft-${id}`;
 function readDraft(id: string): Draft | null {
   try { return JSON.parse(localStorage.getItem(draftKey(id)) ?? "null"); } catch { return null; }
@@ -34,16 +53,22 @@ function writeDraft(id: string, d: Draft | null) {
 
 const DEFAULT_RADIUS: Record<string, number> = { storage: 75, business_license: 75, mass_event: 150, site_org: 150 };
 
-export function SiteMapper({ project, userId, onClose, onSaved }: {
-  project: Project; userId?: string | null; onClose: () => void; onSaved: () => void;
+export function SiteMapper({ project, userId, resume, onClose, onSaved }: {
+  project: Project; userId?: string | null;
+  /** Open this saved map (its aerial photo's file id), not whatever is newest. */
+  resume?: string | null;
+  onClose: () => void; onSaved: () => void;
 }) {
-  const [stage, setStage] = useState<"find" | "loading" | "mark">("find");
+  const [stage, setStage] = useState<"boot" | "find" | "loading" | "mark">("boot");
   const [photo, setPhoto] = useState<Photo | null>(null);
   const [progress, setProgress] = useState<[number, number]>([0, 0]);
   const [marks, setMarks] = useState<Mark[]>([]);
   const [here, setHere] = useState<{ at: LatLon; acc: number } | null>(null);
-  const [place, setPlace] = useState<Omit<Draft, "marks" | "savedAt"> | null>(null);
-  const draft = useMemo(() => readDraft(project.id), [project.id]);
+  /** The saved map being continued, and its marks as they were saved (unknown when it came back from a draft). */
+  const [origin, setOrigin] = useState<{ map: SavedMap; saved: Mark[] | null } | null>(null);
+  const [draft, setDraft] = useState(() => readDraft(project.id));
+  const files = useQuery({ queryKey: ["projects", "files", project.id, project.row_version], queryFn: () => listFiles(project.id) });
+  const maps = useMemo(() => savedMaps(files.data ?? []), [files.data]);
 
   useEffect(() => {
     const prev = document.body.style.overflow;
@@ -51,28 +76,84 @@ export function SiteMapper({ project, userId, onClose, onSaved }: {
     return () => { document.body.style.overflow = prev; };
   }, []);
 
-  // Keep the draft on the phone on every change.
+  // Keep the unsaved work on the phone on every change. A saved map that was opened and left as it was is not
+  // unsaved work: its own file is the map.
   useEffect(() => {
-    if (place && stage === "mark") writeDraft(project.id, { ...place, marks, savedAt: Date.now() });
-  }, [place, marks, stage, project.id]);
+    if (!photo || stage !== "mark") return;
+    if (origin?.saved && sameMarks(marks, origin.saved)) {
+      if (readDraft(project.id)?.from === origin.map.aerial.id) writeDraft(project.id, null);
+      return;
+    }
+    writeDraft(project.id, { frame: photo.frame, marks, savedAt: Date.now(), from: origin?.map.aerial.id ?? null });
+  }, [photo, marks, stage, origin, project.id]);
 
-  async function open(p: Omit<Draft, "marks" | "savedAt">, keep: Mark[] = []) {
-    if (!inIsrael(p.at)) { toast.error("המקום מחוץ לישראל: ל-govmap אין שם תצלום"); return; }
+  const onProgress = (d: number, t: number) => setProgress([d, t]);
+
+  /** Bring a photo and open the board on it. On a failure: back to the first screen, with the reason. */
+  async function show(load: () => Promise<Photo>, keep: Mark[], from: typeof origin) {
     setStage("loading");
     setProgress([0, 0]);
     try {
-      const ph = await fetchPhoto(p.at, p.radius, p.z, (d, t) => setProgress([d, t]), p.locatedBy, p.acc, p.query);
+      const ph = await load();
       if (ph.missing === ph.total) throw new Error("govmap לא החזיר תצלום");
       if (ph.missing > 0) toast.message(`${ph.missing} חלקים של התצלום חסרים (אפורים)`);
       setPhoto(ph);
-      setPlace(p);
       setMarks(keep);
+      setOrigin(from);
       setStage("mark");
     } catch (err) {
       toast.error(`לא הצלחתי להביא תצלום: ${errorText(err)}`);
       setStage("find");
     }
   }
+
+  function openSpot(p: Spot) {
+    if (!inIsrael(p.at)) { toast.error("המקום מחוץ לישראל: ל-govmap אין שם תצלום"); return; }
+    void show(() => fetchPhoto(p.at, p.radius, p.z, onProgress, p.locatedBy, p.acc, p.query), [], null);
+  }
+
+  function openDraft(d: Draft) {
+    const map = d.from ? maps.find((m) => m.aerial.id === d.from) : undefined;
+    if (d.frame) { const frame = d.frame; void show(() => fetchPhotoFrame(frame, onProgress), d.marks, map ? { map, saved: null } : null); return; }
+    if (d.at && d.radius && d.z) {
+      const { at, radius, z } = d;
+      void show(() => fetchPhoto(at, radius, z, onProgress, d.locatedBy ?? "gps", d.acc ?? null, d.query ?? null), d.marks, null);
+      return;
+    }
+    setStage("find");
+  }
+
+  async function openSaved(map: SavedMap) {
+    setStage("loading");
+    setProgress([0, 0]);
+    const got = readMarksFile(await savedJson(project.id, map.json), project.type_code);
+    if (!got) {
+      toast.error("הסימונים של המפה הזו לא שמורים בטלפון הזה וכבר לא בענן. אפשר לסמן מפה חדשה.");
+      setStage("find");
+      return;
+    }
+    await show(() => fetchPhotoFrame(got.frame, onProgress), got.marks, { map, saved: got.marks });
+  }
+
+  // Opening the map goes back to where the worker was: his unsaved work first (the newest thing he did), then the
+  // map he saved. Only a project with neither starts from "where is the place".
+  // The list of files may be on its way in (a save a moment ago): wait for it, so the newest map is the one that
+  // opens. Not for long: on a weak signal the map opens from what the phone already knows.
+  const booted = useRef(false);
+  const [waited, setWaited] = useState(false);
+  useEffect(() => {
+    const t = setTimeout(() => setWaited(true), 3000);
+    return () => clearTimeout(t);
+  }, []);
+  useEffect(() => {
+    if (booted.current || (files.isFetching && !waited)) return;
+    booted.current = true;
+    const wanted = resume ? maps.find((m) => m.aerial.id === resume) : undefined;
+    if (draft && draft.marks.length > 0 && (!wanted || draft.from === wanted.aerial.id)) openDraft(draft);
+    else if (wanted ?? maps[0]) void openSaved((wanted ?? maps[0])!);
+    else setStage("find");
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- once, when the project's files are known
+  }, [files.isFetching, waited]);
 
   return (
     // Solid, not glass: a map over a page that shows through it is hard to read.
@@ -81,32 +162,37 @@ export function SiteMapper({ project, userId, onClose, onSaved }: {
         <FindPlace
           project={project}
           draft={draft}
+          maps={maps}
           onClose={onClose}
           onHere={setHere}
-          onPick={(p) => void open(p)}
-          onResume={(d) => void open(d, d.marks)}
+          onPick={openSpot}
+          onResume={openDraft}
+          onSaved={(m) => void openSaved(m)}
         />
       )}
-      {stage === "loading" && (
+      {(stage === "loading" || stage === "boot") && (
         <div className="grid flex-1 place-items-center p-6 text-center">
           <div className="space-y-3">
             <Loader2 className="mx-auto h-8 w-8 animate-spin text-primary" />
-            <p className="text-sm font-semibold">מביא תצלום אוויר מ-govmap…</p>
+            <p className="text-sm font-semibold">{stage === "boot" ? "פותח את מפת האתר…" : "מביא תצלום אוויר מ-govmap…"}</p>
             {progress[1] > 0 && <p className="text-xs text-muted-foreground" dir="ltr">{progress[0]} / {progress[1]}</p>}
+            <button onClick={onClose} className="min-h-11 px-4 text-sm font-bold text-primary">סגירה</button>
           </div>
         </div>
       )}
-      {stage === "mark" && photo && place && (
+      {stage === "mark" && photo && (
         <SiteBoard
           project={project}
           photo={photo}
           marks={marks}
           setMarks={setMarks}
           here={here}
-          onBack={() => setStage("find")}
+          onBack={() => { setDraft(readDraft(project.id)); setStage("find"); }}
           onClose={onClose}
           onSave={async () => {
-            await saveAll(project, photo, marks, userId);
+            if (origin?.saved && sameMarks(marks, origin.saved)) toast.message("אין שינוי: הסימון כבר שמור");
+            else if (origin) await saveAgain(project, photo, marks, origin.map, userId);
+            else await saveAll(project, photo, marks, userId);
             writeDraft(project.id, null);
             onSaved();
             onClose();
@@ -117,11 +203,38 @@ export function SiteMapper({ project, userId, onClose, onSaved }: {
   );
 }
 
+function blobText(b: Blob): Promise<string> {
+  if (typeof b.text === "function") return b.text();
+  return new Promise((resolve, reject) => {
+    const r = new FileReader();
+    r.onload = () => resolve(String(r.result));
+    r.onerror = () => reject(r.error);
+    r.readAsText(b);
+  });
+}
+
+/** A saved map's marks: this phone's own copy first, then the cloud while the file is still there. */
+async function savedJson(projectId: string, f: ProjectFile): Promise<unknown> {
+  try {
+    const mine = (await localFiles(projectId)).find((l) => l.id === f.id);
+    if (mine) return JSON.parse(await blobText(mine.blob));
+  } catch {
+    // Not readable on this phone: the cloud may still have it.
+  }
+  if (!f.storage_path) return null;
+  try {
+    const r = await fetch(await openLink(f.id));
+    return r.ok ? await r.json() : null;
+  } catch {
+    return null;
+  }
+}
+
 // ── step 1: where ─────────────────────────────────────────
 
-function FindPlace({ project, draft, onClose, onPick, onResume, onHere }: {
-  project: Project; draft: Draft | null; onClose: () => void;
-  onPick: (p: Omit<Draft, "marks" | "savedAt">) => void; onResume: (d: Draft) => void;
+function FindPlace({ project, draft, maps, onClose, onPick, onResume, onSaved, onHere }: {
+  project: Project; draft: Draft | null; maps: SavedMap[]; onClose: () => void;
+  onPick: (p: Spot) => void; onResume: (d: Draft) => void; onSaved: (m: SavedMap) => void;
   onHere: (h: { at: LatLon; acc: number }) => void;
 }) {
   const [radius, setRadius] = useState<number>(DEFAULT_RADIUS[project.type_code] ?? 150);
@@ -172,6 +285,20 @@ function FindPlace({ project, draft, onClose, onPick, onResume, onHere }: {
             <p className="text-xs text-muted-foreground">{draft.marks.length} סימונים · {new Date(draft.savedAt).toLocaleString("he-IL")}</p>
           </button>
         )}
+
+        {/* The maps already saved in the project: each opens again with its marks, to go on from there. */}
+        {maps.map((m) => (
+          <button key={m.aerial.id} className="flex w-full items-center gap-3 rounded-2xl border border-border bg-card p-3 text-start" onClick={() => onSaved(m)}>
+            <span className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-primary/10 text-primary"><PenLine className="h-[18px] w-[18px]" /></span>
+            <span className="min-w-0 flex-1">
+              <span className="block text-sm font-bold">להמשיך את המפה השמורה</span>
+              <span className="block truncate text-xs text-muted-foreground">
+                {m.count != null ? `${countText(m.count)} · ` : ""}נשמרה {new Date(m.json.created_at).toLocaleString("he-IL", { dateStyle: "short", timeStyle: "short" })}
+              </span>
+            </span>
+          </button>
+        ))}
+        {maps.length > 0 && <p className="pt-1 text-[13px] font-bold">מפה חדשה, במקום אחר</p>}
 
         <div className="space-y-1.5">
           <p className="text-[13px] font-semibold">כמה שטח מסביב</p>
@@ -233,24 +360,53 @@ function toBlob(c: HTMLCanvasElement, type: string, q?: number): Promise<Blob> {
   return new Promise((res, rej) => c.toBlob((b) => (b ? res(b) : rej(new Error("שמירת התמונה נכשלה"))), type, q));
 }
 
+/** A new map: the clean photo, then the marks on it. */
 async function saveAll(project: Project, photo: Photo, marks: Mark[], userId?: string | null) {
-  const kinds = kindsOf(project.type_code);
-  const byId = new Map(kinds.map((k) => [k.id, k]));
   const stamp = new Date().toISOString().slice(0, 16).replace(/[-:T]/g, "");
-  const base = `govmap-${project.code}-${stamp}`;
-  const fns = frameFns(photo.frame);
-  const facts = { attendance: project.expected_attendance, totalKwh: totalKwh(project.details ?? {}) };
-
-  // 1. the clean photo
+  const name = `govmap-${project.code}-${stamp}.jpg`;
   const clean = await toBlob(photo.canvas, "image/jpeg", 0.9);
-  const a = await addFileGetId(project, clean, `${base}.jpg`, "aerial", {
+  const a = await addFileGetId(project, clean, name, "aerial", {
     note: `תצלום govmap ${photo.frame.mpp.toFixed(3)} מ'/פיקסל, מרכז ITM ${Math.round(photo.frame.centre.E)} / ${Math.round(photo.frame.centre.N)}`,
   });
   if (!a.fileId) throw new Error("התצלום לא נשמר");
-  const parentId = a.fileId;
   if (marks.length === 0) { toast.success("התצלום נשמר בתוכנית הבסיס"); return; }
+  await saveMarks(project, photo, marks, { id: a.fileId, original_name: name }, 1, userId);
+  toast.success("התצלום והסימונים נשמרו בפרויקט");
+}
 
-  // 2. the photo with the marks, numbered, and a legend
+/**
+ * A map that was already saved, saved again: the photo stays as it is, the marks get the next version on it, and
+ * the version they replace goes where it still can (one map on a photo, not a pile of them). What the office already
+ * collected stays there; the new files' version and note say they are the newer ones.
+ */
+async function saveAgain(project: Project, photo: Photo, marks: Mark[], map: SavedMap, userId?: string | null) {
+  // What was just saved is never taken out, even if the project answered "this file is already here" with an old id.
+  const fresh = marks.length > 0 ? await saveMarks(project, photo, marks, map.aerial, map.next, userId) : [];
+  let kept = 0;
+  for (const f of [map.json, ...(map.picture ? [map.picture] : []), ...map.older]) {
+    if (fresh.includes(f.id)) continue;
+    try {
+      await cancelFile(f.id);
+      await forgetLocal(f.id);
+    } catch {
+      kept++;
+    }
+  }
+  if (marks.length > 0) toast.success("הסימון עודכן בפרויקט");
+  else if (kept > 0) toast.message("הסימון הקודם כבר במשרד ולא הוסר. כתבו למשרד שהוא לא בתוקף.");
+  else toast.success("הסימונים הוסרו. התצלום נשאר בתוכנית הבסיס");
+}
+
+/** The marks on a photo that is already in the project: the picture (numbered, with a legend) and the data file. */
+async function saveMarks(project: Project, photo: Photo, marks: Mark[], aerial: Pick<ProjectFile, "id" | "original_name">,
+  version: number, userId?: string | null): Promise<string[]> {
+  const kinds = kindsOf(project.type_code);
+  const byId = new Map(kinds.map((k) => [k.id, k]));
+  const fns = frameFns(photo.frame);
+  const facts = { attendance: project.expected_attendance, totalKwh: totalKwh(project.details ?? {}) };
+  const again = version > 1 ? ` · גרסה ${version}, מחליפה את הקודמות` : "";
+
+  // the photo with the marks, numbered, and a legend
   const numbers = new Map<string, number>();
   const counts = new Map<string, number>();
   for (const m of marks) { const n = (counts.get(m.kind) ?? 0) + 1; counts.set(m.kind, n); if (byId.get(m.kind)?.shape === "point") numbers.set(m.id, n); }
@@ -281,16 +437,20 @@ async function saveAll(project: Project, photo: Photo, marks: Mark[], userId?: s
     g.fillText(`${k.label} (${counts.get(k.id)})`, W - 34 * s, y);
   });
   const png = await toBlob(out, "image/jpeg", 0.9);
-  await addFileGetId(project, png, `${base}-סימון-1.jpg`, "markup_png", { parentId, version: 1, note: "סימון שטח על תצלום govmap" });
+  const pic = await addFileGetId(project, png, markingName(aerial, version, "jpg"), "markup_png", {
+    parentId: aerial.id, version, note: `${MAP_PICTURE_NOTE}${again}`,
+  });
 
-  // 3. the marks with ITM coordinates
+  // the marks with ITM coordinates
   const data = marksFile({
     project: { id: project.id, code: project.code, type_code: project.type_code, title: project.title },
-    frame: photo.frame, marks, toItm: fns.toItm, toWgs: fns.toWgs, facts, by: userId, photoName: `${base}.jpg`,
+    frame: photo.frame, marks, toItm: fns.toItm, toWgs: fns.toWgs, facts, by: userId, photoName: aerial.original_name,
   });
   const json = new Blob([JSON.stringify(data, null, 2)], { type: "application/json" });
-  await addFileGetId(project, json, `${base}-סימון-1.json`, "markup_json", {
-    parentId, version: 1, note: `${data.marks.length} סימונים עם קואורדינטות ITM`,
+  const j = await addFileGetId(project, json, markingName(aerial, version, "json"), "markup_json", {
+    parentId: aerial.id, version, note: `${data.marks.length} סימונים עם קואורדינטות ITM${again}`,
   });
-  toast.success("התצלום והסימונים נשמרו בפרויקט");
+  // The data file is the map itself. If it did not go in, say so: nothing older may be taken out for it.
+  if (!j.fileId) throw new Error("הסימון לא נשמר");
+  return [j.fileId, ...(pic.fileId ? [pic.fileId] : [])];
 }
