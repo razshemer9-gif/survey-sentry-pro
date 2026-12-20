@@ -49,6 +49,7 @@ import { STANDARDS_DATA } from "@/lib/standards-data";
 import { eduFindingLabel } from "@/lib/edu-findings";
 import { reportIdentitySync } from "@/lib/report-identity";
 import { settingsAccountFor } from "@/lib/report-author-settings";
+import { EduSigner, loadEduSigner, signedByOwner, withEduSigner } from "@/lib/edu-signer";
 import { getReport, loadCompanySafetyClauses, loadUserSettings, loadUserSettingsResult, saveCompanySafetyClauses, saveReferencePhotos, saveReport } from "@/lib/storage";
 import { isDirty } from "@/lib/offline-db";
 import { subscribeSyncStatus } from "@/lib/sync-engine";
@@ -297,6 +298,21 @@ export default function ReportEditor() {
     [foreignAccount, foreignReady, foreignSettings, settings],
   );
   const reportSettingsReady = foreignAccount ? foreignReady : settingsLoaded;
+
+  // A מוס"ח report prints the owner's name, details and stamp, whoever wrote
+  // it — see lib/edu-signer.
+  const ownerSigns = !!report && signedByOwner(report);
+  const [eduSigner, setEduSigner] = useState<EduSigner | null>(null);
+  useEffect(() => {
+    if (!ownerSigns || !user) return;
+    let stale = false;
+    loadEduSigner().then((s) => { if (!stale) setEduSigner(s); });
+    return () => { stale = true; };
+  }, [ownerSigns, user]);
+  const printSettings = useMemo(
+    () => (report ? withEduSigner(report, reportSettings, eduSigner) : reportSettings),
+    [report, reportSettings, eduSigner],
+  );
 
   // A report carries its own copy of who signed it (טופס 8, מבדק רווחה,
   // תחנות אוטובוס, יציבות אלמנטים), so that it never depends on who has it
@@ -657,6 +673,15 @@ export default function ReportEditor() {
           if (settingsAccount === user.id) { setSettings(fresh); setSettingsLoaded(true); }
           else setForeignSettings({ id: settingsAccount, settings: fresh });
         });
+      }
+      // A מוס"ח report does not go out in anyone's name but the owner's.
+      if (signedByOwner(latest) && !eduSigner) {
+        const signer = await loadEduSigner(20_000);
+        if (!signer) {
+          toast.error("פרטי החותם של מוס\"ח (יוסי) לא נטענו — בדוק חיבור לאינטרנט ונסה שוב. הדוח לא הופק.");
+          return;
+        }
+        flushSync(() => setEduSigner(signer));
       }
       // Load the heavy PDF engine on demand (kept out of the initial bundle).
       const [{ generateReportPdf }] = await Promise.all([
@@ -3647,7 +3672,7 @@ export default function ReportEditor() {
           </DialogHeader>
           <div data-pdf-content="" className="overflow-auto rounded-lg bg-muted p-2">
             <div className="pdf-scale-wrapper origin-top-right scale-[0.42] sm:scale-[0.6]" style={{ transformOrigin: "top right" }}>
-              <PrintableReport report={report} settings={reportSettings} />
+              <PrintableReport report={report} settings={printSettings} />
             </div>
           </div>
           <DialogFooter className="px-2">
@@ -3830,7 +3855,7 @@ export default function ReportEditor() {
         <PrintableReport
           ref={printRef}
           report={croppedCoverPhoto ? { ...report, coverPhoto: croppedCoverPhoto } : report}
-          settings={reportSettings}
+          settings={printSettings}
         />
       </div>,
       document.body
