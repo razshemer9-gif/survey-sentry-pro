@@ -25,7 +25,6 @@ import { useAuth } from "@/contexts/AuthContext";
 import { canUseStaticCalc, STATIC_CALC_URL } from "@/lib/static-calc-access";
 import { SCHEDULE_APP_URL } from "@/lib/sibling-apps";
 import { useResolvedTheme } from "@/hooks/use-theme";
-import { ThemeToggle } from "@/components/ThemeToggle";
 import { greeting } from "@/lib/display-name";
 import { ConsultantSettings } from "@/lib/types";
 import logoDark from "@/assets/logo-shemer-dark.webp";
@@ -294,7 +293,8 @@ const Index = () => {
             className="h-[62px] w-auto select-none object-contain"
           />
 
-          <ThemeToggle />
+          {/* Balances the settings button so the logo stays centred. */}
+          <span aria-hidden className="h-11 w-11 shrink-0" />
         </header>
 
         <h1 className="mt-4 text-center text-[32px] font-extrabold leading-none tracking-[-0.02em]">
