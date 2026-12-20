@@ -32,7 +32,7 @@ import logoLight from "@/assets/logo-shemer-light.webp";
 
 const Index = () => {
   const navigate = useNavigate();
-  const { user } = useAuth();
+  const { user, isOwner } = useAuth();
   // Asked only when the build carries the projects module; otherwise no request at all.
   const projectsAccess = useModuleAccess();
   const [typeDialogOpen, setTypeDialogOpen] = useState(false);
@@ -272,17 +272,21 @@ const Index = () => {
     <AppShell>
       <div className="home-surface px-4 pb-4 safe-top">
         <header className="flex items-center justify-between gap-3 pt-3">
-          {/* Settings is where the consultant's name, stamp and report text
-              live, and it was a grey square that read as part of the frame.
-              It carries the app's own blue now, so it is found at a glance
-              on a bright screen held at arm's length. */}
-          <Link
-            to="/settings"
-            aria-label="הגדרות"
-            className="home-cta grid h-11 w-11 place-items-center rounded-2xl text-white shadow-md transition-transform active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--home-cta-top)] focus-visible:ring-offset-2 focus-visible:ring-offset-[var(--home-bg-top)]"
-          >
-            <UserRound className="h-[22px] w-[22px]" />
-          </Link>
+          {/* Settings is the owner's alone (owner decision 20.12.2026): he
+              keeps the employees' details and passwords, so their home screen
+              has no settings button. An empty square of the same size keeps
+              the logo centred. */}
+          {isOwner ? (
+            <Link
+              to="/settings"
+              aria-label="הגדרות"
+              className="home-cta grid h-11 w-11 place-items-center rounded-2xl text-white shadow-md transition-transform active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--home-cta-top)] focus-visible:ring-offset-2 focus-visible:ring-offset-[var(--home-bg-top)]"
+            >
+              <UserRound className="h-[22px] w-[22px]" />
+            </Link>
+          ) : (
+            <span aria-hidden className="h-11 w-11 shrink-0" />
+          )}
 
           <img
             src={isDark ? logoDark : logoLight}

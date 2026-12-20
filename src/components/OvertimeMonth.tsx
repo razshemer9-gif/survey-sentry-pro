@@ -67,9 +67,9 @@ export function OvertimeMonth({
   const changedSince = Boolean(last) && entries.some((e) => (e.updatedAt ?? 0) > last.sentAt);
 
   const blocker = !config?.recipientEmail
-    ? "הבעלים עוד לא הגדיר לאן נשלחות השעות."
+    ? "עוד לא הוגדר לאן נשלחות השעות."
     : !mailbox
-      ? "עוד לא הוגדרה לך כתובת Outlook. הבעלים מגדיר אותה בהגדרות."
+      ? "עוד לא הוגדרה לך כתובת Outlook."
       : report.minutes <= 0
         ? "אין שעות נוספות בחודש הזה."
         : "";

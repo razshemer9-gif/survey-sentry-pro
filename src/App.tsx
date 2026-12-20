@@ -111,7 +111,7 @@ const App = () => (
                 <Route path="/auth" element={<AuthPage />} />
                 <Route path="/" element={<ProtectedRoute><Index /></ProtectedRoute>} />
                 <Route path="/report/:id" element={<ProtectedRoute><ReportEditor /></ProtectedRoute>} />
-                <Route path="/settings" element={<ProtectedRoute><Settings /></ProtectedRoute>} />
+                <Route path="/settings" element={<OwnerRoute><Settings /></OwnerRoute>} />
                 <Route path="/my-reports" element={<ProtectedRoute><MyReports /></ProtectedRoute>} />
                 <Route path="/hours" element={<ProtectedRoute><WorkHours /></ProtectedRoute>} />
                 <Route path="/hours/summary" element={<ProtectedRoute><HoursSummary /></ProtectedRoute>} />

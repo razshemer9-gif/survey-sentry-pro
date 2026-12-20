@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { RefreshCw, Stamp, UserPlus, Loader2 } from "lucide-react";
+import { KeyRound, RefreshCw, Stamp, UserPlus, Loader2 } from "lucide-react";
 import { toast } from "sonner";
 import { supabase } from "@/lib/supabase";
 import { AppShell } from "@/components/AppShell";
@@ -49,6 +49,10 @@ export default function UserManagement() {
   const [newName, setNewName] = useState("");
   const [newPassword, setNewPassword] = useState("");
   const [creating, setCreating] = useState(false);
+  // The row whose password box is open, and what is typed in it.
+  const [resetFor, setResetFor] = useState<string | null>(null);
+  const [resetPw, setResetPw] = useState("");
+  const [resetting, setResetting] = useState(false);
 
   const load = async () => {
     setLoading(true);
@@ -150,6 +154,34 @@ export default function UserManagement() {
       toast.error(err instanceof Error ? err.message : "שגיאה בפתיחת החשבון");
     } finally {
       setCreating(false);
+    }
+  };
+
+  /**
+   * Give an employee a new password. Employees have no settings screen of
+   * their own (owner decision 20.12.2026), so this is how a forgotten
+   * password is replaced. Done by the set-user-password function, which
+   * checks that the caller is the owner, for the same reason as createUser.
+   */
+  const resetPassword = async (userId: string, label: string) => {
+    if (resetPw.length < 8) {
+      toast.error("הסיסמה חייבת להיות באורך 8 תווים לפחות");
+      return;
+    }
+    setResetting(true);
+    try {
+      const { data, error } = await supabase.functions.invoke("set-user-password", {
+        body: { user_id: userId, password: resetPw },
+      });
+      const failure = (data as { error?: string } | null)?.error;
+      if (error || failure) throw new Error(failure || error?.message || "שגיאה");
+      toast.success(`הסיסמה של ${label} עודכנה`);
+      setResetFor(null);
+      setResetPw("");
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "שגיאה באיפוס הסיסמה");
+    } finally {
+      setResetting(false);
     }
   };
 
@@ -302,6 +334,42 @@ export default function UserManagement() {
                     <Stamp className="h-4 w-4" />
                     פרטים וחותמות
                   </Button>
+                )}
+                {viewerIsOwner && !isSelf && !isOwner && (
+                  resetFor !== p.user_id ? (
+                    <Button
+                      variant="outline" size="sm"
+                      className="mt-2 w-full gap-2 rounded-md"
+                      onClick={() => { setResetFor(p.user_id); setResetPw(""); }}
+                    >
+                      <KeyRound className="h-4 w-4" />
+                      איפוס סיסמה
+                    </Button>
+                  ) : (
+                    <div className="mt-2 space-y-2">
+                      <Field label="סיסמה חדשה" hint="8 תווים לפחות">
+                        <Input
+                          value={resetPw}
+                          onChange={(e) => setResetPw(e.target.value)}
+                          type="text"
+                          dir="ltr"
+                          autoComplete="off"
+                          placeholder="הסיסמה שתמסור לו"
+                        />
+                      </Field>
+                      <div className="flex gap-2">
+                        <Button size="sm" className="flex-1 gap-2 rounded-md" disabled={resetting}
+                          onClick={() => resetPassword(p.user_id, p.full_name?.trim() || p.email)}>
+                          {resetting ? <Loader2 className="h-4 w-4 animate-spin" /> : <KeyRound className="h-4 w-4" />}
+                          שמור סיסמה
+                        </Button>
+                        <Button size="sm" variant="outline" className="rounded-md" disabled={resetting}
+                          onClick={() => { setResetFor(null); setResetPw(""); }}>
+                          ביטול
+                        </Button>
+                      </div>
+                    </div>
+                  )
                 )}
               </div>
             );
