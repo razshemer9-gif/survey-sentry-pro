@@ -25,6 +25,7 @@ describe("the report editor's steps", () => {
       accessibility_form_8b: ["פרטים", "חוות הדעת"],
       construction_ronit_farm: ["פרטים", "הבדיקה"],
       playground_1498: ["פרטים", "הבדיקה"],
+      police_annex_a: ["פרטים", "האישור"],
       accessibility_form_8_event: ["פרטים"],
     };
     for (const t of SURVEY_TYPES) expect(labels(newReport(t.id)), t.id).toEqual(expected[t.id]);
