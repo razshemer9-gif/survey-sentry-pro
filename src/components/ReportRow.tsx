@@ -5,6 +5,7 @@ import { Check, Copy, FileText, Loader2, MoreHorizontal, Pencil, Trash2, User } 
 import {
   DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
+import { ReportNumberTag } from "@/components/ReportNumberTag";
 import { cn } from "@/lib/utils";
 import { surveyColor } from "@/lib/survey-colors";
 import { getSurveyType, SurveyReport } from "@/lib/types";
@@ -30,6 +31,7 @@ export const ReportRow = memo(ReportRowView, (before, after) =>
   showsTheSame(before.report, after.report) &&
   before.isDark === after.isDark &&
   before.authorName === after.authorName &&
+  before.detail === after.detail &&
   before.pendingSync === after.pendingSync &&
   before.onDelete === after.onDelete &&
   before.onDuplicate === after.onDuplicate &&
@@ -39,13 +41,15 @@ export const ReportRow = memo(ReportRowView, (before, after) =>
   before.onToggleSelect === after.onToggleSelect);
 
 function ReportRowView({
-  report, isDark, authorName, pendingSync, onDelete, onDuplicate, duplicating,
+  report, isDark, authorName, detail, pendingSync, onDelete, onDuplicate, duplicating,
   selecting, selected, onToggleSelect,
 }: {
   report: SurveyReport;
   isDark: boolean;
   /** Only where reports by more than one person are listed. */
   authorName?: string;
+  /** What else tells it apart: the client and address, for a report found by its number. */
+  detail?: string;
   pendingSync?: boolean;
   onDelete?: (id: string) => void;
   onDuplicate?: (id: string) => void;
@@ -69,6 +73,8 @@ function ReportRowView({
         <span className="block truncate text-[15px] font-bold leading-snug">
           {reportDisplayNameOr(report, "דוח ללא שם")}
         </span>
+        {detail && <span className="mt-0.5 block truncate text-[12px] text-[var(--home-muted)]">{detail}</span>}
+        <ReportNumberTag value={(report as ReportListItem).reportNo} plain={picking} className="mt-1 text-[12px] text-foreground/80" />
         {/* Date and hour for both (owner, 14.12.2026). Two pieces that sit on
             one line where there is room and fall onto two on a phone, rather
             than one line cut short with the hour of the update lost. */}

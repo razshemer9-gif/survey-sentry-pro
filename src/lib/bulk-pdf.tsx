@@ -17,6 +17,8 @@ export interface BulkPdfOptions {
   onProgress?: (done: number, total: number) => void;
   /** A Worker: each report must be complete to be produced (see lib/final-pdf). */
   restricted: boolean;
+  /** The number each report already has, by its id (see lib/final-pdf). */
+  numbers?: Map<string, string>;
 }
 
 export interface BulkPdfResult {
@@ -66,13 +68,14 @@ export async function makeReportPdfs(
         root.render(<PrintableReport ref={(el) => { element = el; }} report={report} settings={typeof settings === "function" ? settings(report) : settings} />);
       });
       await new Promise<void>((r) => requestAnimationFrame(() => requestAnimationFrame(() => r())));
-      const name = uniqueName(buildPdfFileName(report), usedNames);
       // The one road to a final PDF, as in the editor (lib/final-pdf).
       const { file } = await produceFinalPdf({
         report,
         restricted: options.restricted,
         download: options.download,
-        draw: () => generateReportPdf(element, name, { download: false }),
+        reportNo: options.numbers?.get(report.id),
+        draw: (reportNo) => generateReportPdf(
+          element, uniqueName(buildPdfFileName(report, reportNo), usedNames), { download: false, reportNo }),
       });
       files.push(file);
     } catch (err) {

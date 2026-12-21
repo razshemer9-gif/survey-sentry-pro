@@ -9,6 +9,9 @@ const state = {
   stored: undefined as SurveyReport | undefined,
   fetches: [] as { url: string; headers: Record<string, string>; body: Uint8Array }[],
   respond: null as null | ((body: Uint8Array) => Response),
+  /** What the server answers when asked for a number. */
+  reserve: null as null | (() => Response),
+  reserved: 0,
 };
 
 vi.mock("../supabase", () => ({
@@ -32,12 +35,14 @@ const ready = {
 const empty = { ...ready, placeName: "", address: "", items: [] } as SurveyReport;
 
 const drawnBytes = new TextEncoder().encode("%PDF-1.3 drawn on the phone\n%%EOF\n");
-const draw = vi.fn(async () => ({ file: new File([drawnBytes], "r.pdf", { type: "application/pdf" }), pages: ["p1"] }));
+const draw = vi.fn(async (_no: string | null) => ({ file: new File([drawnBytes], "r.pdf", { type: "application/pdf" }), pages: ["p1"] }));
 const sha = (b: Uint8Array) => createHash("sha256").update(b).digest("hex");
 
 beforeEach(() => {
-  state.push = "synced"; state.saved = []; state.stored = undefined; state.fetches = []; state.respond = null; draw.mockClear();
+  state.push = "synced"; state.saved = []; state.stored = undefined; state.fetches = []; state.respond = null; state.reserved = 0; draw.mockClear();
+  state.reserve = () => new Response(JSON.stringify({ report_no: "SH-2026-00042" }));
   globalThis.fetch = vi.fn(async (url: string, init: RequestInit) => {
+    if (url.endsWith("action=reserve")) { state.reserved++; return state.reserve!(); }
     const body = init.body as Uint8Array;
     state.fetches.push({ url, headers: init.headers as Record<string, string>, body });
     return state.respond!(body);
@@ -118,5 +123,43 @@ describe("produceFinalPdf", () => {
     await produceFinalPdf({ report: { ...ready, generalNotes: "חדש" }, restricted: true, draw });
     expect(state.saved).toHaveLength(1);
     expect(state.fetches[0].headers["x-report-updated-at"]).toBe("4242");
+  });
+
+  const answer = () => {
+    const tail = new TextEncoder().encode("\n1 0 obj\n<<>>\nendobj\n");
+    state.respond = () => new Response(tail, { headers: {
+      "x-pdf-mode": "append", "x-pdf-sha256": sha(new Uint8Array([...drawnBytes, ...tail])), "x-pdf-version-no": "1" } });
+  };
+
+  it("asks for the number before the first PDF is drawn, prints it and sends it with the file", async () => {
+    answer();
+    const out = await produceFinalPdf({ report: ready, restricted: true, draw });
+    expect(state.reserved).toBe(1);
+    expect(draw).toHaveBeenCalledWith("SH-2026-00042");
+    expect(state.fetches[0].headers["x-report-number"]).toBe("SH-2026-00042");
+    expect(out.reportNo).toBe("SH-2026-00042");
+  });
+
+  it("prints a number it already knows without asking again", async () => {
+    answer();
+    await produceFinalPdf({ report: ready, reportNo: "SH-2026-00007", restricted: true, draw });
+    expect(state.reserved).toBe(0);
+    expect(draw).toHaveBeenCalledWith("SH-2026-00007");
+    expect(state.fetches[0].headers["x-report-number"]).toBe("SH-2026-00007");
+  });
+
+  it.each(["education_safety", "welfare_inspection"] as const)("never numbers an institutional report (%s)", async (surveyType) => {
+    answer();
+    const out = await produceFinalPdf({ report: { ...ready, surveyType }, reportNo: "SH-2026-00007", restricted: false, draw });
+    expect(state.reserved).toBe(0);
+    expect(draw).toHaveBeenCalledWith(null);
+    expect(state.fetches[0].headers).not.toHaveProperty("x-report-number");
+    expect(out.reportNo).toBeNull();
+  });
+
+  it("draws nothing when no number was given", async () => {
+    state.reserve = () => new Response(JSON.stringify({ error: "server_error" }), { status: 500 });
+    await expect(produceFinalPdf({ report: ready, restricted: true, draw })).rejects.toThrow();
+    expect(draw).not.toHaveBeenCalled();
   });
 });

@@ -33,6 +33,10 @@ export type ListView = {
   sort: SortKey;
   /** undefined — every kind of survey. */
   type?: SurveyType;
+  /** Found some other way (by number, by the server): kept although no field here shows it. */
+  alsoMatches?: (report: SurveyReport) => boolean;
+  /** Put before the rest, whatever the order: the report whose number was typed. */
+  first?: (report: SurveyReport) => boolean;
 };
 
 export function arrangeReports(
@@ -46,11 +50,13 @@ export function arrangeReports(
     // A report written before the survey types existed counts as an
     // accessibility survey, which is what getSurveyType already decides.
     if (view.type && getSurveyType(r.surveyType).id !== view.type) return false;
-    if (!q) return true;
+    if (!q || view.alsoMatches?.(r) || view.first?.(r)) return true;
     return searchFields(r).some((value) => (value ?? "").toLowerCase().includes(q));
   });
 
-  return kept.sort(comparators[view.sort]);
+  kept.sort(comparators[view.sort]);
+  const { first } = view;
+  return q && first ? [...kept.filter(first), ...kept.filter((r) => !first(r))] : kept;
 }
 
 const byName = (a: SurveyReport, b: SurveyReport) =>

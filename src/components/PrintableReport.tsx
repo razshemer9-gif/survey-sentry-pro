@@ -150,6 +150,20 @@ const HeaderBanner = ({ src, alt = "" }: { src: string; alt?: string }) => (
   </div>
 );
 
+/**
+ * Where a template prints the report's number (מספר דוח: SH-2026-00001).
+ *
+ * Empty, and so invisible, until a final PDF is drawn: lib/pdf-generate
+ * writes the number in for as long as that takes. It stands in space the
+ * template leaves blank and takes no room of its own, so nothing on the
+ * page moves for it. The institutional templates have none.
+ */
+const ReportNumber = ({ color = "#334155", size = 13, style }: { color?: string; size?: number; style: React.CSSProperties }) => (
+  <div data-report-number="" dir="rtl" style={{
+    position: "absolute", whiteSpace: "nowrap", fontSize: size, lineHeight: "16px", fontWeight: 700, color, ...style,
+  }} />
+);
+
 export const PrintableReport = forwardRef<HTMLDivElement, Props>(({ report: fullReport, settings }, ref) => {
   // An accessibility survey prints only the findings switched on for it.
   const report = printedReport(fullReport);
@@ -472,7 +486,8 @@ export const PrintableReport = forwardRef<HTMLDivElement, Props>(({ report: full
       <div ref={ref} dir="rtl" lang="he"
         style={{ width: "794px", background: "#ffffff", color: ink, fontFamily: 'Arial, "Segoe UI", Heebo, sans-serif' }}>
         {/* The template's own page margins: 2.54cm top, 3.17cm at the sides. */}
-        <section style={{ padding: "96px 120px 60px", lineHeight: 1.5, fontSize: 16 }}>
+        <section style={{ position: "relative", padding: "96px 120px 60px", lineHeight: 1.5, fontSize: 16 }}>
+          <ReportNumber color={ink} size={14} style={{ top: 52, left: 120 }} />
 
           <div data-pdf-no-break="" style={{ textAlign: "center" }}>
             <div>אל: רשות רישוי עסקים <strong>{report.form8LocalAuthority || "______________"}</strong></div>
@@ -656,7 +671,8 @@ export const PrintableReport = forwardRef<HTMLDivElement, Props>(({ report: full
     return (
       <div ref={ref} dir="rtl" lang="he"
         style={{ width: "794px", background: "#ffffff", color: ink, fontFamily: 'Arial, "Segoe UI", Heebo, sans-serif' }}>
-        <section style={{ padding: "64px 96px 48px", lineHeight: 1.5, fontSize: 16 }}>
+        <section style={{ position: "relative", padding: "64px 96px 48px", lineHeight: 1.5, fontSize: 16 }}>
+          <ReportNumber color={ink} size={14} style={{ top: 34, left: 96 }} />
           <div data-pdf-no-break="">
             <div style={{ textAlign: "center" }}>אל: רשות רישוי עסקים <strong>{report.form8LocalAuthority || "______________"}</strong></div>
             <div style={{ textAlign: "center", marginTop: 18 }}>
@@ -881,7 +897,8 @@ export const PrintableReport = forwardRef<HTMLDivElement, Props>(({ report: full
     return (
       <div ref={ref} dir="rtl" lang="he"
         style={{ width: "794px", background: "#ffffff", color: "#0f172a", fontFamily: "Heebo, Assistant, sans-serif" }}>
-        <section style={{ padding: "32px 48px 4px" }}>
+        <section style={{ position: "relative", padding: "32px 48px 4px" }}>
+          <ReportNumber color={accent} style={{ top: 11, left: 48 }} />
 
           {/* Recipient + subject */}
           <div data-pdf-no-break="" style={{ textAlign: "center" }}>
@@ -1142,6 +1159,9 @@ export const PrintableReport = forwardRef<HTMLDivElement, Props>(({ report: full
           )}
 
           {/* 2. Report details */}
+          <div style={{ position: "relative" }}>
+            <ReportNumber color={accent} style={{ top: report.placeName ? -18 : -12, left: 0 }} />
+          </div>
           <CoverLine label="שם המזמין" value={report.clientName} />
           <CoverLine label="שם הבודק" value={inspectorName} />
           <CoverLine label="מיקום" value={report.address} />
@@ -1338,8 +1358,9 @@ export const PrintableReport = forwardRef<HTMLDivElement, Props>(({ report: full
           <div style={{ width: "100%", height: BANNER_H, overflow: "hidden", display: "flex", alignItems: "center" }}>
             <img src={PLAYGROUND_HEADER_BANNER} alt='מתקן משחקים – ת"י 1498' crossOrigin="anonymous" style={{ width: "100%", display: "block" }} />
           </div>
-          <div data-play-certificate="" style={{ padding: "8px 48px 0", display: "flex", justifyContent: "space-between", alignItems: "baseline", fontSize: 14.5, fontWeight: 800, color: accent }}>
+          <div data-play-certificate="" style={{ position: "relative", padding: "8px 48px 0", display: "flex", justifyContent: "space-between", alignItems: "baseline", fontSize: 14.5, fontWeight: 800, color: accent }}>
             <span>{playKind(report)}</span>
+            <ReportNumber color={accent} style={{ top: 11, left: 0, right: 0, textAlign: "center" }} />
             <span>תעודת בדיקה מס' <span dir="ltr">{certNumber}</span></span>
           </div>
           <div style={{ margin: "6px 48px 0", height: 2, background: accent, borderRadius: 1 }} />
@@ -1540,7 +1561,8 @@ export const PrintableReport = forwardRef<HTMLDivElement, Props>(({ report: full
     return (
       <div ref={ref} dir="rtl" lang="he"
         style={{ width: "794px", background: "#ffffff", color: ink, fontFamily: "Arial, Heebo, Assistant, sans-serif" }}>
-        <div data-pdf-page-header="" style={{ padding: "18px 40px 0", background: "#fff" }}>
+        <div data-pdf-page-header="" style={{ position: "relative", padding: "18px 40px 0", background: "#fff" }}>
+          <ReportNumber color={ink} style={{ bottom: 13, left: 64 }} />
           <img src={POLICE_ANNEX_HEADER} alt="משטרת ישראל — חטיבת אבטחה ורישוי" crossOrigin="anonymous" style={{ width: "100%", display: "block" }} />
           <div style={{ textAlign: "center", fontSize: 12.5, fontWeight: 700, marginTop: -30, marginBottom: 14 }}>- בלמס -</div>
         </div>
@@ -1771,6 +1793,7 @@ export const PrintableReport = forwardRef<HTMLDivElement, Props>(({ report: full
         <section style={{ padding: "10px 56px 28px", background: "#fff" }}>
           {/* ── Page 1: the consultant's approval ── */}
           <Heading first>{RONIT_TITLE}</Heading>
+          <div style={{ position: "relative" }}><ReportNumber color={accent} style={{ top: 2, left: 0 }} /></div>
           <Line label="שם בעל העסק" value={RONIT_VENUE} />
           <Line label="כתובת האירוע" value={RONIT_VENUE} />
 
@@ -2110,7 +2133,8 @@ export const PrintableReport = forwardRef<HTMLDivElement, Props>(({ report: full
         style={{ width: "794px", background: "#ffffff", color: "#0f172a", fontFamily: "Heebo, Assistant, sans-serif" }}>
         <HeaderBanner src={BUS_STOP_HEADER_BANNER} alt="סקר נגישות תחנות אוטובוס" />
 
-        <section style={{ padding: "20px 48px 28px" }}>
+        <section style={{ position: "relative", padding: "20px 48px 28px" }}>
+          <ReportNumber style={{ top: 3, left: 48 }} />
           {/* The regulations, as the template sets them under its title. */}
           <div style={{ textAlign: "center", fontSize: 15, fontWeight: 700, color: "#0f172a", lineHeight: 1.6, whiteSpace: "pre-line" }}>
             {busStopRegulation(fmt)}
@@ -2327,7 +2351,8 @@ export const PrintableReport = forwardRef<HTMLDivElement, Props>(({ report: full
             across the top of every sheet (data-pdf-page-header — see
             lib/pdf-generate), so it stands outside the padded section and
             carries the page margins itself. */}
-        <div data-pdf-page-header="" style={{ padding: "32px 48px 0" }}>
+        <div data-pdf-page-header="" style={{ position: "relative", padding: "32px 48px 0" }}>
+          <ReportNumber color={ink} style={{ top: 10, left: 48 }} />
           <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 24, paddingBottom: 14, borderBottom: `2px solid ${ink}` }}>
             <div>
               <h1 style={{ margin: 0, fontSize: 30, fontWeight: 800, lineHeight: 1.2 }}>{SAFETY_CONTROLLER_TITLE}</h1>
@@ -2432,7 +2457,8 @@ export const PrintableReport = forwardRef<HTMLDivElement, Props>(({ report: full
         {/* Full-bleed banner — title text is already baked into the image */}
         <HeaderBanner src={RISK_SURVEY_HEADER_BANNER} />
 
-        <section style={{ padding: "24px 48px 44px" }}>
+        <section style={{ position: "relative", padding: "24px 48px 44px" }}>
+          <ReportNumber color={accent} style={{ top: 5, left: 48 }} />
 
           {/* Place name + logo, since the banner has no room for the dynamic event name */}
           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", borderBottom: `3px solid ${accent}`, paddingBottom: 16, marginBottom: 8 }}>
@@ -3343,6 +3369,7 @@ export const PrintableReport = forwardRef<HTMLDivElement, Props>(({ report: full
             />
           )}
           <div data-pdf-no-break="" style={{
+            position: "relative",
             padding: "24px 28px",
             display: "grid",
             gridTemplateColumns: "1fr 1fr",
@@ -3351,6 +3378,7 @@ export const PrintableReport = forwardRef<HTMLDivElement, Props>(({ report: full
             background: "#f1f5f9",
             border: "1px solid #e2e8f0",
           }}>
+            <ReportNumber color={surveyConfig.color} style={{ top: 5, left: 28 }} />
             <Field label="שם המקום / העסק" value={report.placeName} />
             <Field label="שם הלקוח" value={report.clientName} />
             {isAccessibilityType && (

@@ -13,7 +13,7 @@ const CompanyReports = () => (
   <ReportListScreen
     title="דוחות החברה"
     scope="all"
-    searchPlaceholder="חיפוש לפי שם, כתובת, סוג או עובד"
+    searchPlaceholder="חיפוש לפי מספר, שם, כתובת או עובד"
     showAuthor
     emptyText="אין עדיין דוחות בחברה."
   />

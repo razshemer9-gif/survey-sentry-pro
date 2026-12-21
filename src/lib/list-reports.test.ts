@@ -35,6 +35,7 @@ vi.mock("./offline-db", () => ({
   },
   getDirtyEntries: async () => waiting,
   putCachedReport: async () => {},
+  rememberReportNos: async () => {},
   putServerCopy: async (r: SurveyReport) => { kept.push(r.id); return true; },
   isDirty: async () => false,
   markDeletedLocally: async () => {},

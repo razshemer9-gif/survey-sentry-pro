@@ -36,6 +36,7 @@ vi.mock("./offline-db", () => ({
   getCachedStamp: async () => ({ updatedAt: PENDING.updatedAt, dirty: true, deleted: false, belongsTo: () => true }),
   getDirtyEntries: async () => [{ id: PENDING.id, deleted: false, updatedAt: PENDING.updatedAt }],
   putCachedReport: async (r: SurveyReport) => { written.push(r); },
+  rememberReportNos: async () => {},
   putServerCopy: async (r: SurveyReport) => { written.push(r); return true; },
   isDirty: async (id: string) => id === PENDING.id,
   markDeletedLocally: async () => {},

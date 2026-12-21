@@ -5,7 +5,7 @@ const MyReports = () => (
   <ReportListScreen
     title="הדוחות שלי"
     scope="mine"
-    searchPlaceholder="חיפוש לפי שם, כתובת או סוג"
+    searchPlaceholder="חיפוש לפי מספר, שם, כתובת או סוג"
     emptyText="עוד לא יצרת דוחות."
   />
 );

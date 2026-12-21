@@ -26,7 +26,7 @@ import { getCachedReport } from "./offline-db";
 import { currentUserId } from "./current-user";
 import { reportContentDiffers } from "./draft-reports";
 import { pushReportNow } from "./sync-engine";
-import { readinessMessage, reportReadiness } from "./report-rules";
+import { isNumberedType, readinessMessage, reportReadiness } from "./report-rules";
 import { SurveyReport } from "./types";
 import type { PdfResult } from "./pdf-generate";
 import { makeLightPdf, preloadLightPdf, sha256Hex } from "./pdf-light";
@@ -43,6 +43,8 @@ export class FinalPdfRefused extends Error {
 export interface FinalPdf extends PdfResult {
   /** Which stored version this is (1 for the first PDF of the report). */
   versionNo: number;
+  /** The report's number, printed in this file; null for a type without numbers. */
+  reportNo: string | null;
 }
 
 export interface FinalPdfRequest {
@@ -50,8 +52,11 @@ export interface FinalPdfRequest {
   /**
    * Draws the report's pages and returns them as a PDF. Must not hand the
    * file to the browser itself - only the final file may be downloaded.
+   * `reportNo` is printed on them and opens the file's name; null: neither.
    */
-  draw: () => Promise<PdfResult>;
+  draw: (reportNo: string | null) => Promise<PdfResult>;
+  /** The number the server already gave this report, if it has one. */
+  reportNo?: string | null;
   /** Workers must meet the completeness rules; owner and admin need not. */
   restricted: boolean;
   /** Hand the final file to the browser (a desktop's download). */
@@ -132,7 +137,19 @@ export async function produceFinalPdf(req: FinalPdfRequest): Promise<FinalPdf> {
   const stored = await currentUserId().then((u) => getCachedReport(req.report.id, u)).catch(() => undefined);
   const saved = stored && !reportContentDiffers(stored, req.report) ? stored : await saveReport(req.report);
   await nextFrames();
-  const [drawn, pushed] = await Promise.all([req.draw(), pushReportNow(saved.id, saved.updatedAt)]);
+  // A report produced before has its number, and is drawn while it is sent.
+  // The first production waits for the report to arrive and for its number:
+  // the number is part of the pages. A type without numbers never waits.
+  const sending = pushReportNow(saved.id, saved.updatedAt);
+  let reportNo: string | null = null;
+  let drawn: PdfResult | undefined;
+  let pushed: Awaited<typeof sending>;
+  if (!isNumberedType(req.report.surveyType) || req.reportNo) {
+    reportNo = isNumberedType(req.report.surveyType) ? req.reportNo ?? null : null;
+    [drawn, pushed] = await Promise.all([req.draw(reportNo), sending]);
+  } else {
+    pushed = await sending;
+  }
   if (pushed === "offline") {
     throw new FinalPdfRefused("הפקת PDF סופי דורשת חיבור לאינטרנט. הדוח נשמר במכשיר — נסו שוב כשיש קליטה.");
   }
@@ -141,8 +158,12 @@ export async function produceFinalPdf(req: FinalPdfRequest): Promise<FinalPdf> {
   }
   if (pushed === "gone") throw new FinalPdfRefused("הדוח לא נמצא בשרת.");
 
+  const which: Which = { id: saved.id, updatedAt: saved.updatedAt, reportNo };
+  if (!drawn) {
+    which.reportNo = reportNo = await reserveNumber(which);
+    drawn = await req.draw(reportNo);
+  }
   const drawnBytes = await bytesOf(drawn.file);
-  const which = { id: saved.id, updatedAt: saved.updatedAt };
   const light = await makeLightPdf(drawnBytes).catch((err) => {
     console.warn("[final-pdf] light copy not made, sending the whole file", err);
     return null;
@@ -150,7 +171,7 @@ export async function produceFinalPdf(req: FinalPdfRequest): Promise<FinalPdf> {
   const out = light ? await issueFromLight(which, drawnBytes, light) : await finalizeWhole(which, drawnBytes);
   const file = new File([out.bytes as BlobPart], drawn.file.name, { type: "application/pdf" });
   if (req.download) triggerDownload(file);
-  return { file, pages: drawn.pages, versionNo: out.versionNo };
+  return { file, pages: drawn.pages, versionNo: out.versionNo, reportNo };
 }
 
 /** A refusal from the PDF service, in words for the consultant. */
@@ -161,12 +182,24 @@ async function refusalOf(res: Response): Promise<Error> {
   if (problem.error === "changed_during_production") {
     return new FinalPdfRefused("פרטי הדוח השתנו בזמן ההפקה, ולכן ה-PDF לא הופק. נסו שוב.");
   }
+  if (problem.error === "number_needed") return new FinalPdfRefused("יצאה גרסה חדשה של האפליקציה. יש לרענן ולהפיק שוב.");
   if (problem.error === "deleted") return new FinalPdfRefused("הדוח נמחק.");
   if (res.status === 401) return new FinalPdfRefused("יש להתחבר מחדש כדי להפיק PDF");
   return new Error(`report-pdf ${res.status} ${problem.error ?? ""}`);
 }
 
-type Which = { id: string; updatedAt: number };
+type Which = { id: string; updatedAt: number; reportNo: string | null };
+
+const numberHeader = (which: Which): Record<string, string> => (which.reportNo ? { "x-report-number": which.reportNo } : {});
+
+/** The number this report is about to be printed with. Asked again, the same one. */
+async function reserveNumber(which: Which): Promise<string> {
+  const res = await callReportPdf("reserve", "", { "x-report-id": which.id, "x-report-updated-at": String(which.updatedAt) });
+  if (!res.ok) throw await refusalOf(res);
+  const { report_no } = await res.json() as { report_no: string | null };
+  if (!report_no) throw new Error("the server gave this report no number");
+  return report_no;
+}
 
 function concat(a: Uint8Array, b: Uint8Array): Uint8Array {
   const out = new Uint8Array(a.length + b.length);
@@ -185,6 +218,7 @@ async function issueFromLight(which: Which, drawnBytes: Uint8Array, light: NonNu
     "x-original-xref": String(light.shape.prevXref),
     "x-original-eol": light.shape.endsWithEol ? "1" : "0",
     "x-original-sha256": light.originalSha,
+    ...numberHeader(which),
   });
   if (!res.ok) throw await refusalOf(res);
   const tail = new Uint8Array(await res.arrayBuffer());
@@ -212,6 +246,7 @@ async function finalizeWhole(which: Which, drawnBytes: Uint8Array) {
     "x-report-id": which.id,
     "x-report-updated-at": String(which.updatedAt),
     "x-accept-append": "1",
+    ...numberHeader(which),
   });
   if (!res.ok) throw await refusalOf(res);
   const body = new Uint8Array(await res.arrayBuffer());

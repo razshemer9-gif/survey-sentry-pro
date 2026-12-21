@@ -7,6 +7,8 @@ import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { PrintableReport } from "@/components/PrintableReport";
+import { ReportNumberTag } from "@/components/ReportNumberTag";
+import { isNumberedType } from "@/lib/report-rules";
 import { cn } from "@/lib/utils";
 import { DEFAULT_SETTINGS, getSurveyType, type SurveyReport, type SurveyType } from "@/lib/types";
 import {
@@ -50,6 +52,7 @@ function eventLines(e: ArchiveEvent): string[] {
   if (removed) lines.push(`הוסרו ${removed} ממצאים`);
   if (changed) lines.push(`נערכו ${changed} ממצאים`);
   if (d.items_reordered) lines.push("סדר הממצאים שונה");
+  if (typeof d.report_no === "string") lines.push(`\u2066${d.report_no}\u2069`);
   if (typeof d.version_no === "number") lines.push(`גרסה ${d.version_no}${d.watermark_id ? ` · ${d.watermark_id}` : ""}`);
   if (Array.isArray(d.missing)) lines.push(`חסר: ${(d.missing as string[]).join(", ")}`);
   if (typeof d.reason === "string" && e.action !== "pdf_reissued") lines.push(`סיבה: ${d.reason}`);
@@ -152,6 +155,10 @@ export function ArchiveReportDetail({ id, onClose, onChanged }: {
         ) : (
           <div className="space-y-4 text-sm">
             <div className="grid gap-1 rounded-xl bg-muted/40 p-3 sm:grid-cols-2">
+              {isNumberedType(type) && (
+                <div className="sm:col-span-2">מספר דוח: {r.report_no
+                  ? <ReportNumberTag value={r.report_no} /> : <span className="text-muted-foreground">יינתן בהפקה הסופית הבאה</span>}</div>
+              )}
               <div>סוג: {getSurveyType(type).label}</div>
               <div>עובד: {r.author_name}</div>
               <div>לקוח: {r.data?.clientName || "—"}</div>
@@ -181,6 +188,8 @@ export function ArchiveReportDetail({ id, onClose, onChanged }: {
                   {data.versions.map((v) => (
                     <div key={v.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 px-3 py-2">
                       <span className="font-semibold">גרסה {v.version_no}</span>
+                      {v.report_no ? <ReportNumberTag value={v.report_no} className="text-xs" />
+                        : isNumberedType(v.report_type) && <span className="text-xs text-muted-foreground">הופקה לפני המספור</span>}
                       <span>{formatWhen(v.produced_at)}</span>
                       <span>{v.produced_by_name || v.produced_by}</span>
                       <span className="text-muted-foreground">{v.page_count} עמ׳ · {(v.size_bytes / 1e6).toFixed(1)}MB</span>

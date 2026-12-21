@@ -75,6 +75,8 @@ export interface ReportMeta {
   thumb?: string;
   /** The coverSig the thumb was made from. */
   thumbSig?: string;
+  /** The report's number as the server last gave it (never part of the report). */
+  reportNo?: string;
 }
 
 /** A report waiting to be sent, as the sync loop needs to know it. */
@@ -124,6 +126,7 @@ export function metaOf(row: CachedReportRow, previous?: ReportMeta): ReportMeta 
     updatedAt: Number(report?.updatedAt) || 0,
     summary: summaryOf(report),
     coverSig,
+    ...(previous?.reportNo ? { reportNo: previous.reportNo } : {}),
     ...(keepThumb ? { thumb: previous!.thumb, thumbSig: previous!.thumbSig } : {}),
   });
 }
@@ -136,6 +139,7 @@ export function listItemOf(meta: ReportMeta): ReportListItem {
     id: meta.id,
     ...(meta.ownerId ? { ownerId: meta.ownerId } : {}),
     summaryOnly: true,
+    ...(meta.reportNo ? { reportNo: meta.reportNo } : {}),
     ...(thumbReady ? { coverPhoto: meta.thumb } : meta.coverSig ? { coverPending: true } : {}),
   };
 }
@@ -452,6 +456,26 @@ export async function getCachedStamp(id: string): Promise<CachedStamp | undefine
     deleted: meta.deleted,
     belongsTo: (userId) => metaBelongsTo(meta, userId),
   };
+}
+
+/** The number this device last heard for a report. */
+export async function getCachedReportNo(id: string): Promise<string | undefined> {
+  return (await getMeta(id))?.reportNo;
+}
+
+/** Numbers the server gave, kept beside the reports held here (and only those). */
+export async function rememberReportNos(numbers: [id: string, reportNo: string][]): Promise<void> {
+  if (!numbers.length) return;
+  await run<void>(META, "readwrite", (tx) => {
+    const store = tx.objectStore(META);
+    for (const [id, reportNo] of numbers) {
+      const req = store.get(id);
+      req.onsuccess = () => {
+        const meta = req.result as ReportMeta | undefined;
+        if (meta && meta.reportNo !== reportNo) store.put(flagged({ ...meta, reportNo }));
+      };
+    }
+  });
 }
 
 export async function isDirty(id: string): Promise<boolean> {

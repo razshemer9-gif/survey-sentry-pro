@@ -38,6 +38,7 @@ import {
   markDeletedLocally,
   putCachedReport,
   putServerCopy,
+  rememberReportNos,
 } from "./offline-db";
 import { ReportListItem } from "./report-summary";
 import {
@@ -129,7 +130,11 @@ async function mergeWithDevice(userId: string | null, listed: SurveyReport[]): P
     seen.add(remote.id);
     const local = onDevice.get(remote.id);
     if (!local) out.push(remote);
-    else if (unsent.has(remote.id) || (local.updatedAt ?? 0) >= (remote.updatedAt ?? 0)) out.push(local);
+    else if (unsent.has(remote.id) || (local.updatedAt ?? 0) >= (remote.updatedAt ?? 0)) {
+      // The number is the server's to say, whichever copy is the newer.
+      const reportNo = (remote as ReportListItem).reportNo ?? local.reportNo;
+      out.push(reportNo ? { ...local, reportNo } as ReportListItem : local);
+    }
     else out.push({ ...local, ...remote });
   }
   for (const local of held) if (!seen.has(local.id)) out.push(local);
@@ -152,6 +157,10 @@ export async function listReports(): Promise<SurveyReport[]> {
     lastRefreshError = `שגיאה בטעינת רשימת הדוחות: ${detail}`;
     console.error("[listReports] summary fetch failed:", err);
   }
+  await rememberReportNos(listed.flatMap((r) => {
+    const { reportNo } = r as ReportListItem;
+    return reportNo ? [[r.id, reportNo] as [string, string]] : [];
+  })).catch((err) => console.warn("[listReports] numbers not kept on the device", err));
   return mergeWithDevice(userId, listed);
 }
 

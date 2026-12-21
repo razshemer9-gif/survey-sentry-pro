@@ -69,7 +69,8 @@ export function sanitizeFileNamePart(input: string): string {
 }
 
 
-export function buildPdfFileName(report: SurveyReport): string {
+/** `reportNo` opens the name (SH-2026-00001 - …); without one the name is as it always was. */
+export function buildPdfFileName(report: SurveyReport, reportNo?: string | null): string {
   // Form 8 keeps the business name in its own field, so reading placeName
   // alone left that name out of the file name entirely.
   const nameSource = report.surveyType === "accessibility_form_8" || report.surveyType === "accessibility_form_8b"
@@ -93,7 +94,8 @@ export function buildPdfFileName(report: SurveyReport): string {
   const prefix = isApproval ? config.filePrefix.replace(/^(סקר|דוח)/, "אישור") : config.filePrefix;
   // The prefix is ours, but sanitize it too so a future label cannot
   // reintroduce the problem.
-  return `${[sanitizeFileNamePart(prefix), safe, date].filter(Boolean).join("-")}.pdf`;
+  const parts = [sanitizeFileNamePart(prefix), safe, date].filter(Boolean);
+  return `${reportNo ? [reportNo, ...parts].join(" - ") : parts.join("-")}.pdf`;
 }
 
 export function statusLabel(s: string): string {

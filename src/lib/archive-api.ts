@@ -22,6 +22,8 @@ export interface ArchiveFilters {
   hasPdf?: boolean | null;
   reportId?: string;
   watermark?: string;
+  /** A report number as typed: SH-2026-00042, 2026-42, 42. */
+  number?: string;
 }
 
 export interface ArchiveRow {
@@ -41,6 +43,7 @@ export interface ArchiveRow {
   pdf_count: number;
   status: "active" | "deleted" | "produced" | "draft";
   total_count: number;
+  report_no: string | null;
 }
 
 export interface ArchiveEvent {
@@ -65,6 +68,8 @@ export interface PdfVersion {
   produced_by_name: string | null;
   produced_at: string;
   watermark_id: string;
+  /** The number printed in this file; empty in one made before reports were numbered. */
+  report_no?: string | null;
   /** Empty while the producing phone has not sent the file yet (issued from a light copy). */
   file_sha256: string | null;
   size_bytes: number;
@@ -87,6 +92,7 @@ export interface ArchiveReport {
     deleted_at: string | null;
     deleted_by: string | null;
     deleted_by_name: string | null;
+    report_no: string | null;
   };
   events: ArchiveEvent[];
   versions: PdfVersion[];
@@ -97,7 +103,8 @@ export const ARCHIVE_PAGE = 50;
 
 export async function archiveList(f: ArchiveFilters, offset = 0): Promise<ArchiveRow[]> {
   const blank = (v?: string) => (v && v.trim() ? v.trim() : null);
-  const { data, error } = await supabase.rpc("archive_list_reports", {
+  const { data, error } = await supabase.rpc("archive_list_numbered", {
+    p_number: blank(f.number),
     p_author: blank(f.author),
     p_client: blank(f.client),
     p_address: blank(f.address),
@@ -116,9 +123,14 @@ export async function archiveList(f: ArchiveFilters, offset = 0): Promise<Archiv
 }
 
 export async function archiveGet(id: string): Promise<ArchiveReport | null> {
-  const { data, error } = await supabase.rpc("archive_get_report", { p_id: id });
+  const [{ data, error }, { data: row }] = await Promise.all([
+    supabase.rpc("archive_get_report", { p_id: id }),
+    supabase.from("reports").select("report_no").eq("id", id).maybeSingle(),
+  ]);
   if (error) throw error;
-  return (data ?? null) as ArchiveReport | null;
+  const found = (data ?? null) as ArchiveReport | null;
+  if (found) found.report.report_no = (row as { report_no?: string | null } | null)?.report_no ?? null;
+  return found;
 }
 
 export async function archiveSnapshot(snapshotId: number): Promise<SurveyReport | null> {
@@ -191,6 +203,10 @@ export const EVENT_LABELS: Record<string, string> = {
   pdf_stored: "קובץ ה-PDF הגיע לארכיון",
   pdf_upload_refused: "קובץ PDF שנשלח לארכיון נדחה",
   pdf_refused: "הפקת PDF נחסמה",
+  number_reserved: "נשמר מספר דוח להפקה",
+  number_assigned: "הוקצה מספר דוח",
+  number_backfilled: "הוקצה מספר דוח לדוח קיים",
+  number_voided: "מספר שמור בוטל",
   tamper_attempt: "ניסיון שינוי חסום",
   archive_access_denied: "ניסיון גישה לארכיון",
   archive_pdf_downloaded: "הורדת PDF מהארכיון",

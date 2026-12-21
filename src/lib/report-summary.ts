@@ -20,6 +20,11 @@ export type ReportListItem = SurveyReport & {
   summaryOnly?: true;
   /** The report has a cover photograph that this row does not carry yet. */
   coverPending?: boolean;
+  /**
+   * The report's number (SH-2026-00001), once a final PDF gave it one. The
+   * server's to say: it is on the list row and never in the report's data.
+   */
+  reportNo?: string;
 };
 
 /** Longer than any name, address or date a list could show. */
@@ -74,6 +79,7 @@ export function showsTheSame(a: SurveyReport, b: SurveyReport): boolean {
     a.updatedAt === b.updatedAt &&
     a.createdAt === b.createdAt &&
     a.surveyType === b.surveyType &&
+    (a as ReportListItem).reportNo === (b as ReportListItem).reportNo &&
     a.coverPhoto === b.coverPhoto &&
     !!(a as ReportListItem).coverPending === !!(b as ReportListItem).coverPending &&
     reportDisplayNameOr(a, "") === reportDisplayNameOr(b, "");

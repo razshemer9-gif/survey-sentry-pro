@@ -8,6 +8,9 @@ import { ReportRow } from "@/components/ReportRow";
 import { useResolvedTheme } from "@/hooks/use-theme";
 import { useAuth } from "@/contexts/AuthContext";
 import { isRestrictedRole } from "@/lib/report-rules";
+import { isNumber, parseReportNumber } from "@/lib/report-number";
+import { remoteSearchReports } from "@/lib/reports-remote";
+import type { ReportListItem } from "@/lib/report-summary";
 import { cachedReports, getReport, listReportAuthors, loadUserSettingsResult, pendingReportIds, refreshReports } from "@/lib/storage";
 import { importWithReload } from "@/lib/dynamic-import";
 import { canShareFiles } from "@/lib/pdf";
@@ -24,6 +27,10 @@ import { arrangeReports, SortKey } from "@/lib/report-sort";
 import { subscribeSyncStatus } from "@/lib/sync-engine";
 import { cn } from "@/lib/utils";
 import { ConsultantSettings, DEFAULT_SETTINGS, getSurveyType, SurveyReport, SurveyType } from "@/lib/types";
+
+/** The pause in typing after which the server is asked. */
+const SEARCH_PAUSE_MS = 250;
+const numberOf = (r: SurveyReport) => (r as ReportListItem).reportNo;
 
 /** How many rows are drawn before the screen first answers; the rest follow. */
 const FIRST_ROWS = 20;
@@ -55,6 +62,9 @@ export function ReportListScreen({
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(true);
   const [query, setQuery] = useState(params.get("q") ?? "");
+  /** What the server found for a query, among every report the account may see. */
+  const [found, setFound] = useState<{ query: string; rows: SurveyReport[] }>({ query: "", rows: [] });
+  const [searching, setSearching] = useState(false);
   const [sort, setSort] = useState<SortKey>("updated");
   const [typeFilter, setTypeFilter] = useState<SurveyType | undefined>(undefined);
   const { duplicate, remove, removeMany, duplicatingId, hiddenIds } = useReportActions(setReports);
@@ -95,6 +105,22 @@ export function ReportListScreen({
     return () => { cancelled = true; unsubscribe(); };
   }, [reports]);
 
+  // The loaded list is searched as it is typed; the server is asked too, for
+  // what the list does not hold. An answer to an older query is dropped.
+  const asked = query.trim();
+  useEffect(() => {
+    if (!asked) { setSearching(false); return; }
+    let cancelled = false;
+    setSearching(true);
+    const timer = setTimeout(() => {
+      remoteSearchReports(asked)
+        .then((rows) => { if (!cancelled) setFound({ query: asked, rows }); })
+        .catch((err) => console.warn("[reports] server search failed", err))
+        .finally(() => { if (!cancelled) setSearching(false); });
+    }, SEARCH_PAUSE_MS);
+    return () => { cancelled = true; clearTimeout(timer); };
+  }, [asked]);
+
   const authorName = useCallback((r: SurveyReport) => {
     if (!r.ownerId || r.ownerId === user?.id) return "אני";
     return authors[r.ownerId] || "עובד אחר";
@@ -102,22 +128,30 @@ export function ReportListScreen({
 
   /** Everything this screen is about, before any search or filter. */
   const scoped = useMemo(() => {
-    const live = reports.filter((r) => !hiddenIds.has(r.id));
+    const loaded = new Set(reports.map((r) => r.id));
+    const extra = found.query === asked ? found.rows.filter((r) => !loaded.has(r.id)) : [];
+    const live = [...reports, ...extra].filter((r) => !hiddenIds.has(r.id));
     return scope === "mine"
       ? live.filter((r) => !r.ownerId || r.ownerId === user?.id)
       : live;
-  }, [reports, hiddenIds, scope, user?.id]);
+  }, [reports, found, asked, hiddenIds, scope, user?.id]);
 
+  const askedNumber = useMemo(() => parseReportNumber(asked), [asked]);
   const visible = useMemo(() => {
-    return arrangeReports(scoped, { query, sort, type: typeFilter }, (r) => {
+    const fromServer = new Set(found.query === asked ? found.rows.map((r) => r.id) : []);
+    return arrangeReports(scoped, {
+      query, sort, type: typeFilter,
+      alsoMatches: (r) => fromServer.has(r.id),
+      first: askedNumber ? (r) => isNumber(numberOf(r), askedNumber) : undefined,
+    }, (r) => {
       const config = getSurveyType(r.surveyType);
       // The same name the row shows, so searching for what is on screen
       // finds it — a טופס 8 is named for its business, not its placeName.
-      const fields = [reportDisplayName(r), r.address, config.label, config.shortLabel];
+      const fields = [reportDisplayName(r), r.address, config.label, config.shortLabel, numberOf(r)];
       if (showAuthor) fields.push(authorName(r));
       return fields;
     });
-  }, [scoped, query, sort, typeFilter, showAuthor, authorName]);
+  }, [scoped, found, asked, askedNumber, query, sort, typeFilter, showAuthor, authorName]);
 
   // A long list is drawn in two steps: the rows that fit on the first screens
   // at once, and the rest straight after as a transition — work that gives
@@ -229,6 +263,7 @@ export function ReportListScreen({
         download: !share,
         onProgress: (done, total) => setMaking({ done, total }),
         restricted: isRestrictedRole(role),
+        numbers: new Map(picked.flatMap((r) => { const no = numberOf(r); return no ? [[r.id, no]] : []; })),
       });
       for (const { report, reason } of refused) {
         toast.error(`${reportDisplayName(report) || "דוח ללא שם"}: ${reason}`, { duration: 10_000 });
@@ -367,7 +402,7 @@ export function ReportListScreen({
             </p>
           ) : visible.length === 0 ? (
             <p className="rounded-2xl border border-dashed border-[var(--home-surface-border)] px-5 py-10 text-center text-sm text-[var(--home-muted)]">
-              {narrowed ? "אין דוח שתואם לסינון." : refreshing ? "טוען…" : emptyText}
+              {narrowed && searching ? "מחפש…" : narrowed ? "אין דוח שתואם לסינון." : refreshing ? "טוען…" : emptyText}
             </p>
           ) : (
             <ul className="space-y-2.5">
@@ -377,6 +412,8 @@ export function ReportListScreen({
                   report={r}
                   isDark={isDark}
                   authorName={showAuthor ? authorName(r) : undefined}
+                  detail={isNumber(numberOf(r), askedNumber)
+                    ? [r.clientName, r.address].filter(Boolean).join(" · ") || undefined : undefined}
                   pendingSync={dirtyIds.has(r.id)}
                   onDelete={remove}
                   onDuplicate={duplicate}

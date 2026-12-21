@@ -11,6 +11,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Section } from "@/components/ds";
+import { ReportNumberTag } from "@/components/ReportNumberTag";
 import { cn } from "@/lib/utils";
 import { SURVEY_TYPES, getSurveyType, type SurveyType } from "@/lib/types";
 import { listReportAuthors } from "@/lib/storage";
@@ -88,6 +89,8 @@ export function ReportArchive() {
           </Button>
         }
       >
+        <Input placeholder="מספר דוח: SH-2026-00042, 2026-42 או 42" aria-label="מספר דוח" value={draft.number ?? ""}
+               onChange={(e) => set({ number: e.target.value })} onKeyDown={(e) => e.key === "Enter" && apply()} />
         <div className="grid grid-cols-2 gap-2">
           <Input placeholder="לקוח או שם הדוח" value={draft.client ?? ""} onChange={(e) => set({ client: e.target.value })}
                  onKeyDown={(e) => e.key === "Enter" && apply()} />
@@ -163,6 +166,7 @@ export function ReportArchive() {
                       <div className={cn("truncate font-semibold", r.deleted_at && "line-through decoration-red-500/60 text-muted-foreground")}>
                         {r.place_name || "ללא שם"}
                       </div>
+                      <ReportNumberTag value={r.report_no} className="text-xs" />
                       <div className="truncate text-xs text-muted-foreground">
                         {[r.client_name, r.address].filter(Boolean).join(" · ") || "—"}
                       </div>
@@ -254,6 +258,7 @@ function PdfCheckPanel({ onOpenReport }: { onOpenReport: (id: string) => void })
           ))}
           {v && (
             <div className="space-y-0.5 text-xs">
+              {v.report_no && <div>מספר דוח: <ReportNumberTag value={v.report_no} /></div>}
               <div>דוח: {v.place_name || "—"}{v.client_name ? ` · ${v.client_name}` : ""}</div>
               <div>גרסה {v.version_no} · הופקה ע״י {v.produced_by_name || v.produced_by} · {formatWhen(v.produced_at)}</div>
               {result.signature_valid != null && <div>חתימה דיגיטלית בקובץ: {result.signature_valid ? "תקינה" : "לא תקינה"}</div>}

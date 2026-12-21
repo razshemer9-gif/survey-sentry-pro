@@ -146,6 +146,8 @@ export interface PdfOptions {
    * what is wanted; wrong for a phone, where the app previews and shares it.
    */
   download?: boolean;
+  /** The report's number, printed in its head and at the foot of every page. Without one the pages are as they always were. */
+  reportNo?: string | null;
 }
 
 /**
@@ -170,10 +172,47 @@ function fixTextBaseline() {
   document.head.appendChild(style);
 }
 
+/**
+ * Writes the report's number where the template leaves room for it (see
+ * ReportNumber in PrintableReport), and takes it out again. A page drawn
+ * without a number is the page as it always was.
+ */
+function printNumber(element: HTMLElement | null, reportNo: string | null | undefined): () => void {
+  const slots = reportNo && element ? Array.from(element.querySelectorAll<HTMLElement>("[data-report-number]")) : [];
+  for (const slot of slots) {
+    const number = document.createElement("span");
+    number.dir = "ltr";
+    number.style.unicodeBidi = "isolate";
+    number.textContent = reportNo!;
+    slot.append("מספר דוח: ", number);
+  }
+  return () => slots.forEach((slot) => slot.replaceChildren());
+}
+
+/**
+ * The number at the foot of every sheet, small, in the margin under the
+ * content or under the template's footer. Part of the page's picture, so
+ * what is read in the app is what is sent, and what is signed.
+ */
+const FOOT_NUMBER = { left: 48, bottom: 14, size: 10, color: "#64748b" };
+
 export async function generateReportPdf(
   element: HTMLElement | null,
   fileName: string,
   options: PdfOptions = {},
+): Promise<PdfResult> {
+  const clear = printNumber(element, options.reportNo);
+  try {
+    return await drawReportPdf(element, fileName, options);
+  } finally {
+    clear();
+  }
+}
+
+async function drawReportPdf(
+  element: HTMLElement | null,
+  fileName: string,
+  options: PdfOptions,
 ): Promise<PdfResult> {
   if (!element) {
     console.error("[PDF] printRef is null — portal not mounted yet");
@@ -527,6 +566,17 @@ export async function generateReportPdf(
       open.top.forEach((f) => rule(f, false));
       open.bottom.forEach((f) => rule(f, true));
 
+      if (options.reportNo) {
+        ctx.save();
+        ctx.direction = "ltr";
+        ctx.textAlign = "left";
+        ctx.textBaseline = "alphabetic";
+        ctx.font = `${FOOT_NUMBER.size * k}px Arial, sans-serif`;
+        ctx.fillStyle = FOOT_NUMBER.color;
+        ctx.fillText(options.reportNo, FOOT_NUMBER.left * k, sheet.height - FOOT_NUMBER.bottom * k);
+        ctx.restore();
+      }
+
       const imgData = sheet.toDataURL("image/jpeg", 0.95);
 
       // Where each stamp of this page falls on the sheet, in sheet pixels:
@@ -604,6 +654,9 @@ export async function generateReportPdf(
     for (const c of crisp) c.img.removeAttribute("data-pdf-crisp-id");
     for (const b of boxes) b.el.removeAttribute("data-pdf-box-id");
   }
+
+  // For a search in a document store, which cannot read the page's picture.
+  if (options.reportNo) pdf.setProperties({ subject: options.reportNo });
 
   // ── Deliver ──────────────────────────────────────────────────────────────
   const blob = pdf.output("blob");

@@ -26,6 +26,12 @@
 //     The same pages produced again by the same person reuse the stored file
 //     (one copy kept, the production still logged).
 //
+//   reserve   the number the report is about to be printed with
+//             (SH-2026-00001, see supabase/report-numbers), after checks 1-4:
+//             the pages are drawn on the phone, number included, so it has to
+//             be known first. Asked again it gives the same number; it becomes
+//             the report's own only when its PDF is recorded.
+//
 //   issue     the same as finalize, from a light copy of the drawn file
 //             (its images replaced by their SHA-256): the marks come back as
 //             a few bytes the app puts after its file, so the person has the
@@ -67,7 +73,7 @@ function cors(req: Request) {
     "Access-Control-Allow-Origin": ORIGINS.includes(o) ? o : ORIGINS[0],
     "Access-Control-Allow-Headers":
       "authorization, x-client-info, apikey, content-type, x-report-id, x-report-updated-at, x-accept-append, " +
-      "x-original-length, x-original-xref, x-original-eol, x-original-sha256, x-pdf-version",
+      "x-original-length, x-original-xref, x-original-eol, x-original-sha256, x-pdf-version, x-report-number",
     "Access-Control-Allow-Methods": "POST, OPTIONS",
     "Access-Control-Expose-Headers": "x-pdf-version, x-pdf-version-no, x-pdf-reused, x-pdf-mode, x-pdf-sha256, x-pdf-tail-sha256, server-timing",
     "Timing-Allow-Origin": ORIGINS.includes(o) ? o : ORIGINS[0],
@@ -171,7 +177,7 @@ type Timer = ReturnType<typeof timer>;
  * report as they may see it, in step with the app's copy, ready if they are
  * a Worker - and the report data being kept meanwhile.
  */
-async function prepare(req: Request, t: Timer) {
+async function prepare(req: Request, t: Timer, keepData = true) {
   const reportId = req.headers.get("x-report-id") ?? "";
   const clientUpdatedAt = Number(req.headers.get("x-report-updated-at") ?? "NaN");
   if (!reportId) throw new Refusal(400, "no_report", "report id missing");
@@ -220,10 +226,13 @@ async function prepare(req: Request, t: Timer) {
   // Keep the report data this PDF is drawn from (the version records it), in
   // the database itself, while the file is checked and marked.
   // (A query runs each time it is awaited: wrapped, it runs once, now.)
-  const capture = (async () =>
+  const capture = (async () => !keepData ? { data: null, error: null } :
     await admin.rpc("pdf_capture_report", { p_report_id: reportId, p_updated_at: Number(row.updated_at) }))();
   capture.catch(() => {}); // awaited below; a failure before then is not unhandled
-  return { me, reportId, row, type, capture };
+  // The number the pages were printed with. The database checks that it is
+  // this report's, and refuses a numbered type without one.
+  const reportNo = req.headers.get("x-report-number") || null;
+  return { me, reportId, row, type, capture, reportNo };
 }
 type Prepared = Awaited<ReturnType<typeof prepare>>;
 
@@ -242,7 +251,8 @@ async function keptData(p: Prepared, refusalDetails: Record<string, unknown>): P
 
 /** Step 6: the version, recorded under the report's row lock. */
 async function recordVersion(p: Prepared, args: Record<string, unknown>, refusalDetails: Record<string, unknown>) {
-  const { data: recorded, error: recErr } = await admin.rpc("pdf_record_version", {
+  const { data: recorded, error: recErr } = await admin.rpc("pdf_record_numbered", {
+    p_report_no: p.reportNo,
     p_report_id: p.reportId, p_report_type: p.type, p_actor: p.me.id,
     p_report_updated_at: Number(p.row.updated_at),
     // What the report was about when this started: if its name, site, client
@@ -256,6 +266,11 @@ async function recordVersion(p: Prepared, args: Record<string, unknown>, refusal
     await log("pdf_refused", p.me.id, p.reportId, p.type,
               { reason: "changed_during_production", problem: recErr.message, ...refusalDetails });
     throw new Refusal(409, "changed_during_production", "the report changed while the PDF was being made");
+  }
+  if (recErr?.code === "RP422") {
+    // An app from before reports were numbered: it has to be refreshed.
+    await log("pdf_refused", p.me.id, p.reportId, p.type, { reason: "no_report_number", ...refusalDetails });
+    throw new Refusal(426, "number_needed", "this report is printed with a number; refresh the app");
   }
   if (recErr || !recorded) throw new Error(`record version: ${recErr?.message ?? "no answer"}`);
   return recorded as { id: string; version_no: number };
@@ -340,6 +355,17 @@ async function finalize(req: Request, h: Record<string, string>): Promise<Respon
   const append = marked.appendedOnly && req.headers.get("x-accept-append") === "1";
   return pdfResponse(h, append ? marked.appended : bytes, append ? "append" : "full", fileSha,
                      recorded, false, t.header());
+}
+
+/** The report's number, given now if it has none (null: a type without numbers). */
+async function reserve(req: Request, h: Record<string, string>): Promise<Response> {
+  const p = await prepare(req, timer(), false);
+  const { data, error } = await admin.rpc("pdf_reserve_number", { p_report_id: p.reportId, p_actor: p.me.id });
+  if (error?.code === "RP409") throw new Refusal(409, "deleted", "report was deleted");
+  if (error?.code === "RP404") throw new Refusal(404, "not_found", "report not found");
+  if (error) throw new Error(`reserve number: ${error.message}`);
+  return new Response(JSON.stringify({ report_no: data ?? null }),
+                      { headers: { ...h, "Content-Type": "application/json", "Cache-Control": "no-store" } });
 }
 
 /** The shape of the file the app keeps, from its headers. */
@@ -514,12 +540,12 @@ async function download(req: Request, h: Record<string, string>): Promise<Respon
   const { version_id } = await req.json().catch(() => ({}));
   if (typeof version_id !== "string") throw new Refusal(400, "no_version", "version id missing");
   const { data } = await admin.rpc("pdf_lookup", { p_version: version_id });
-  const v = (data as Array<{ id: string; report_id: string; report_type: string; storage_path: string | null; version_no: number }> | null)?.[0];
+  const v = (data as Array<{ id: string; report_id: string; report_type: string; storage_path: string | null; version_no: number; report_no?: string | null }> | null)?.[0];
   if (!v) throw new Refusal(404, "not_found", "no such version");
   // Issued from a light copy, and its phone has not sent the file yet.
   if (!v.storage_path) throw new Refusal(409, "awaiting_upload", "the file has not arrived from the phone yet");
   const { data: link, error } = await admin.storage.from(BUCKET).createSignedUrl(v.storage_path, 60, {
-    download: `${v.report_id}-v${v.version_no}.pdf`,
+    download: `${v.report_no || v.report_id}-v${v.version_no}.pdf`,
   });
   if (error || !link) throw new Error(`link: ${error?.message ?? "none"}`);
   await log("archive_pdf_downloaded", me.id, v.report_id, v.report_type, { version_no: v.version_no }, v.id);
@@ -578,6 +604,7 @@ Deno.serve(async (req: Request) => {
   if (req.method !== "POST") return json({ error: "method not allowed" }, 405);
   const action = new URL(req.url).searchParams.get("action") ?? "finalize";
   try {
+    if (action === "reserve") return await reserve(req, h);
     if (action === "finalize") return await finalize(req, h);
     if (action === "issue") return await issue(req, h);
     if (action === "upload") return await upload(req, h);

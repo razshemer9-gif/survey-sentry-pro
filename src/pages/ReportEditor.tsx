@@ -5,6 +5,8 @@ import { useNavigate, useParams } from "react-router-dom";
 import { AlertTriangle, ArrowRight, Camera, Check, ChevronDown, ChevronLeft, Download, RotateCcw, Eye, FileDown, Images, Loader2, Lock, Plus, RotateCw, Save, Search, Share2, Trash2, X } from "lucide-react";
 import { v4 as uuid } from "uuid";
 import { toast } from "sonner";
+import { ReportNumberTag } from "@/components/ReportNumberTag";
+import { getCachedReportNo, rememberReportNos } from "@/lib/offline-db";
 
 import { AppShell } from "@/components/AppShell";
 import { Check as CheckOption, ChoiceGroup, DateInput, Field, FieldLabel, FieldPair, Hint, Section, SectionAction, SectionHeading } from "@/components/ds";
@@ -262,6 +264,9 @@ export default function ReportEditor() {
   const [pdfPages, setPdfPages] = useState<string[] | null>(null);
   const [viewerOpen, setViewerOpen] = useState(false);
   const [sharing, setSharing] = useState(false);
+  /** The report's number, with the report it belongs to. The server's to say; kept out of the report itself. */
+  const [numbered, setNumbered] = useState<{ id: string; no: string } | null>(null);
+  const reportNo = numbered && numbered.id === id ? numbered.no : null;
   // Which of חלק ד's reference tables (rows 4/5) is open full-screen, if any.
   const [tableZoom, setTableZoom] = useState<{ src: string; label: string } | null>(null);
   // idle=nothing to save · pending=edited, waiting for the debounce (NOT
@@ -405,6 +410,11 @@ export default function ReportEditor() {
     setIdentityLocked(false);
     setLockedStops([]);
     if (!draft) {
+      // Its number: from this device at once, then from the server.
+      const setNo = (no?: string | null) => { if (no) setNumbered({ id, no }); };
+      getCachedReportNo(id).then(setNo, () => {});
+      supabase.from("reports").select("report_no").eq("id", id).maybeSingle()
+        .then(({ data }) => setNo((data as { report_no?: string | null } | null)?.report_no), () => {});
       type LockRow = { identity_locked_at?: string | null; locked_identity?: { busStops?: Record<string, string> } | null };
       const applyLock = (row: LockRow | null) => {
         setIdentityLocked(!!row?.identity_locked_at);
@@ -860,14 +870,19 @@ export default function ReportEditor() {
       changedRef.current = true;
       if (isNewDraft.current && id) releaseDraft(id);
       dropPendingAutosave();
-      const { file, pages } = await produceFinalPdf({
+      const { file, pages, reportNo: printedNo } = await produceFinalPdf({
         report: latest,
+        reportNo,
         restricted,
         // On a phone the app shows the pages itself and shares the file from
         // its own button, so the browser is not handed the file at all.
         download: !CAN_SHARE_FILES,
-        draw: () => generateReportPdf(printRef.current, buildPdfFileName(latest), { download: false }),
+        draw: (no) => generateReportPdf(printRef.current, buildPdfFileName(latest, no), { download: false, reportNo: no }),
       });
+      if (printedNo) {
+        setNumbered({ id: latest.id, no: printedNo });
+        rememberReportNos([[latest.id, printedNo]]).catch(() => {});
+      }
       setIdentityLocked(true);
       setLockedStops((latest.busStopsMore ?? []).filter((s) => s.address?.trim()).map((s) => s.id));
       setSaveStatus("saved");
@@ -1078,6 +1093,7 @@ export default function ReportEditor() {
             <p className="editor-type" data-testid="editor-report-type">
               <span className="editor-type-mark" style={{ background: surveyColor(report.surveyType, true) }} aria-hidden />
               <span className="truncate">{getSurveyType(report.surveyType).label}</span>
+              <ReportNumberTag value={reportNo} className="ms-auto shrink-0 text-white" />
             </p>
             <h1 className="editor-name truncate">{reportDisplayNameOr(report, "סקר ללא שם")}</h1>
           </div>
@@ -3949,8 +3965,9 @@ export default function ReportEditor() {
             >
               <X className="h-5 w-5" />
             </button>
-            <span className="text-sm font-semibold">
+            <span className="flex min-w-0 flex-col items-center text-sm font-semibold">
               {pdfPages.length > 1 ? `הדוח — ${pdfPages.length} עמודים` : "הדוח"}
+              <ReportNumberTag value={reportNo} className="text-xs" />
             </span>
             <Button onClick={handleShare} disabled={sharing} className="gap-1.5 rounded-xl text-xs">
               {sharing ? <Loader2 className="h-4 w-4 animate-spin" /> : <Share2 className="h-4 w-4" />}

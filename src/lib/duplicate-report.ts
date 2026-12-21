@@ -43,6 +43,8 @@ export function copyOfReport(
   const copy: SurveyReport = JSON.parse(JSON.stringify(original));
 
   copy.id = id;
+  // A copy is another report: it gets a number of its own when it is produced.
+  delete (copy as { reportNo?: string }).reportNo;
   // Lets the database see that this report's clauses came from a report
   // that already had them, rather than from the person pressing שכפול.
   copy.copiedFromId = original.id;

@@ -139,6 +139,24 @@ export async function remoteListReportSummaries(): Promise<SurveyReport[]> {
 }
 
 /**
+ * Reports found by the server among all those the account may see - not only
+ * the ones this screen has loaded: by number, name, client or address
+ * (supabase/report-numbers, section 6). Numbers come first.
+ *
+ * Empty where the database has no such function yet; the search over the
+ * loaded list goes on as before.
+ */
+export async function remoteSearchReports(query: string): Promise<SurveyReport[]> {
+  const { data, error } = await supabase.rpc("search_reports", { p_query: query, p_limit: 100 });
+  if (error) {
+    if (error.code === "PGRST202") return [];
+    throw error;
+  }
+  return ((data ?? []) as { id: string; device_id: string; summary: SurveyReport }[])
+    .map((row) => ({ ...withOwner(row.summary, row.device_id), summaryOnly: true as const }));
+}
+
+/**
  * The caller's own reports, oldest first, as just enough to choose one to
  * remove when the database has no room left — see ./storage-pressure. Never
  * anyone else's: an owner can read the whole company's reports, and making

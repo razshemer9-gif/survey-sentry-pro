@@ -40,6 +40,20 @@ export function isIdentityKey(key: string): key is IdentityKey {
   return (IDENTITY_KEYS as readonly string[]).includes(key);
 }
 
+/**
+ * The report types that carry no report number (SH-2026-00001): the
+ * institutional ones. Every other type is numbered, those added later
+ * included. Keep in step with numbering.institutional_types() in
+ * supabase/report-numbers/01_report_numbers.sql and with the app's
+ * "institutional" category (a test checks both).
+ */
+export const NOT_NUMBERED_TYPES: readonly string[] = ["education_safety", "welfare_inspection"];
+
+/** Whether a report of this type gets a number. No type: an accessibility survey. */
+export function isNumberedType(surveyType: string | null | undefined): boolean {
+  return !NOT_NUMBERED_TYPES.includes(surveyType || "accessibility");
+}
+
 // ── Readiness for a final PDF ───────────────────────────────────────────
 
 type Data = Record<string, unknown>;

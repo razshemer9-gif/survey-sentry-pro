@@ -36,7 +36,7 @@ export function reportContentDiffers(a: SurveyReport, b: SurveyReport): boolean 
   const rb = b as unknown as Record<string, unknown>;
   const keys = new Set([...Object.keys(ra), ...Object.keys(rb)]);
   for (const k of keys) {
-    if (k === "updatedAt") continue;
+    if (k === "updatedAt" || k === "reportNo") continue;
     const x = ra[k];
     const y = rb[k];
     if (Object.is(x, y)) continue;
