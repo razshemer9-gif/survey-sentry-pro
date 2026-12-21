@@ -22,11 +22,32 @@ import { withTimeout } from "./async";
  */
 export const USER_LOOKUP_DEADLINE_MS = 5000;
 
+/**
+ * How long the server is given when the device already has an answer.
+ *
+ * Asking is instant while the sign-in token is fresh. Once it has run out —
+ * after an hour, so on nearly every launch — asking means renewing it over
+ * the network first, and everything that reads the phone's own storage was
+ * standing behind that: the list of reports, a report being opened, a save.
+ * The device's answer is the same account either way, so it is used after a
+ * moment rather than after the round trip.
+ */
+export const DEVICE_GRACE_MS = 300;
+
 export async function currentUserId(): Promise<string | null> {
+  const known = storedSessionUser()?.id ?? null;
   return withTimeout(
-    supabase.auth.getSession().then((r) => r.data.session?.user?.id ?? null),
-    USER_LOOKUP_DEADLINE_MS,
-    storedSessionUser()?.id ?? null,
+    supabase.auth.getSession().then((r) => {
+      const id = r.data.session?.user?.id;
+      if (id) return id;
+      // No session and an error: the token could not be renewed because the
+      // server could not be reached. That is silence, not "nobody" — the
+      // library keeps the stored session in that case and deletes it when
+      // the account really is signed out, so storage is asked again here.
+      return r.error ? storedSessionUser()?.id ?? null : null;
+    }),
+    known ? DEVICE_GRACE_MS : USER_LOOKUP_DEADLINE_MS,
+    known,
   );
 }
 

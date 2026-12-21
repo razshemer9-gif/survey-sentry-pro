@@ -1,5 +1,5 @@
 import { reportDisplayName } from "@/lib/report-name";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { startTransition, useCallback, useEffect, useMemo, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { Loader2, Search, Share2, Trash2, X } from "lucide-react";
 import { toast } from "sonner";
@@ -7,8 +7,7 @@ import { AppShell } from "@/components/AppShell";
 import { ReportRow } from "@/components/ReportRow";
 import { useResolvedTheme } from "@/hooks/use-theme";
 import { useAuth } from "@/contexts/AuthContext";
-import { isDirty } from "@/lib/offline-db";
-import { cachedReports, getReport, listReportAuthors, loadUserSettingsResult, refreshReports } from "@/lib/storage";
+import { cachedReports, getReport, listReportAuthors, loadUserSettingsResult, pendingReportIds, refreshReports } from "@/lib/storage";
 import { importWithReload } from "@/lib/dynamic-import";
 import { canShareFiles } from "@/lib/pdf";
 import { reportIdentitySync } from "@/lib/report-identity";
@@ -24,6 +23,9 @@ import { arrangeReports, SortKey } from "@/lib/report-sort";
 import { subscribeSyncStatus } from "@/lib/sync-engine";
 import { cn } from "@/lib/utils";
 import { ConsultantSettings, DEFAULT_SETTINGS, getSurveyType, SurveyReport, SurveyType } from "@/lib/types";
+
+/** How many rows are drawn before the screen first answers; the rest follow. */
+const FIRST_ROWS = 20;
 
 /**
  * The full list, used by both "הדוחות שלי" and "דוחות החברה". One screen with
@@ -80,9 +82,12 @@ export function ReportListScreen({
 
   useEffect(() => {
     let cancelled = false;
+    // One small read for the whole list. It used to open every report on the
+    // list, photographs and all, to ask each whether it was waiting.
     const refresh = () => {
-      Promise.all(reports.map((r) => isDirty(r.id).then((d) => (d ? r.id : null))))
-        .then((ids) => { if (!cancelled) setDirtyIds(new Set(ids.filter((x): x is string => !!x))); });
+      pendingReportIds()
+        .then((ids) => { if (!cancelled) setDirtyIds(ids); })
+        .catch(() => { /* the badge is a hint; the list stands without it */ });
     };
     refresh();
     const unsubscribe = subscribeSyncStatus(refresh);
@@ -112,6 +117,16 @@ export function ReportListScreen({
       return fields;
     });
   }, [scoped, query, sort, typeFilter, showAuthor, authorName]);
+
+  // A long list is drawn in two steps: the rows that fit on the first screens
+  // at once, and the rest straight after as a transition — work that gives
+  // way to a tap or a scroll. Drawing two hundred rows in one go kept a phone
+  // from answering for seconds, with nothing yet on screen.
+  const [drawn, setDrawn] = useState(FIRST_ROWS);
+  useEffect(() => {
+    if (visible.length > drawn) startTransition(() => setDrawn(visible.length));
+  }, [visible.length, drawn]);
+  const rows = visible.length > drawn ? visible.slice(0, drawn) : visible;
 
   /** What is picked and still on this screen — a row deleted meanwhile drops out. */
   const picked = useMemo(() => scoped.filter((r) => selected.has(r.id)), [scoped, selected]);
@@ -351,7 +366,7 @@ export function ReportListScreen({
             </p>
           ) : (
             <ul className="space-y-2.5">
-              {visible.map((r) => (
+              {rows.map((r) => (
                 <ReportRow
                   key={r.id}
                   report={r}

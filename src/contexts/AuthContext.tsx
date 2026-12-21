@@ -63,11 +63,41 @@ async function fetchRole(userId: string): Promise<UserRole | null> {
   }
 }
 
+/**
+ * Whoever the device still holds a session for, when the library hands over
+ * none.
+ *
+ * The sign-in token lasts an hour. Opened after that with no signal — a
+ * basement, a lift, a site with one bar — the library cannot renew it, and
+ * says "no session": to the first question asked of it, and in the event it
+ * sends when the app starts. That used to be read as "signed out", and a
+ * consultant in the middle of a survey was put on the sign-in screen, which
+ * needs the same network to let them back in.
+ *
+ * The library itself knows the difference: it deletes the stored session
+ * when the server refuses it or somebody signs out, and keeps it when the
+ * server simply could not be reached. So a session still in storage means
+ * still signed in, and an empty one means what it says.
+ */
+function stillSignedIn(): User | null {
+  return storedSessionUser();
+}
+
+/**
+ * The same person, told again, is not a change. The app is drawn from what
+ * the device holds and the server confirms a moment later; without this,
+ * every screen would load its data a second time for the same account.
+ */
+function keepIfSame(prev: User | null, next: User | null): User | null {
+  return prev && next && prev.id === next.id && prev.updated_at === next.updated_at ? prev : next;
+}
+
 export function AuthProvider({ children }: { children: ReactNode }) {
-  const [user, setUser]       = useState<User | null>(null);
+  const [user, setUserState]  = useState<User | null>(null);
   const [loading, setLoading] = useState(true);
   const [role, setRole]       = useState<UserRole | null>(null);
   const mounted = useRef(true);
+  const setUser = (next: User | null) => setUserState((prev) => keepIfSame(prev, next));
 
   async function loadRole(u: User | null) {
     if (!u) {
@@ -113,6 +143,22 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       // reached. Taken before the call, so the answer to "did it come back
       // in time" is never confused with "is anybody signed in".
       const known = storedSessionUser();
+      // Somebody this device already knows, with a role it remembers: the
+      // app is drawn now, and the server confirms behind it.
+      //
+      // It used to wait here for two answers from the server — who is signed
+      // in, which needs the network whenever the hour-long token has run out,
+      // and then their role — with a spinner over the whole app meanwhile.
+      // That was every launch, and on a weak connection it was many seconds
+      // of looking at nothing. Neither answer changes what is drawn in the
+      // ordinary case; when one does (signed out elsewhere, a role changed),
+      // the lines below still apply it the moment it arrives.
+      const remembered = known ? readCachedRole(known.id) : null;
+      if (known && remembered) {
+        setUser(known);
+        setRole(remembered);
+        setLoading(false);
+      }
       try {
         // The fallback is what this device already knows, so a call that
         // does not come back leaves the person exactly as signed in as they
@@ -120,7 +166,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         // quiet signed everybody out — and sent them to a login screen that
         // could not let them back in, being served by the same server.
         const u = await withTimeout(
-          supabase.auth.getSession().then((r) => r.data.session?.user ?? null),
+          // "No session" from a call that could not reach the server is not
+          // an answer — see stillSignedIn.
+          supabase.auth.getSession().then((r) => r.data.session?.user ?? stillSignedIn()),
           8000,
           known,
         );
@@ -140,8 +188,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     init();
 
     const { data: { subscription } } = supabase.auth.onAuthStateChange(
-      (_event, session) => {
-        const u = session?.user ?? null;
+      (event, session) => {
+        const u = session?.user ?? (event === "SIGNED_OUT" ? null : stillSignedIn());
         if (mounted.current) setUser(u);
         // Not awaited, and not even started inside this callback. The
         // library calls it while it still holds its own session lock, and

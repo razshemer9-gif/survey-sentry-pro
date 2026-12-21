@@ -1,4 +1,5 @@
 import { reportDisplayNameOr } from "@/lib/report-name";
+import { memo, useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { Check, Copy, FileText, Loader2, MoreHorizontal, Pencil, Trash2, User } from "lucide-react";
 import {
@@ -7,6 +8,8 @@ import {
 import { cn } from "@/lib/utils";
 import { surveyColor } from "@/lib/survey-colors";
 import { getSurveyType, SurveyReport } from "@/lib/types";
+import { ensureCoverThumb } from "@/lib/offline-db";
+import { showsTheSame, type ReportListItem } from "@/lib/report-summary";
 
 /**
  * One report in a list. The same row on all three screens, so a report looks
@@ -16,8 +19,26 @@ import { getSurveyType, SurveyReport } from "@/lib/types";
  * started, when it was last touched, and which kind of survey it is. Not how
  * many findings passed — that belongs inside the report, and a second
  * colour-coded signal in the list would only make the type colour mean less.
+ *
+ * A row is drawn again only when something it shows has changed. A list is
+ * handed fresh copies of all its reports several times as it loads — from the
+ * device, then from the server, then as each one is found to be sent — and
+ * drawing two hundred rows again each time is what made the list stand still
+ * on a phone.
  */
-export function ReportRow({
+export const ReportRow = memo(ReportRowView, (before, after) =>
+  showsTheSame(before.report, after.report) &&
+  before.isDark === after.isDark &&
+  before.authorName === after.authorName &&
+  before.pendingSync === after.pendingSync &&
+  before.onDelete === after.onDelete &&
+  before.onDuplicate === after.onDuplicate &&
+  before.duplicating === after.duplicating &&
+  before.selecting === after.selecting &&
+  before.selected === after.selected &&
+  before.onToggleSelect === after.onToggleSelect);
+
+function ReportRowView({
   report, isDark, authorName, pendingSync, onDelete, onDuplicate, duplicating,
   selecting, selected, onToggleSelect,
 }: {
@@ -142,14 +163,42 @@ function SelectCircle({ selected }: { selected: boolean }) {
 }
 
 function Thumbnail({ report, color }: { report: SurveyReport; color: string }) {
-  // Only reports this device holds in full carry a photograph; the list that
-  // comes down from the server has none, by design, or it would weigh
-  // megabytes. So a picture appears where there is one to show, and the type
-  // stands in everywhere else.
-  if (report.coverPhoto) {
+  // Only reports this device holds carry a photograph; the list that comes
+  // down from the server has none, by design, or it would weigh megabytes.
+  // So a picture appears where there is one to show, and the type stands in
+  // everywhere else.
+  //
+  // The picture is the cover at the size of this row, kept beside the report
+  // (see lib/cover-thumb). A report cached before those were kept has its
+  // cover and no small copy yet: it is made the first time the row comes on
+  // screen, and kept from then on.
+  const pending = !report.coverPhoto && !!(report as ReportListItem).coverPending;
+  const [made, setMade] = useState<string | undefined>(undefined);
+  const placeholder = useRef<HTMLSpanElement>(null);
+  useEffect(() => {
+    if (!pending || made) return;
+    const el = placeholder.current;
+    if (!el) return;
+    let cancelled = false;
+    const make = () => {
+      void ensureCoverThumb(report.id).then((thumb) => { if (!cancelled && thumb) setMade(thumb); });
+    };
+    if (typeof IntersectionObserver === "undefined") {
+      make();
+      return () => { cancelled = true; };
+    }
+    const seen = new IntersectionObserver((entries) => {
+      if (entries.some((e) => e.isIntersecting)) { seen.disconnect(); make(); }
+    }, { rootMargin: "240px" });
+    seen.observe(el);
+    return () => { cancelled = true; seen.disconnect(); };
+  }, [pending, made, report.id]);
+
+  const cover = report.coverPhoto || made;
+  if (cover) {
     return (
       <img
-        src={report.coverPhoto}
+        src={cover}
         alt=""
         loading="lazy"
         decoding="async"
@@ -161,6 +210,7 @@ function Thumbnail({ report, color }: { report: SurveyReport; color: string }) {
   }
   return (
     <span
+      ref={placeholder}
       aria-hidden
       className="grid h-[52px] w-[52px] shrink-0 place-items-center rounded-xl"
       style={{ background: `color-mix(in srgb, ${color} 18%, transparent)`, color }}

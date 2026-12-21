@@ -1,6 +1,6 @@
 import { reportDisplayNameOr } from "@/lib/report-name";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { createPortal, flushSync } from "react-dom";
+import { flushSync } from "react-dom";
 import { useNavigate, useParams } from "react-router-dom";
 import { AlertTriangle, ArrowRight, Camera, Check, ChevronDown, ChevronLeft, Download, RotateCcw, Eye, FileDown, Images, Loader2, Plus, RotateCw, Save, Search, Share2, Trash2, X } from "lucide-react";
 import { v4 as uuid } from "uuid";
@@ -14,6 +14,8 @@ import { PhotoEditor } from "@/components/PhotoEditor";
 import { GoAssistant } from "@/components/GoAssistant";
 import { PdfPageStack } from "@/components/PdfPageStack";
 import { PrintableReport } from "@/components/PrintableReport";
+import { PrintMount, PrintMountHandle } from "@/components/PrintMount";
+import { useKeyboardOpen } from "@/hooks/use-keyboard-open";
 import { isIncluded, usesFindingSelection } from "@/lib/finding-selection";
 import { EditorStep, closingStepOf, editorSteps, forgetStep, keepStep, keptStep, openingStep, stepNames } from "@/lib/editor-steps";
 import { ReferencePhotoPicker } from "@/components/ReferencePhotoPicker";
@@ -139,6 +141,13 @@ function usePinnedHeight(name: string) {
   }, [name]);
 }
 
+/**
+ * How long the writing must pause before it is saved to the device. Short,
+ * because the save is local and what is not yet saved is what a phone that
+ * closes the app would lose.
+ */
+const AUTOSAVE_MS = 1500;
+
 export default function ReportEditor() {
   const { id } = useParams();
   const navigate = useNavigate();
@@ -157,6 +166,8 @@ export default function ReportEditor() {
   }, []);
   const toolbarRef = usePinnedHeight("--editor-toolbar-h");
   const stepsBarRef = usePinnedHeight("--editor-steps-h");
+  // The bar at the foot of the screen steps aside while the keyboard is up.
+  const keyboardOpen = useKeyboardOpen();
   // The new design (preview users only): a pinned toolbar, and number
   // fields that select their value on focus.
   const selectOnFocus = (e: React.FocusEvent<HTMLInputElement>) => e.currentTarget.select();
@@ -246,13 +257,14 @@ export default function ReportEditor() {
   const [sharing, setSharing] = useState(false);
   // Which of חלק ד's reference tables (rows 4/5) is open full-screen, if any.
   const [tableZoom, setTableZoom] = useState<{ src: string; label: string } | null>(null);
-  // idle=nothing to save · pending=edited, waiting for the 3s debounce (NOT
+  // idle=nothing to save · pending=edited, waiting for the debounce (NOT
   // yet safe to exit) · saving=in flight · saved=persisted, safe to exit · error=failed
   const [saveStatus, setSaveStatus] = useState<"idle" | "pending" | "saving" | "saved" | "error">("idle");
   // Whether the report is saved locally but still waiting to reach Supabase
   // (e.g. offline, or the background sync hasn't run yet).
   const [pendingSync, setPendingSync] = useState(false);
   const printRef = useRef<HTMLDivElement>(null);
+  const printMount = useRef<PrintMountHandle>(null);
   const reportRef = useRef<SurveyReport | null>(null);
   const autoSaveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const isFirstLoad = useRef(true);
@@ -412,9 +424,18 @@ export default function ReportEditor() {
     });
   }, [id, navigate]);
 
-  // Auto-save: debounce 3s after every change. Surfaces its own status
-  // (idle/saving/saved/error) so the user has a visible signal of whether
-  // it's safe to exit — previously this failed completely silently.
+  // Auto-save: a short pause in the writing, and what was written is on the
+  // device. Surfaces its own status (idle/saving/saved/error) so the user has
+  // a visible signal of whether it's safe to exit — previously this failed
+  // completely silently.
+  //
+  // The save is to the device, and that is quick. The copy for the server —
+  // the whole report, photographs and all — goes when the writing pauses for
+  // longer (upload: "soon"), not after every few words.
+  //
+  // `autoSaveTimer` holds a timer only while a save is still owed. It used to
+  // keep the id of a timer that had already fired, so leaving the editor
+  // always saved and uploaded the report once more, changed or not.
   useEffect(() => {
     if (!report) return;
     if (isFirstLoad.current) {
@@ -424,27 +445,29 @@ export default function ReportEditor() {
     if (autoSaveTimer.current) clearTimeout(autoSaveTimer.current);
     setSaveStatus("pending");
     autoSaveTimer.current = setTimeout(async () => {
+      autoSaveTimer.current = null;
       setSaveStatus("saving");
       try {
-        await saveReport(reportRef.current ?? report);
+        await saveReport(reportRef.current ?? report, { upload: "soon" });
         setSaveStatus("saved");
       } catch (err) {
         console.error("[autosave]", err);
         setSaveStatus("error");
         toast.error("שגיאה בשמירה אוטומטית — אין חיבור לאינטרנט?");
       }
-    }, 3000);
+    }, AUTOSAVE_MS);
     return () => { if (autoSaveTimer.current) clearTimeout(autoSaveTimer.current); };
   }, [report]);
 
   // True-unmount safety net: if the user exits (native back gesture, closing
-  // the tab, etc.) before the 3s debounce above fires, flush the latest state
+  // the tab, etc.) before the debounce above fires, flush the latest state
   // immediately instead of silently dropping it. Empty deps ⇒ this cleanup
   // runs only when the component actually unmounts, not on every edit.
   useEffect(() => {
     return () => {
       if (autoSaveTimer.current) {
         clearTimeout(autoSaveTimer.current);
+        autoSaveTimer.current = null;
         const latest = reportRef.current;
         if (latest) {
           saveReport(latest).catch((err) => {
@@ -453,6 +476,33 @@ export default function ReportEditor() {
           });
         }
       }
+    };
+  }, []);
+
+  // The app being put away: a phone may close it without another word, so
+  // whatever is still waiting for the debounce is saved now. Switching to the
+  // camera, to WhatsApp or to a call in the middle of a sentence used to be a
+  // way to lose that sentence.
+  useEffect(() => {
+    const saveNow = () => {
+      if (!autoSaveTimer.current) return;
+      clearTimeout(autoSaveTimer.current);
+      autoSaveTimer.current = null;
+      const latest = reportRef.current;
+      if (!latest) return;
+      saveReport(latest)
+        .then(() => setSaveStatus("saved"))
+        .catch((err) => {
+          console.error("[hidden-flush] failed to save pending changes", err);
+          setSaveStatus("error");
+        });
+    };
+    const onVisibility = () => { if (document.visibilityState === "hidden") saveNow(); };
+    document.addEventListener("visibilitychange", onVisibility);
+    window.addEventListener("pagehide", saveNow);
+    return () => {
+      document.removeEventListener("visibilitychange", onVisibility);
+      window.removeEventListener("pagehide", saveNow);
     };
   }, []);
 
@@ -618,9 +668,16 @@ export default function ReportEditor() {
     }
   };
 
+  /** A save is being made on purpose, of everything: none is owed any more. */
+  const dropPendingAutosave = () => {
+    if (autoSaveTimer.current) clearTimeout(autoSaveTimer.current);
+    autoSaveTimer.current = null;
+  };
+
   const handleSave = async () => {
     const latest = reportRef.current;
     if (!latest) return;
+    dropPendingAutosave();
     setSaveStatus("saving");
     try {
       await saveReport(latest);
@@ -634,7 +691,7 @@ export default function ReportEditor() {
 
   const handleExit = async () => {
     // Cancel the pending debounce — we're saving explicitly right now instead.
-    if (autoSaveTimer.current) clearTimeout(autoSaveTimer.current);
+    dropPendingAutosave();
     const latest = reportRef.current;
     try {
       if (latest) await saveReport(latest);
@@ -684,10 +741,14 @@ export default function ReportEditor() {
         flushSync(() => setEduSigner(signer));
       }
       // Load the heavy PDF engine on demand (kept out of the initial bundle).
+      dropPendingAutosave();
       const [{ generateReportPdf }] = await Promise.all([
         importWithReload(() => import("@/lib/pdf-generate")),
         saveReport(latest),
       ]);
+      // The printed copy follows the editor at a distance (see PrintMount):
+      // bring it up to this moment before a PDF is made from it.
+      printMount.current?.flush();
       // Two rAF ticks let React commit any pending renders to the print portal DOM
       await new Promise<void>((r) => requestAnimationFrame(() => requestAnimationFrame(() => r())));
       // On a phone the app shows the pages itself and shares the file from
@@ -3602,7 +3663,13 @@ export default function ReportEditor() {
           sixth of a phone screen from the form, and the arrow in the toolbar
           already leads back. The room AppShell keeps at the bottom is what
           stops this bar from covering the end of the form. */}
-      <div className="editor-actionbar fixed inset-x-0 z-30 mx-auto max-w-lg px-4" style={{ bottom: 'calc(0.75rem + env(safe-area-inset-bottom, 0px))' }}>
+      {/* While the keyboard is up the bar is put away: pinned to the foot of
+          the screen, an iPhone leaves it floating over the middle of the form,
+          on the field being typed into. It is back when the keyboard closes. */}
+      <div
+        className={cn("editor-actionbar fixed inset-x-0 z-30 mx-auto max-w-lg px-4", keyboardOpen && "hidden")}
+        style={{ bottom: 'calc(0.75rem + env(safe-area-inset-bottom, 0px))' }}
+      >
         <div className={cn(
           "grid gap-2 rounded-2xl bg-card/95 p-2 shadow-pop backdrop-blur-md border border-border",
           CAN_SHARE_FILES && madePdf ? "grid-cols-3" : "grid-cols-2",
@@ -3843,23 +3910,16 @@ export default function ReportEditor() {
       })()}
     </AppShell>
 
-    {/* Dedicated print mount — id="pdf-print-mount" is the ONLY selector used
-        by @media print, so there is no dependency on Radix or any other
-        third-party portal attribute. Always rendered, always up-to-date. */}
-    {createPortal(
-      <div
-        id="pdf-print-mount"
-        aria-hidden="true"
-        style={{ position: "fixed", top: "100vh", left: 0, pointerEvents: "none" }}
-      >
-        <PrintableReport
-          ref={printRef}
-          report={croppedCoverPhoto ? { ...report, coverPhoto: croppedCoverPhoto } : report}
-          settings={printSettings}
-        />
-      </div>,
-      document.body
-    )}
+    {/* The report as printed, off screen, for the PDF to be made from. It
+        follows the editor at a distance rather than being redrawn on every
+        letter — see PrintMount. */}
+    <PrintMount
+      ref={printMount}
+      printRef={printRef}
+      report={report}
+      settings={printSettings}
+      coverPhoto={croppedCoverPhoto}
+    />
     </>
   );
 }

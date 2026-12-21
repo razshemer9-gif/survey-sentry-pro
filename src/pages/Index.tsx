@@ -10,7 +10,7 @@ import {
   Dialog, DialogContent, DialogHeader, DialogTitle,
 } from "@/components/ui/dialog";
 import { startableTypes, canStartReportOfType } from "@/lib/clause-lock";
-import { loadCompanySafetyClauses, loadPublishedDisplayName, loadStartingItems, loadUserSettings, newReport, refreshReports, saveReport } from "@/lib/storage";
+import { loadCompanySafetyClauses, loadPublishedDisplayName, loadStartingItems, loadUserSettings, newReport, prefetchRecentReports, saveReport } from "@/lib/storage";
 import { startSyncEngine } from "@/lib/sync-engine";
 import { welfareInspectorPrefill } from "@/lib/welfare-prefill";
 import { form8ExpertPrefill, form8IdentityMissing } from "@/lib/form8-prefill";
@@ -73,8 +73,13 @@ const Index = () => {
     // already on the device. Failures are logged, not shown: a message about
     // a list would make no sense on a screen that shows no list, and the
     // list screen reports them where they mean something.
+    //
+    // Only what the device lacks is downloaded (lib/storage
+    // prefetchRecentReports). This used to be the whole refresh: the list of
+    // every report, which this screen does not show, and ten reports with
+    // their photographs, on every visit here.
     startSyncEngine();
-    refreshReports().catch((err) => console.warn("[home] background refresh failed", err));
+    prefetchRecentReports().catch((err) => console.warn("[home] background prefetch failed", err));
   }, []);
 
   // The greeting's name, from the two places it can come from: what the

@@ -1439,7 +1439,13 @@ body::before {
   pointer-events: none;
   background: var(--ambient), var(--gradient-soft);
 }
-@media (prefers-reduced-motion: no-preference) {
+/* The slow drift is for a screen with a mouse. On a phone every pane of
+   blurred glass above this layer — the header, the bar at the foot, any open
+   sheet — has to be blurred afresh for each frame the layer moves: sixty
+   times a second, for ever, whether or not anything on the page changed.
+   That kept the phone working while nothing happened, and typing and
+   scrolling waited behind it. Standing still, the page looks the same. */
+@media (prefers-reduced-motion: no-preference) and (hover: hover) and (pointer: fine) {
   body::before { animation: glass-drift 38s ease-in-out infinite alternate; }
 }
 @keyframes glass-drift {
