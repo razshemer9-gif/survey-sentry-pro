@@ -1027,6 +1027,7 @@ export default function ReportEditor() {
             const isElement = report.surveyType === "element_stability";
             const isRonit = report.surveyType === "construction_ronit_farm";
             const isPlay = report.surveyType === "playground_1498";
+            const isPolice = report.surveyType === "police_annex_a";
             const isRisk = report.surveyType === "risk_survey";
             const isForm8 = report.surveyType === "accessibility_form_8";
             const isForm8Event = report.surveyType === "accessibility_form_8_event";
@@ -1265,6 +1266,53 @@ export default function ReportEditor() {
                     {/* Who inspected is asked for once, in הגדרות;
                         lib/report-identity fills it in. Typed here, one
                         name reached 142 reports in four spellings. */}
+                  </>
+                ) : isPolice ? (
+                  <>
+                    <Section title="שם הדוח">
+                    <Field label="שם הדוח">
+                      <Input value={report.placeName} onChange={(e) => update({ placeName: e.target.value })} placeholder="לדוגמה: שם העסק" autoComplete="off" />
+                      <Hint>לרשימת הדוחות ולשם הקובץ בלבד. לא מודפס בנספח.</Hint>
+                    </Field>
+                    </Section>
+                    <Section title="א. פרטי העסק">
+                    <Field label="כתובת">
+                      <Input value={report.address} onChange={(e) => update({ address: e.target.value })} autoComplete="street-address" />
+                    </Field>
+                    <FieldPair>
+                      <Field label="גוש">
+                        <Input value={report.policeGush || ""} onChange={(e) => update({ policeGush: e.target.value })} dir="ltr" inputMode="numeric" />
+                      </Field>
+                      <Field label="חלקה">
+                        <Input value={report.policeHelka || ""} onChange={(e) => update({ policeHelka: e.target.value })} dir="ltr" inputMode="numeric" />
+                      </Field>
+                    </FieldPair>
+                    <Field label="טלפון בעסק">
+                      <Input value={report.policeBusinessPhone || ""} onChange={(e) => update({ policeBusinessPhone: e.target.value })} dir="ltr" inputMode="tel" />
+                    </Field>
+                    </Section>
+                    <Section title="ב. פרטי בעל העסק / מנהל העסק">
+                    <FieldPair>
+                      <Field label="שם בעל העסק">
+                        <Input value={report.clientName} onChange={(e) => update({ clientName: e.target.value })} autoComplete="off" />
+                      </Field>
+                      <Field label="מספר ת.זהות">
+                        <Input value={report.policeOwnerId || ""} onChange={(e) => update({ policeOwnerId: e.target.value })} dir="ltr" inputMode="numeric" />
+                      </Field>
+                    </FieldPair>
+                    <Field label="כתובת פרטית (לא חובה)">
+                      <Input value={report.policeOwnerAddress || ""} onChange={(e) => update({ policeOwnerAddress: e.target.value })} autoComplete="off" />
+                    </Field>
+                    <FieldPair>
+                      <Field label="טלפון בבית (לא חובה)">
+                        <Input value={report.policeOwnerHomePhone || ""} onChange={(e) => update({ policeOwnerHomePhone: e.target.value })} dir="ltr" inputMode="tel" />
+                      </Field>
+                      <Field label="טלפון סלולארי">
+                        <Input value={report.policeOwnerMobile || ""} onChange={(e) => update({ policeOwnerMobile: e.target.value })} dir="ltr" inputMode="tel" />
+                      </Field>
+                    </FieldPair>
+                    <Hint>שדה ריק מודפס כקו ריק למילוי ביד.</Hint>
+                    </Section>
                   </>
                 ) : isPlay ? (
                   <>
@@ -2649,6 +2697,49 @@ export default function ReportEditor() {
               </>
             );
           })()}
+
+          {/* נספח א' משטרה — sections ג', ד', ו' and ז' of the form. Section ה'
+              and the stamp come from the author's הגדרות; see lib/police-annex. */}
+          {report.surveyType === "police_annex_a" && (
+            <>
+              <Section title="ג. אישור תוכנית">
+                <Field label="מספר התכנית">
+                  <Input value={report.policePlanNumber || ""} onChange={(e) => update({ policePlanNumber: e.target.value })} dir="ltr" />
+                </Field>
+              </Section>
+              <Section title="ד. אישור ביצוע">
+                <Field label="תפוסת קהל מאושרת (אנשים)">
+                  <Input value={report.policeCapacity || ""} onChange={(e) => update({ policeCapacity: e.target.value })} dir="ltr" inputMode="numeric" />
+                </Field>
+              </Section>
+              <Section title="ו. תוקף האישור">
+                <FieldPair>
+                  <Field label="תוקף האישור">
+                    <Input value={report.policeValidity || ""} onChange={(e) => update({ policeValidity: e.target.value })} placeholder="לדוגמה: 20.12.2027" />
+                  </Field>
+                  <Field label="עד השעה (לא חובה)">
+                    <Input type="time" value={report.policeValidityHour || ""} onChange={(e) => update({ policeValidityHour: e.target.value || undefined })} dir="ltr" />
+                  </Field>
+                </FieldPair>
+              </Section>
+              <Section title="ז. הבדיקה">
+                <FieldPair>
+                  <Field label="תאריך הבדיקה">
+                    <DateInput value={report.surveyDate} onChange={(v) => update({ surveyDate: v })} />
+                  </Field>
+                  <Field label="שעת הבדיקה">
+                    <Input type="time" value={report.policeInspectionTime || ""} onChange={(e) => update({ policeInspectionTime: e.target.value })} dir="ltr" />
+                  </Field>
+                </FieldPair>
+              </Section>
+              <Section title="עמוד 2 — תיק שטח">
+                <CheckOption checked={!report.policeFieldFileOff} onChange={(v) => update({ policeFieldFileOff: v ? undefined : true })}>
+                  לצרף את עמוד "תיק שטח" ריק (ממולא ע"י בעל/מנהל העסק)
+                </CheckOption>
+              </Section>
+              <Hint>פרטי מהנדס / הנדסאי (סעיף ה'), והחותמת, נלקחים מההגדרות של כותב הדוח.</Hint>
+            </>
+          )}
 
           {/* קונסטרוקציה- חוות רונית — the blanks of the venue's form, in the
               order the form prints them. The wording itself is fixed; see

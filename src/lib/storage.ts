@@ -405,7 +405,7 @@ export function newReport(
     ? safetyControllerItems()
     : surveyType === "risk_survey" || surveyType === "accessibility_form_8" || surveyType === "accessibility_form_8_event"
       || surveyType === "accessibility_form_8b" || surveyType === "construction_ronit_farm"
-      || surveyType === "playground_1498"
+      || surveyType === "playground_1498" || surveyType === "police_annex_a"
     // risk_survey: findings are created from uploaded photos (bulk picker).
     // the form 8 types, חוות רונית's form and מתקן משחקים: content lives in their own
     // fields, not in items.

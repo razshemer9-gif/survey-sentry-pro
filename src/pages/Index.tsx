@@ -1,5 +1,6 @@
 import { ronitIdentity } from "@/lib/ronit-farm";
 import { playIdentity } from "@/lib/playground";
+import { policeIdentity } from "@/lib/police-annex";
 import { useEffect, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { Plus, Calculator, CalendarDays, ChevronDown, ChevronLeft, Clock, ExternalLink, FolderKanban, UserRound } from "lucide-react";
@@ -192,6 +193,16 @@ const Index = () => {
       if (selectedType === "construction_ronit_farm") {
         const settings = user ? await loadUserSettings(user.id) : null;
         const r = await saveReport({ ...newReport(selectedType), ...(settings ? ronitIdentity(settings) : {}) });
+        setTypeDialogOpen(false);
+        navigate(`/report/${r.id}`);
+        return;
+      }
+
+      // נספח א' משטרה opens with the professional's name and identity
+      // number already on it; the rest of section ה' is read from הגדרות.
+      if (selectedType === "police_annex_a") {
+        const settings = user ? await loadUserSettings(user.id) : null;
+        const r = await saveReport({ ...newReport(selectedType), ...(settings ? policeIdentity(settings) : {}) });
         setTypeDialogOpen(false);
         navigate(`/report/${r.id}`);
         return;

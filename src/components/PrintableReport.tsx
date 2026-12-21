@@ -18,6 +18,8 @@ import {
 } from "@/lib/element-stability";
 import { ELEMENT_STABILITY_HEADER_BANNER_APPROVAL, ELEMENT_STABILITY_HEADER_BANNER_SURVEY } from "@/lib/element-stability-banner";
 import { PLAYGROUND_HEADER_BANNER } from "@/lib/playground-banner";
+import { POLICE_ANNEX_HEADER } from "@/lib/police-annex-banner";
+import { POLICE_FIELD_GENERAL, POLICE_FIELD_OWNERS, POLICE_FIELD_PEOPLE_COLUMNS, POLICE_FIELD_PROTECTION_COLUMNS, POLICE_FIELD_PROTECTIONS, POLICE_FIELD_SECURITY_PEOPLE, POLICE_PROFESSIONS, policeIncludesFieldFile, policeProfessional, policeStamp, policeText, policeValidityText } from "@/lib/police-annex";
 import { PLAY_BLANK, PLAY_EDITION, PLAY_INSPECTOR_ROLE, PLAY_PARTS, PLAY_SEVERITY_LABELS, PLAY_STANDARD, playCertificateNumber, playDate, playDefectRows, playFacilityRows, playKind, playParts, playSpecification, playText } from "@/lib/playground";
 import { RONIT_BLANK, RONIT_PROFESSIONS, RONIT_REGISTRIES, RONIT_STABILITY_TITLE, RONIT_TITLE, RONIT_VENUE, ronitConsultant, ronitElementRows, ronitPhotoRows, ronitSegments, ronitText, ronitValidity } from "@/lib/ronit-farm";
 import { GENERAL_SAFETY_HEADER_BANNER_APPROVAL, GENERAL_SAFETY_HEADER_BANNER_SURVEY } from "@/lib/general-safety-banner";
@@ -1488,6 +1490,184 @@ export const PrintableReport = forwardRef<HTMLDivElement, Props>(({ report: full
               ) : null}
             </div>
           </div>
+        </div>
+      </div>
+    );
+  }
+
+  // ── נספח א' משטרה ────────────────────────────────────────────────────────
+  //
+  // The police's annex for a new business licence, laid out as the police's
+  // PDF lays it out: their banner on every sheet, the professional's approval
+  // (נספח ב') on the first, and the field file (נספח ג') on the second —
+  // blank, because the business owner writes it. Section ה' and the stamp
+  // come from the author's הגדרות. See lib/police-annex.
+  if (report.surveyType === "police_annex_a") {
+    const pro = policeProfessional(report, settings, fmt);
+    const text = policeText(report);
+    const stamp = policeStamp(report, settings);
+    const dateText = report.surveyDate ? formatHebrewDate(report.surveyDate) : "";
+    const ink = "#0f172a";
+    const base: React.CSSProperties = { fontSize: 14, lineHeight: 1.55 };
+    /** A blank of the form: what was typed, in bold on the line, or the empty line. */
+    const Blank = ({ value, width = 150 }: { value?: string; width?: number }) => (
+      <span data-police-entered={value?.trim() ? "value" : undefined} style={{ display: "inline-block", minWidth: width, borderBottom: `1px solid ${ink}`, padding: "0 4px", textAlign: "center", fontWeight: 700, lineHeight: 1.35, unicodeBidi: "plaintext" }}>
+        {value?.trim() || "\u00a0"}
+      </span>
+    );
+    const Letter = ({ letter, title }: { letter: string; title: string }) => (
+      <div data-pdf-keep-with-next="" style={{ ...base, display: "flex", gap: 14, margin: "12px 0 6px", fontWeight: 700 }}>
+        <span>{letter}.</span>
+        <span style={{ textDecoration: "underline" }}>{title}</span>
+      </div>
+    );
+    const Line = ({ children }: { children: React.ReactNode }) => (
+      <div style={{ ...base, paddingRight: 28, marginBottom: 6, display: "flex", flexWrap: "wrap", alignItems: "baseline", columnGap: 6 }}>{children}</div>
+    );
+    /** One of the form's options, boxed when it is the one chosen — as the form is marked by hand. */
+    const Opt = ({ label, on }: { label: string; on: boolean }) => (
+      <span data-police-chosen={on ? "" : undefined} style={on ? { border: "1.5px solid #dc2626", padding: "0 3px", fontWeight: 700 } : undefined}>{label}</span>
+    );
+    const YesNo = ({ v }: { v?: "yes" | "no" }) => (
+      <><Opt label="כן" on={v === "yes"} /> / <Opt label="לא" on={v === "no"} /></>
+    );
+    const cell: React.CSSProperties = { border: `1px solid ${ink}`, padding: "3px 5px", fontSize: 12.5, fontWeight: 700, verticalAlign: "top", textAlign: "right" };
+    const empty: React.CSSProperties = { ...cell, height: 34, fontWeight: 400 };
+    const PageTitle = ({ children }: { children: React.ReactNode }) => (
+      <div style={{ ...base, fontWeight: 700, textDecoration: "underline", marginBottom: 16 }}>{children}</div>
+    );
+
+    return (
+      <div ref={ref} dir="rtl" lang="he"
+        style={{ width: "794px", background: "#ffffff", color: ink, fontFamily: "Arial, Heebo, Assistant, sans-serif" }}>
+        <div data-pdf-page-header="" style={{ padding: "18px 40px 0", background: "#fff" }}>
+          <img src={POLICE_ANNEX_HEADER} alt="משטרת ישראל — חטיבת אבטחה ורישוי" crossOrigin="anonymous" style={{ width: "100%", display: "block" }} />
+          <div style={{ textAlign: "center", fontSize: 12.5, fontWeight: 700, marginTop: -30, marginBottom: 14 }}>- בלמס -</div>
+        </div>
+
+        <section style={{ padding: "4px 64px 20px" }}>
+          {/* ── נספח ב': the professional's approval ── */}
+          <PageTitle>נספח ב'</PageTitle>
+          <div style={{ ...base, textAlign: "center", fontWeight: 700, textDecoration: "underline", marginBottom: 10 }}>
+            אישור בעל מקצוע / מורשה בטיחות - אישור סופי
+          </div>
+
+          <Letter letter="א" title="פרטי העסק" />
+          <Line>כתובת: <Blank value={report.address} width={190} /> גוש: <Blank value={report.policeGush} width={90} /> חלקה <Blank value={report.policeHelka} width={90} /></Line>
+          <Line>טלפון בעסק: <Blank value={report.policeBusinessPhone} /></Line>
+
+          <Letter letter="ב" title="פרטי בעל העסק / מנהל העסק" />
+          <Line>שם בעל העסק: <Blank value={report.clientName} width={170} /> מספר ת.זהות <Blank value={report.policeOwnerId} width={130} /></Line>
+          <Line>כתובת פרטית: <Blank value={report.policeOwnerAddress} width={170} /> טלפון בבית: <Blank value={report.policeOwnerHomePhone} width={130} /></Line>
+          <Line>טלפון סלולארי: <Blank value={report.policeOwnerMobile} /></Line>
+
+          <Letter letter="ג" title="אישור תוכנית" />
+          <div style={{ ...base, textAlign: "justify" }}>
+            {text.plans.before}<span style={{ fontWeight: 700, textDecoration: "underline" }}>{text.plans.plan}</span>{text.plans.after}
+          </div>
+
+          <Letter letter="ד" title="אישור ביצוע" />
+          <div style={{ ...base, paddingRight: 28, marginBottom: 4 }}>1. {text.execution1}</div>
+          <div style={{ ...base, paddingRight: 28 }}>
+            2. {text.execution2.before}<Blank value={report.policeCapacity} width={90} />{text.execution2.after}
+          </div>
+
+          <div style={{ ...base, fontWeight: 700, textDecoration: "underline", margin: "12px 0 4px" }}>{text.notRisk}</div>
+
+          <div data-pdf-no-break="">
+            <Letter letter="ה" title="פרטי מהנדס / אדריכל / הנדסאי / ממונה בטיחות בעבודה" />
+            <Line>שם ושם משפחה <Blank value={pro.name} width={170} /> מספר ת.זהות <Blank value={pro.idNumber} width={120} /></Line>
+            <Line>כתובת <Blank value={pro.address} width={190} /> טלפון <Blank value={pro.phone} width={130} /></Line>
+            <Line>טלפון סלולארי <Blank value={pro.mobile} /></Line>
+            <Line>
+              <span>מקצוע:</span>
+              {POLICE_PROFESSIONS.map((p, i) => (
+                <React.Fragment key={p}>{i > 0 && <span>/</span>}<Opt label={p} on={pro.profession === p} /></React.Fragment>
+              ))}
+            </Line>
+            <Line>הכשרה רלבנטית: <Blank value={pro.training} width={260} /></Line>
+            <Line>רשום בפנקס: המהנדסים והאדריכלים - <YesNo v={pro.engineers} /> (סמן הנכון)</Line>
+            <Line><span style={{ display: "inline-block", width: 76 }} />הנדסאים - <YesNo v={pro.technicians} /> (סמן הנכון)</Line>
+            <Line>מס' רישום / רשוי <Blank value={pro.registration} width={130} /></Line>
+          </div>
+
+          <div data-pdf-no-break="">
+            <Letter letter="ו" title="תוקף האישור" />
+            <Line>תוקף האישור: <Blank value={policeValidityText(report)} width={220} /></Line>
+
+            {/* ז': the date, the hour, the signature and the stamp. */}
+            <div style={{ display: "flex", gap: 14, alignItems: "flex-end", marginTop: 8 }}>
+              <span style={{ ...base, fontWeight: 700, paddingBottom: 26 }}>ז.</span>
+              <div style={{ flex: 1, display: "grid", gridTemplateColumns: "1fr 1fr 2fr", columnGap: 18, alignItems: "end" }}>
+                {[
+                  { label: "תאריך הבדיקה", value: dateText },
+                  { label: "שעת הבדיקה", value: report.policeInspectionTime?.trim() },
+                ].map((c) => (
+                  <div key={c.label} style={{ textAlign: "center" }}>
+                    <div data-police-entered={c.value ? "value" : undefined} style={{ ...base, fontWeight: 700, minHeight: 22 }}>{c.value || "\u00a0"}</div>
+                    <div style={{ borderTop: `1px solid ${ink}`, paddingTop: 4, ...base }}>{c.label}</div>
+                  </div>
+                ))}
+                <div style={{ textAlign: "center" }}>
+                  {stamp
+                    ? <img src={stamp} alt="חתימה וחותמת" data-pdf-crisp="" crossOrigin="anonymous" style={{ maxHeight: 92, maxWidth: 250, height: "auto", display: "block", margin: "0 auto" }} />
+                    : <div style={{ height: 22 }} />}
+                  <div style={{ borderTop: `1px solid ${ink}`, paddingTop: 4, display: "flex", justifyContent: "space-around", ...base }}>
+                    <span>חתימה</span><span>חותמת</span>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          {/* ── נספח ג': the field file, the business owner's to fill ── */}
+          {policeIncludesFieldFile(report) && (
+            <>
+              <div data-pdf-page-break="" />
+              <div data-police-field-file="">
+                <PageTitle>נספח ג'</PageTitle>
+                <div style={{ ...base, textAlign: "center", fontWeight: 700, textDecoration: "underline", margin: "18px 0 26px" }}>
+                  תיק שטח - נתונים כלליים של העסק ( יירשם ע"י בעל/מנהל העסק)
+                </div>
+                <table style={{ width: "100%", borderCollapse: "collapse", tableLayout: "fixed" }}>
+                  <colgroup>
+                    <col style={{ width: "17%" }} /><col style={{ width: "11%" }} /><col style={{ width: "16%" }} />
+                    <col style={{ width: "16%" }} /><col style={{ width: "12%" }} /><col style={{ width: "11%" }} /><col style={{ width: "17%" }} />
+                  </colgroup>
+                  <tbody>
+                    <tr><td colSpan={7} style={{ ...cell, textAlign: "center", height: 30 }}>נתונים כלליים של העסק</td></tr>
+                    <tr>{POLICE_FIELD_PEOPLE_COLUMNS.map((c) => <td key={c} style={cell}>{c}</td>)}</tr>
+                    {POLICE_FIELD_OWNERS.map((r) => (
+                      <tr key={r}><td style={{ ...cell, height: 34 }}>{r}</td>{Array.from({ length: 6 }, (_, i) => <td key={i} style={empty} />)}</tr>
+                    ))}
+                    {POLICE_FIELD_GENERAL.map((r) => (
+                      <tr key={r}><td style={{ ...cell, height: 34 }}>{r}</td><td colSpan={6} style={empty} /></tr>
+                    ))}
+                    <tr><td colSpan={7} style={{ ...cell, textAlign: "center", height: 30 }}>בעלי תפקידים /אבטחה</td></tr>
+                    <tr>{POLICE_FIELD_PEOPLE_COLUMNS.map((c, i) => <td key={c} style={cell}>{i === 0 ? "" : c}</td>)}</tr>
+                    {POLICE_FIELD_SECURITY_PEOPLE.map((r) => (
+                      <tr key={r}><td style={{ ...cell, height: 34 }}>{r}</td>{Array.from({ length: 6 }, (_, i) => <td key={i} style={empty} />)}</tr>
+                    ))}
+                    <tr><td colSpan={7} style={{ ...cell, textAlign: "center" }}>אבטחה מיגון וטכנולוגיה</td></tr>
+                    <tr>
+                      {POLICE_FIELD_PROTECTION_COLUMNS.map((c, i) => <td key={c} colSpan={i === 4 ? 3 : 1} style={cell}>{c}</td>)}
+                    </tr>
+                    {POLICE_FIELD_PROTECTIONS.map((r) => (
+                      <tr key={r}>
+                        <td style={{ ...cell, height: 34 }}>{r}</td>
+                        <td style={empty} /><td style={empty} /><td style={empty} /><td colSpan={3} style={empty} />
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </>
+          )}
+        </section>
+
+        <div data-pdf-page-footer="" style={{ padding: "8px 64px 14px", boxSizing: "border-box" }}>
+          <div style={{ height: 3, background: "#7f1d1d", marginBottom: 6 }} />
+          <div style={{ fontSize: 13, fontFamily: "Times New Roman, serif" }}>פריט 7.7 א'</div>
         </div>
       </div>
     );

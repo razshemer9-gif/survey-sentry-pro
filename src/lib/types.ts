@@ -1,7 +1,7 @@
 export type ComplianceStatus = "compliant" | "non_compliant" | "not_applicable" | "pending";
 
 // ── Survey types registry ──────────────────────────────────────────────────
-export type SurveyType = "accessibility" | "education_safety" | "general_safety" | "welfare_inspection" | "element_stability" | "construction_ronit_farm" | "risk_survey" | "accessibility_form_8" | "accessibility_form_8_event" | "accessibility_form_8b" | "bus_stop_accessibility" | "safety_controller" | "playground_1498";
+export type SurveyType = "accessibility" | "education_safety" | "general_safety" | "welfare_inspection" | "element_stability" | "construction_ronit_farm" | "risk_survey" | "accessibility_form_8" | "accessibility_form_8_event" | "accessibility_form_8b" | "bus_stop_accessibility" | "safety_controller" | "playground_1498" | "police_annex_a";
 
 export interface SurveyTypeConfig {
   id: SurveyType;
@@ -124,6 +124,16 @@ export const SURVEY_TYPES: SurveyTypeConfig[] = [
     pdfTitle: "תעודת בדיקה – מתקני משחקים ת״י 1498",
     filePrefix: "מתקן-משחקים-תי-1498",
     color: "#be185d",
+  },
+  {
+    id: "police_annex_a",
+    // The police's annex for a new business licence (owner, 20.12.2026).
+    // See lib/police-annex.
+    label: "נספח א' משטרה",
+    shortLabel: "נספח א' משטרה",
+    pdfTitle: "אישור בעל מקצוע / מורשה בטיחות - אישור סופי",
+    filePrefix: "נספח-א-משטרה",
+    color: "#1d4ed8",
   },
 ];
 
@@ -459,6 +469,25 @@ export interface SurveyReport {
    *  facility it was found on, `clause` the clause of the standard. */
   playDefects?: { id: string; text: string; facility?: string; clause?: string; severity?: "critical" | "severe" | "light"; details?: string; photos?: string[]; photoNotes?: string[]; photoLarge?: boolean[] }[];
   playInspectorName?: string;               // from הגדרות, never typed: lib/report-identity
+  // ── נספח א' משטרה — see lib/police-annex. address is the business's
+  // כתובת, clientName שם בעל העסק, placeName the report's name in the list,
+  // surveyDate תאריך הבדיקה. ──
+  policeGush?: string;                      // גוש
+  policeHelka?: string;                     // חלקה
+  policeBusinessPhone?: string;             // טלפון בעסק
+  policeOwnerId?: string;                   // מספר ת.זהות of the owner
+  policeOwnerAddress?: string;              // כתובת פרטית
+  policeOwnerHomePhone?: string;            // טלפון בבית
+  policeOwnerMobile?: string;               // טלפון סלולארי
+  policePlanNumber?: string;                // the plan's number in אישור תוכנית
+  policeCapacity?: string;                  // תפוסת קהל מאושרת
+  policeValidity?: string;                  // תוקף האישור, as typed
+  policeValidityHour?: string;              // ...and the hour it runs to ("HH:mm")
+  policeInspectionTime?: string;            // שעת הבדיקה ("HH:mm")
+  /** True leaves out the second page (תיק שטח), the business owner's. */
+  policeFieldFileOff?: boolean;
+  policeConsultantName?: string;            // from הגדרות: lib/report-identity
+  policeConsultantId?: string;              // from הגדרות: lib/report-identity
 }
 
 /** One stop of a bus-stop survey after the first — see lib/bus-stop. */
@@ -510,6 +539,16 @@ export interface SurveyReportFormat {
   ronitProfession?: string;          // מקצוע; one of the form's five, or free text ("אחר")
   ronitRegistry?: string;            // רשום בפנקס: הנדסאים / מהנדסים ואדריכלים
   ronitRegistered?: boolean;         // כן / לא; default כן
+  // ── נספח א' משטרה: section ה' as each employee's form prints it. The
+  // address and telephone fall back to the person's own. See lib/police-annex.
+  policeProfession?: string;         // מהנדס / אדריכל / הנדסאי / ממונה בטיחות בעבודה
+  policeTraining?: string;           // הכשרה רלבנטית
+  policeEngineersRegistered?: "yes" | "no"; // רשום בפנקס המהנדסים והאדריכלים
+  policeTechniciansRegistered?: "yes" | "no"; // רשום בפנקס ההנדסאים
+  policeRegistration?: string;       // מס' רישום / רשוי
+  policeAddress?: string;
+  policePhone?: string;
+  policeMobile?: string;
   // ── Welfare inspection (מבדק משרד הרווחה) — what is particular to this
   // ministry's form and to nothing else. The inspector's name, identity
   // number, telephone, e-mail and years of experience are not here: they
