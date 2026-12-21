@@ -4,7 +4,7 @@
 // can be moved to another screen as it is (see pages/ReportArchivePage).
 // Everything it shows comes from owner-only database functions
 // (lib/archive-api); for anyone else they return nothing.
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { FileSearch, Filter, Loader2, RotateCcw, Search, ShieldCheck, Upload } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -48,18 +48,23 @@ export function ReportArchive() {
 
   useEffect(() => { listReportAuthors().then(setAuthors); }, []);
 
+  // Only the answer to the latest question is shown: a slow full list must
+  // not land over the one report just searched for.
+  const latest = useRef(0);
   const load = async (f: ArchiveFilters, offset = 0) => {
+    const mine = ++latest.current;
     if (offset === 0) setLoading(true); else setMore(true);
     try {
       const page = await archiveList(f, offset);
+      if (mine !== latest.current) return;
       setRows((prev) => (offset === 0 ? page : [...prev, ...page]));
       setTotal(page[0]?.total_count ?? (offset === 0 ? 0 : total));
     } catch (err) {
+      if (mine !== latest.current) return;
       console.error("[archive]", err);
       toast.error("שגיאה בטעינת הארכיון");
     } finally {
-      setLoading(false);
-      setMore(false);
+      if (mine === latest.current) { setLoading(false); setMore(false); }
     }
   };
 

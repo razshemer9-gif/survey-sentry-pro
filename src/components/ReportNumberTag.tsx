@@ -58,7 +58,7 @@ export function ReportNumberTag({ value, className, plain }: {
       aria-label={`העתקת מספר הדוח ${value}`}
       onClick={copy}
       onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") void copy(e); }}
-      className={cn(base, "cursor-pointer rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-current", className)}
+      className={cn(base, "relative cursor-pointer rounded-md after:absolute after:-inset-x-2 after:-inset-y-2 after:content-[''] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-current", className)}
     >
       {value}
       <Icon aria-hidden className="h-3 w-3 shrink-0 opacity-70" />

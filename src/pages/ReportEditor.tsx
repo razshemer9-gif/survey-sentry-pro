@@ -183,6 +183,7 @@ export default function ReportEditor() {
   const [report, setReport] = useState<SurveyReport | null>(null);
   const [previewOpen, setPreviewOpen] = useState(false);
   const [generating, setGenerating] = useState(false);
+  const producing = useRef(false);
   const [zipping, setZipping] = useState(false);
   const [settings, setSettings] = useState<ConsultantSettings>({ ...DEFAULT_SETTINGS });
   const [settingsLoaded, setSettingsLoaded] = useState(false);
@@ -815,7 +816,8 @@ export default function ReportEditor() {
 
   const handleGenerate = async () => {
     const latest = reportRef.current;
-    if (!latest) return;
+    // A second tap before the button is redrawn as busy is not a second PDF.
+    if (!latest || producing.current) return;
     if (latest.surveyType === "risk_survey") {
       const missing = latest.items.findIndex((it) => !it.fieldNotes?.trim());
       if (missing !== -1) {
@@ -827,6 +829,7 @@ export default function ReportEditor() {
       toast.error(blocker.message, { duration: 9000 });
       return;
     }
+    producing.current = true;
     setGenerating(true);
     try {
       // The name and the stamp come from הגדרות. If those have not arrived —
@@ -898,6 +901,7 @@ export default function ReportEditor() {
       if (err instanceof FinalPdfRefused) toast.error(err.message, { duration: 9000 });
       else toast.error("שגיאה ביצירת ה-PDF");
     } finally {
+      producing.current = false;
       setGenerating(false);
     }
   };
@@ -1093,7 +1097,6 @@ export default function ReportEditor() {
             <p className="editor-type" data-testid="editor-report-type">
               <span className="editor-type-mark" style={{ background: surveyColor(report.surveyType, true) }} aria-hidden />
               <span className="truncate">{getSurveyType(report.surveyType).label}</span>
-              <ReportNumberTag value={reportNo} className="ms-auto shrink-0 text-white" />
             </p>
             <h1 className="editor-name truncate">{reportDisplayNameOr(report, "סקר ללא שם")}</h1>
           </div>
@@ -1151,6 +1154,11 @@ export default function ReportEditor() {
       )}
 
       <div className="ds-stack editor-body px-4 pt-4">
+        {reportNo && (
+          <p className="flex items-center gap-1.5 px-1 text-sm text-muted-foreground" data-testid="editor-report-number">
+            מספר דוח: <ReportNumberTag value={reportNo} className="text-foreground" />
+          </p>
+        )}
         {identityLock && (
           <div className="flex items-center gap-2 rounded-xl border border-border bg-muted/60 px-3 py-2 text-xs text-muted-foreground">
             <Lock className="h-3.5 w-3.5 shrink-0" />
