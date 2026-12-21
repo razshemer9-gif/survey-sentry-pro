@@ -193,7 +193,7 @@ const Index = () => {
         return;
       }
 
-      // נספח א' משטרה opens with the professional's name and identity
+      // נספח ב' משטרה opens with the professional's name and identity
       // number already on it; the rest of section ה' is read from הגדרות.
       if (selectedType === "police_annex_a") {
         const settings = user ? await loadUserSettings(user.id) : null;
