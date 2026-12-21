@@ -5,6 +5,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 const api = vi.hoisted(() => ({
   bridgeStatus: vi.fn(async () => ({ on: true, changed_at: null, seen_at: new Date().toISOString() })),
   setBridgeLaunch: vi.fn(async () => undefined),
+  setBridgeComputer: vi.fn(async () => undefined),
 }));
 vi.mock("@/lib/projects/api", () => api);
 vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
@@ -27,6 +28,21 @@ describe("the SHEMER Bridge switch", () => {
     show();
     fireEvent.click(await screen.findByRole("switch"));
     expect(api.setBridgeLaunch).not.toHaveBeenCalled();
+  });
+  it("picks which computer draws once two have checked in (21.12.2026)", async () => {
+    const t = new Date().toISOString();
+    api.bridgeStatus.mockResolvedValueOnce({ on: true, changed_at: null, seen_at: t, computer: null,
+      computers: [{ name: "Mac", seen_at: t }, { name: "PC", seen_at: t }] } as never);
+    show();
+    const mac = await screen.findByRole("radio", { name: "MacBook" });
+    expect(screen.getByRole("radio", { name: "מחשב המשרד" })).toBeTruthy();
+    fireEvent.click(mac);
+    await waitFor(() => expect(api.setBridgeComputer).toHaveBeenCalledWith("Mac"));
+  });
+  it("shows no computer choice with one computer", async () => {
+    show();
+    await screen.findByText(/Shemer CAD: פועל/);
+    expect(screen.queryByRole("radiogroup")).toBeNull();
   });
   it("tells how long ago the PC was seen", () => {
     const now = Date.parse("2026-12-15T12:00:00Z");

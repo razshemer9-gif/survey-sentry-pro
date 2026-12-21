@@ -3,14 +3,23 @@
  * real switch, at the very bottom of the projects list).
  * On: after "אישור התחלת עבודה" the office PC starts drawing by itself. Off: it starts nothing new by itself;
  * the work waits until the switch is on again. Owner only (the database checks it too).
+ * 21.12.2026: which computer draws (the office PC or the MacBook): only the picked one starts work, since the same
+ * AutoCAD account is used on one computer at a time. Shown once a second computer has checked in.
  */
 import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Loader2 } from "lucide-react";
 import { toast } from "sonner";
-import { bridgeStatus, setBridgeLaunch } from "@/lib/projects/api";
+import { bridgeStatus, setBridgeComputer, setBridgeLaunch, type BridgeComputer } from "@/lib/projects/api";
 import { cn } from "@/lib/utils";
 import { errorText } from "./shared";
+
+/** The computer's name as the owner says it. */
+export function computerLabel(name: string): string {
+  if (/^mac/i.test(name)) return "MacBook";
+  if (/^(pc|office)/i.test(name)) return "מחשב המשרד";
+  return name;
+}
 
 /** "לפני 3 דק'" style: how long ago the office PC last checked in */
 export function seenText(seenAt: string | null, now = Date.now()): string {
@@ -28,6 +37,23 @@ export function BridgeSwitch() {
   const [busy, setBusy] = useState(false);
   if (st.error || !st.data) return null;
   const on = st.data.on;
+  const computers: BridgeComputer[] = st.data.computers ?? [];
+  const pick = st.data.computer ?? null;
+  const isPick = (n: string) => pick?.toLowerCase() === n.toLowerCase();
+
+  async function choose(name: string | null) {
+    if (name === pick) return;
+    setBusy(true);
+    try {
+      await setBridgeComputer(name);
+      toast.success(name ? `משרטט ב-${computerLabel(name)}` : "משרטט בכל מחשב פנוי");
+      await qc.invalidateQueries({ queryKey: ["projects", "bridge_status"] });
+    } catch (err) {
+      toast.error(errorText(err));
+    } finally {
+      setBusy(false);
+    }
+  }
 
   async function flip() {
     if (on && !window.confirm("לכבות את Shemer CAD?\n\nהמחשב במשרד לא יתחיל לשרטט לבד. עבודות יחכו עד שתדליק שוב.")) return;
@@ -44,7 +70,8 @@ export function BridgeSwitch() {
   }
 
   return (
-    <div className="flex items-center gap-3 rounded-2xl border border-border bg-card p-3">
+    <div className="space-y-2 rounded-2xl border border-border bg-card p-3">
+    <div className="flex items-center gap-3">
       <span aria-hidden className={cn("h-2.5 w-2.5 shrink-0 rounded-full", on ? "bg-emerald-500 shadow-[0_0_0_4px_rgb(16_185_129/0.18)]" : "bg-muted-foreground/50")} />
       <div className="min-w-0 flex-1">
         <p className="text-sm font-bold">Shemer CAD: {on ? "פועל" : "כבוי"}</p>
@@ -76,6 +103,22 @@ export function BridgeSwitch() {
           {busy && <Loader2 className="h-3.5 w-3.5 animate-spin text-muted-foreground" />}
         </span>
       </button>
+    </div>
+    {computers.length > 1 && (
+      <div className="flex flex-wrap items-center gap-2" role="radiogroup" aria-label="באיזה מחשב משרטטים">
+        <span className="text-xs font-bold text-muted-foreground">משרטט ב:</span>
+        {computers.map((c) => (
+          <button key={c.name} type="button" role="radio" aria-checked={isPick(c.name)} disabled={busy}
+            onClick={() => choose(c.name)}
+            className={cn("min-h-9 rounded-full border px-3 text-sm font-bold disabled:opacity-60",
+              isPick(c.name) ? "border-primary bg-primary text-primary-foreground" : "border-border")}>
+            {computerLabel(c.name)}
+          </button>
+        ))}
+        {pick && <button type="button" disabled={busy} onClick={() => choose(null)} className="min-h-9 px-2 text-xs text-muted-foreground underline">כל מחשב</button>}
+        {pick && <p className="w-full text-xs text-muted-foreground">{seenText(computers.find((c) => isPick(c.name))?.seen_at ?? null).replace("המחשב במשרד", computerLabel(pick))}</p>}
+      </div>
+    )}
     </div>
   );
 }
