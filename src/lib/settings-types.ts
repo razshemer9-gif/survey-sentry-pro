@@ -19,7 +19,7 @@ export const SETTINGS_TYPES: { id: SurveyType; label: string }[] = [
   { id: "bus_stop_accessibility", label: "תחנות אוטובוס" },
   { id: "safety_controller",    label: "בקר בטיחות" },
   { id: "playground_1498",      label: "מתקן משחקים- ת״י 1498" },
-  { id: "police_annex_a",       label: "נספח א' משטרה" },
+  { id: "police_annex_a",       label: "נספח ב' משטרה" },
 ];
 
 /**

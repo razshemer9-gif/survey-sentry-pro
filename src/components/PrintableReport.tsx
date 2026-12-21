@@ -1495,7 +1495,7 @@ export const PrintableReport = forwardRef<HTMLDivElement, Props>(({ report: full
     );
   }
 
-  // ── נספח א' משטרה ────────────────────────────────────────────────────────
+  // ── נספח ב' משטרה ────────────────────────────────────────────────────────
   //
   // The police's annex for a new business licence, laid out as the police's
   // PDF lays it out: their banner on every sheet, the professional's approval

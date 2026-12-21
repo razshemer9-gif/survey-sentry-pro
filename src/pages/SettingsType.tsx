@@ -310,7 +310,7 @@ export default function SettingsType() {
           </>
         )}
 
-        {/* נספח א' משטרה: section ה' of the form, as this person signs it. */}
+        {/* נספח ב' משטרה: section ה' of the form, as this person signs it. */}
         {id === "police_annex_a" && (() => {
           const yesNo = [{ value: "yes", label: "כן" }, { value: "no", label: "לא" }, { value: "none", label: "לא לסמן" }] as const;
           return (

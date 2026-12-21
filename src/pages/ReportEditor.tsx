@@ -2698,7 +2698,7 @@ export default function ReportEditor() {
             );
           })()}
 
-          {/* נספח א' משטרה — sections ג', ד', ו' and ז' of the form. Section ה'
+          {/* נספח ב' משטרה — sections ג', ד', ו' and ז' of the form. Section ה'
               and the stamp come from the author's הגדרות; see lib/police-annex. */}
           {report.surveyType === "police_annex_a" && (
             <>

@@ -1,4 +1,4 @@
-// ── נספח א' משטרה ────────────────────────────────────────────────────────────
+// ── נספח ב' משטרה ────────────────────────────────────────────────────────────
 // The police's annex for a new business licence (owner, 20.12.2026): the
 // professional's approval ("אישור בעל מקצוע / מורשה בטיחות – אישור סופי",
 // printed on the form as נספח ב') on the first page, and the field file

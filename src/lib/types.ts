@@ -129,10 +129,11 @@ export const SURVEY_TYPES: SurveyTypeConfig[] = [
     id: "police_annex_a",
     // The police's annex for a new business licence (owner, 20.12.2026).
     // See lib/police-annex.
-    label: "נספח א' משטרה",
-    shortLabel: "נספח א' משטרה",
+    // Renamed at the owner's call (21.12.2026); the id stays.
+    label: "נספח ב' משטרה",
+    shortLabel: "נספח ב' משטרה",
     pdfTitle: "אישור בעל מקצוע / מורשה בטיחות - אישור סופי",
-    filePrefix: "נספח-א-משטרה",
+    filePrefix: "נספח-ב-משטרה",
     color: "#1d4ed8",
   },
 ];
@@ -469,7 +470,7 @@ export interface SurveyReport {
    *  facility it was found on, `clause` the clause of the standard. */
   playDefects?: { id: string; text: string; facility?: string; clause?: string; severity?: "critical" | "severe" | "light"; details?: string; photos?: string[]; photoNotes?: string[]; photoLarge?: boolean[] }[];
   playInspectorName?: string;               // from הגדרות, never typed: lib/report-identity
-  // ── נספח א' משטרה — see lib/police-annex. address is the business's
+  // ── נספח ב' משטרה — see lib/police-annex. address is the business's
   // כתובת, clientName שם בעל העסק, placeName the report's name in the list,
   // surveyDate תאריך הבדיקה. ──
   policeGush?: string;                      // גוש
@@ -539,7 +540,7 @@ export interface SurveyReportFormat {
   ronitProfession?: string;          // מקצוע; one of the form's five, or free text ("אחר")
   ronitRegistry?: string;            // רשום בפנקס: הנדסאים / מהנדסים ואדריכלים
   ronitRegistered?: boolean;         // כן / לא; default כן
-  // ── נספח א' משטרה: section ה' as each employee's form prints it. The
+  // ── נספח ב' משטרה: section ה' as each employee's form prints it. The
   // address and telephone fall back to the person's own. See lib/police-annex.
   policeProfession?: string;         // מהנדס / אדריכל / הנדסאי / ממונה בטיחות בעבודה
   policeTraining?: string;           // הכשרה רלבנטית

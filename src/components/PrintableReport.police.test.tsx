@@ -28,9 +28,9 @@ const settings: ConsultantSettings = {
 };
 const dom = (r: SurveyReport, s: ConsultantSettings = settings) => render(<PrintableReport report={r} settings={s} />).container;
 
-describe("נספח א' משטרה", () => {
+describe("נספח ב' משטרה", () => {
   it("is a report type that starts empty", () => {
-    expect(getSurveyType("police_annex_a").label).toBe("נספח א' משטרה");
+    expect(getSurveyType("police_annex_a").label).toBe("נספח ב' משטרה");
     expect(newReport("police_annex_a").items).toEqual([]);
   });
 
