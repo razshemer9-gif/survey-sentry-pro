@@ -25,6 +25,7 @@ const Standards      = lazy(() => importWithReload(() => import("./pages/Standar
 const WorkHours      = lazy(() => importWithReload(() => import("./pages/WorkHours.tsx")));
 const HoursSummary   = lazy(() => importWithReload(() => import("./pages/HoursSummary.tsx")));
 const UserManagement = lazy(() => importWithReload(() => import("./pages/UserManagement.tsx")));
+const ReportArchive  = lazy(() => importWithReload(() => import("./pages/ReportArchivePage.tsx")));
 const AuthPage       = lazy(() => importWithReload(() => import("./pages/AuthPage.tsx")));
 const SetPassword    = lazy(() => importWithReload(() => import("./pages/SetPasswordPage.tsx")));
 // Projects (SHEMER Bridge, stage 4): routed only where projectsEnabled().
@@ -124,6 +125,7 @@ const App = () => (
                 <Route path="/admin/users/:userId/settings/types/:type" element={<OwnerRoute><SettingsType /></OwnerRoute>} />
                 <Route path="/standards" element={<OwnerRoute><Standards /></OwnerRoute>} />
                 <Route path="/admin/users" element={<OwnerRoute><UserManagement /></OwnerRoute>} />
+                <Route path="/admin/archive" element={<OwnerRoute><ReportArchive /></OwnerRoute>} />
                 {/* ADD ALL CUSTOM ROUTES ABOVE THE CATCH-ALL "*" ROUTE */}
                 {projectsEnabled() && (
                   <>

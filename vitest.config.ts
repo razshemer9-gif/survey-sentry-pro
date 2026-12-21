@@ -13,6 +13,11 @@ export default defineConfig({
     // never the address or key of a real database.
   },
   resolve: {
-    alias: { "@": path.resolve(__dirname, "./src") },
+    alias: {
+      "@": path.resolve(__dirname, "./src"),
+      // The report-pdf edge function imports pdf-lib the Deno way; the tests
+      // of its marking code run it from node_modules.
+      "npm:pdf-lib@1.17.1": "pdf-lib",
+    },
   },
 });

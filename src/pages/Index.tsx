@@ -11,7 +11,8 @@ import {
   Dialog, DialogContent, DialogHeader, DialogTitle,
 } from "@/components/ui/dialog";
 import { startableTypes, canStartReportOfType } from "@/lib/clause-lock";
-import { loadCompanySafetyClauses, loadPublishedDisplayName, loadStartingItems, loadUserSettings, newReport, prefetchRecentReports, saveReport } from "@/lib/storage";
+import { loadCompanySafetyClauses, loadPublishedDisplayName, loadStartingItems, loadUserSettings, newReport, prefetchRecentReports } from "@/lib/storage";
+import { holdDraft } from "@/lib/draft-reports";
 import { startSyncEngine } from "@/lib/sync-engine";
 import { welfareInspectorPrefill } from "@/lib/welfare-prefill";
 import { form8ExpertPrefill, form8IdentityMissing } from "@/lib/form8-prefill";
@@ -105,6 +106,16 @@ const Index = () => {
     setTypeDialogOpen(true);
   }
 
+  /**
+   * A new report is not saved when it is opened: it waits in memory until
+   * the first real change (see lib/draft-reports), so opening one and going
+   * back leaves nothing behind - no report, no history.
+   */
+  function holdNew(r: SurveyReport): SurveyReport {
+    holdDraft(r);
+    return r;
+  }
+
   // `type` is passed when a survey type is opened with a single tap (new
   // design); otherwise the type chosen in the dialog is used.
   async function createNew(type: SurveyType | null = selectedType) {
@@ -140,7 +151,7 @@ const Index = () => {
             form8ServiceApproved: true,
           }),
         };
-        const r = await saveReport(draft);
+        const r = holdNew(draft);
         setTypeDialogOpen(false);
         navigate(`/report/${r.id}`);
         return;
@@ -157,7 +168,7 @@ const Index = () => {
           ...newReport(selectedType),
           ...(settings ? welfareInspectorPrefill(settings) : {}),
         };
-        const r = await saveReport(draft);
+        const r = holdNew(draft);
         setTypeDialogOpen(false);
         navigate(`/report/${r.id}`);
         return;
@@ -172,7 +183,7 @@ const Index = () => {
           ...newReport(selectedType, busStopStartingItems(settings)),
           ...(settings ? busStopIdentity(settings) : {}),
         };
-        const r = await saveReport(draft);
+        const r = holdNew(draft);
         setTypeDialogOpen(false);
         navigate(`/report/${r.id}`);
         return;
@@ -182,7 +193,7 @@ const Index = () => {
       // the logo set for this type already in it.
       if (selectedType === "safety_controller") {
         const settings = user ? await loadUserSettings(user.id) : null;
-        const r = await saveReport({ ...newReport(selectedType), ...safetyControllerPrefill(settings) });
+        const r = holdNew({ ...newReport(selectedType), ...safetyControllerPrefill(settings) });
         setTypeDialogOpen(false);
         navigate(`/report/${r.id}`);
         return;
@@ -192,7 +203,7 @@ const Index = () => {
       // number and mobile already on it, from their הגדרות.
       if (selectedType === "construction_ronit_farm") {
         const settings = user ? await loadUserSettings(user.id) : null;
-        const r = await saveReport({ ...newReport(selectedType), ...(settings ? ronitIdentity(settings) : {}) });
+        const r = holdNew({ ...newReport(selectedType), ...(settings ? ronitIdentity(settings) : {}) });
         setTypeDialogOpen(false);
         navigate(`/report/${r.id}`);
         return;
@@ -202,7 +213,7 @@ const Index = () => {
       // number already on it; the rest of section ה' is read from הגדרות.
       if (selectedType === "police_annex_a") {
         const settings = user ? await loadUserSettings(user.id) : null;
-        const r = await saveReport({ ...newReport(selectedType), ...(settings ? policeIdentity(settings) : {}) });
+        const r = holdNew({ ...newReport(selectedType), ...(settings ? policeIdentity(settings) : {}) });
         setTypeDialogOpen(false);
         navigate(`/report/${r.id}`);
         return;
@@ -211,7 +222,7 @@ const Index = () => {
       // מתקן משחקים opens with the inspector's name already on it.
       if (selectedType === "playground_1498") {
         const settings = user ? await loadUserSettings(user.id) : null;
-        const r = await saveReport({ ...newReport(selectedType), ...(settings ? playIdentity(settings) : {}) });
+        const r = holdNew({ ...newReport(selectedType), ...(settings ? playIdentity(settings) : {}) });
         setTypeDialogOpen(false);
         navigate(`/report/${r.id}`);
         return;
@@ -220,7 +231,7 @@ const Index = () => {
       // education_safety and element_stability start empty (no template
       // needed)
       if (selectedType === "education_safety" || selectedType === "element_stability") {
-        const r = await saveReport(newReport(selectedType));
+        const r = holdNew(newReport(selectedType));
         setTypeDialogOpen(false);
         navigate(`/report/${r.id}`);
         return;
@@ -236,7 +247,7 @@ const Index = () => {
       // report, and a report with none recorded covers both.
       // A general-safety report is stamped with the company's clauses.
       const companyClauses = selectedType === "general_safety" ? await loadCompanySafetyClauses() : null;
-      const r = await saveReport(newReport(selectedType, savedItems ?? undefined, companyClauses ?? undefined));
+      const r = holdNew(newReport(selectedType, savedItems ?? undefined, companyClauses ?? undefined));
       setTypeDialogOpen(false);
       navigate(`/report/${r.id}`);
     } catch {

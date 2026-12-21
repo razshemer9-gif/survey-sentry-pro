@@ -7,6 +7,7 @@ import { AppShell } from "@/components/AppShell";
 import { ReportRow } from "@/components/ReportRow";
 import { useResolvedTheme } from "@/hooks/use-theme";
 import { useAuth } from "@/contexts/AuthContext";
+import { isRestrictedRole } from "@/lib/report-rules";
 import { cachedReports, getReport, listReportAuthors, loadUserSettingsResult, pendingReportIds, refreshReports } from "@/lib/storage";
 import { importWithReload } from "@/lib/dynamic-import";
 import { canShareFiles } from "@/lib/pdf";
@@ -224,13 +225,17 @@ export function ReportListScreen({
         const patch = user && own ? reportIdentitySync(report, own.settings, user.id, own.accountId) : null;
         return patch ? { ...report, ...patch } : report;
       });
-      const { files, failed } = await makeReportPdfs(full, settingsFor, {
+      const { files, failed, refused } = await makeReportPdfs(full, settingsFor, {
         download: !share,
         onProgress: (done, total) => setMaking({ done, total }),
+        restricted: isRestrictedRole(role),
       });
+      for (const { report, reason } of refused) {
+        toast.error(`${reportDisplayName(report) || "דוח ללא שם"}: ${reason}`, { duration: 10_000 });
+      }
       const notMade = missing.length + failed.length;
       if (files.length === 0) {
-        toast.error("לא הצלחתי להפיק את הדוחות");
+        if (refused.length === 0) toast.error("לא הצלחתי להפיק את הדוחות");
         return;
       }
       if (notMade > 0) {

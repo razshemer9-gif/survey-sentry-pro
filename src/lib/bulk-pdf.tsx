@@ -6,6 +6,7 @@ import { flushSync } from "react-dom";
 import { createRoot } from "react-dom/client";
 import { PrintableReport } from "@/components/PrintableReport";
 import { generateReportPdf } from "./pdf-generate";
+import { FinalPdfRefused, finalPdfBlocker, produceFinalPdf } from "./final-pdf";
 import { buildPdfFileName } from "./pdf";
 import { ConsultantSettings, SurveyReport } from "./types";
 
@@ -14,12 +15,16 @@ export interface BulkPdfOptions {
   download?: boolean;
   /** Called before each report is drawn, with how many are already done. */
   onProgress?: (done: number, total: number) => void;
+  /** A Worker: each report must be complete to be produced (see lib/final-pdf). */
+  restricted: boolean;
 }
 
 export interface BulkPdfResult {
   files: File[];
   /** Reports that could not be drawn; the rest are still made. */
   failed: SurveyReport[];
+  /** Reports refused because something is missing, with what is missing. */
+  refused: { report: SurveyReport; reason: string }[];
 }
 
 /**
@@ -32,15 +37,22 @@ export async function makeReportPdfs(
   /** One account's settings for all of them, or each report's own — a
    *  report is printed with its author's: see ./report-author-settings. */
   settings: ConsultantSettings | ((report: SurveyReport) => ConsultantSettings),
-  options: BulkPdfOptions = {},
+  options: BulkPdfOptions,
 ): Promise<BulkPdfResult> {
   const files: File[] = [];
   const failed: SurveyReport[] = [];
+  const refused: { report: SurveyReport; reason: string }[] = [];
   const usedNames = new Set<string>();
 
   for (let i = 0; i < reports.length; i++) {
     options.onProgress?.(i, reports.length);
     const report = reports[i];
+    // Checked before anything is drawn: a refusal costs nothing.
+    const blocker = finalPdfBlocker(report, options.restricted);
+    if (blocker) {
+      refused.push({ report, reason: blocker.message });
+      continue;
+    }
     // The same mount the editor uses: fixed, just below the viewport, so it
     // is laid out at full size but never seen.
     const mount = document.createElement("div");
@@ -54,20 +66,26 @@ export async function makeReportPdfs(
         root.render(<PrintableReport ref={(el) => { element = el; }} report={report} settings={typeof settings === "function" ? settings(report) : settings} />);
       });
       await new Promise<void>((r) => requestAnimationFrame(() => requestAnimationFrame(() => r())));
-      const { file } = await generateReportPdf(element, uniqueName(buildPdfFileName(report), usedNames), {
+      const name = uniqueName(buildPdfFileName(report), usedNames);
+      // The one road to a final PDF, as in the editor (lib/final-pdf).
+      const { file } = await produceFinalPdf({
+        report,
+        restricted: options.restricted,
         download: options.download,
+        draw: () => generateReportPdf(element, name, { download: false }),
       });
       files.push(file);
     } catch (err) {
       console.error("[bulk PDF]", report.id, err);
-      failed.push(report);
+      if (err instanceof FinalPdfRefused) refused.push({ report, reason: err.message });
+      else failed.push(report);
     } finally {
       root.unmount();
       mount.remove();
     }
   }
   options.onProgress?.(reports.length, reports.length);
-  return { files, failed };
+  return { files, failed, refused };
 }
 
 /** Two reports of the same site on the same day would share one name, and a

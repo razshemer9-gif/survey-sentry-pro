@@ -246,6 +246,8 @@ export interface SurveyReport {
   // report is loaded, so that an admin editing someone else's report saves it
   // back under the ORIGINAL author rather than taking it over. Undefined for a
   // freshly created report, which is always owned by whoever creates it.
+  /** The report this one was copied from (שכפול), for the activity log. */
+  duplicatedFrom?: string;
   ownerId?: string;
   // Opinion summary
   accessibilityComplianceStatus?: "yes" | "no" | "safe";

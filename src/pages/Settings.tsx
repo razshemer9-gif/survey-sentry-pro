@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
-import { BookOpen, Building2, ChevronLeft, FileText, KeyRound, LogOut, Save, UserRound, Users } from "lucide-react";
+import { Archive, BookOpen, Building2, ChevronLeft, FileText, KeyRound, LogOut, Save, UserRound, Users } from "lucide-react";
 import { toast } from "sonner";
 
 import { AppShell } from "@/components/AppShell";
@@ -134,6 +134,9 @@ export default function Settings() {
           <>
             <HeaderLink onClick={() => navigate("/standards")} icon={BookOpen} tone="amber">מאגר ממצאים</HeaderLink>
             <HeaderLink onClick={() => navigate("/admin/users")} icon={Users} tone="emerald">משתמשים</HeaderLink>
+            {/* The owner's alone: an admin is not shown it, and the database
+                would give them nothing if they went there. */}
+            {isOwner && <HeaderLink onClick={() => navigate("/admin/archive")} icon={Archive} tone="amber">ארכיון</HeaderLink>}
           </>
         )}
       />

@@ -69,6 +69,10 @@ export async function remoteRecentOwnStamps(limit = OFFLINE_PREFETCH): Promise<R
     .from("reports")
     .select("id, updated_at")
     .eq("device_id", userId)
+    // A deleted report is kept on the server (see
+    // supabase/report-protection) but is no longer anyone's working copy.
+    // An employee's own rules hide it already; the owner's do not.
+    .is("deleted_at", null)
     .order("updated_at", { ascending: false })
     .limit(limit);
   if (error) throw error;
@@ -148,6 +152,7 @@ export async function remoteOldestOwnReports(
     .from("reports")
     .select("id, updated_at, name:data->>placeName")
     .eq("device_id", userId)
+    .is("deleted_at", null)
     .order("updated_at", { ascending: true })
     .limit(limit);
   if (error) throw error;
@@ -176,7 +181,11 @@ export async function remoteGetReport(id: string): Promise<SurveyReport | undefi
  */
 export type SaveOutcome =
   | { status: "saved"; report: SurveyReport }
-  | { status: "stale"; report: SurveyReport };
+  | { status: "stale"; report: SurveyReport }
+  | { status: "gone" };
+
+/** Postgres: a row with this id already exists. */
+const UNIQUE_VIOLATION = "23505";
 
 /**
  * Sends a report, unless the server holds a newer one.
@@ -226,7 +235,14 @@ export async function remoteSaveReport(report: SurveyReport): Promise<SaveOutcom
       created_at: updated.createdAt,
       updated_at: updated.updatedAt,
     });
-    if (insertError) throw insertError;
+    if (insertError) {
+      // The id is taken, yet the row could not be read: the report was
+      // deleted (from another device, or by the owner) while this copy
+      // waited to be sent. A deleted report stays on the server as it was;
+      // this copy has nowhere to go.
+      if ((insertError as { code?: string }).code === UNIQUE_VIOLATION) return { status: "gone" };
+      throw insertError;
+    }
     return { status: "saved", report: updated };
   }
 
@@ -236,6 +252,12 @@ export async function remoteSaveReport(report: SurveyReport): Promise<SaveOutcom
   };
 }
 
+/**
+ * Deletes a report - as far as anyone using the app can tell. The database
+ * keeps the row, marks who deleted it and when, and hides it from every
+ * list (supabase/report-protection: the delete is turned into exactly that
+ * on the server, whoever sends it).
+ */
 export async function remoteDeleteReport(id: string): Promise<void> {
   const { error } = await supabase.from("reports").delete().eq("id", id);
   if (error) throw error;

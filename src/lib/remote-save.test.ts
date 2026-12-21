@@ -7,6 +7,7 @@ import type { SurveyReport } from "./types";
 interface Script {
   updateRows?: { id: string }[];   // what the guarded update reports back
   existing?: { device_id: string; data: SurveyReport; updated_at: number } | null;
+  insertError?: { code: string; message: string };
 }
 
 const calls = {
@@ -30,7 +31,7 @@ vi.mock("./supabase", () => ({
         update(values: Record<string, unknown>) { calls.update.push(values); return chain(); },
         insert(values: Record<string, unknown>) {
           calls.insert.push(values);
-          return Promise.resolve({ error: null });
+          return Promise.resolve({ error: script.insertError ?? null });
         },
         select() {
           // The guarded update ends in .select("id"); the existence check
@@ -61,6 +62,13 @@ beforeEach(() => {
   calls.update = []; calls.insert = []; calls.lte = [];
 });
 
+
+/** The report an outcome carries ("gone" carries none). */
+function reportOf(outcome: { status: string; report?: SurveyReport }): SurveyReport {
+  if (!outcome.report) throw new Error(`no report in a "${outcome.status}" outcome`);
+  return outcome.report;
+}
+
 describe("remoteSaveReport", () => {
   it("saves when the server holds nothing newer", async () => {
     script.updateRows = [{ id: "r1" }];
@@ -75,7 +83,7 @@ describe("remoteSaveReport", () => {
     script.updateRows = [{ id: "r1" }];
     const outcome = await remoteSaveReport(report({ updatedAt: 5000 }));
     expect(calls.update[0].updated_at).toBe(5000);
-    expect(outcome.report.updatedAt).toBe(5000);
+    expect(reportOf(outcome).updatedAt).toBe(5000);
     expect(calls.lte).toEqual([["updated_at", 5000]]);
   });
 
@@ -90,16 +98,24 @@ describe("remoteSaveReport", () => {
     const outcome = await remoteSaveReport(report({ updatedAt: 5000 }));
 
     expect(outcome.status).toBe("stale");
-    expect(outcome.report.placeName).toBe("בית ספר — נערך במשרד");
-    expect(outcome.report.updatedAt).toBe(9000);
+    expect(reportOf(outcome).placeName).toBe("בית ספר — נערך במשרד");
+    expect(reportOf(outcome).updatedAt).toBe(9000);
     expect(calls.insert).toHaveLength(0);       // nothing was written
+  });
+
+  it("says a report deleted elsewhere is gone instead of failing for ever", async () => {
+    script.updateRows = [];
+    script.existing = null;
+    script.insertError = { code: "23505", message: "duplicate key value violates unique constraint" };
+    const outcome = await remoteSaveReport(report({ updatedAt: 5000 }));
+    expect(outcome.status).toBe("gone");
   });
 
   it("hands back the server's copy stamped with its owner", async () => {
     script.updateRows = [];
     script.existing = { device_id: "colleague", updated_at: 9000, data: report({ updatedAt: 9000 }) };
     const outcome = await remoteSaveReport(report({ updatedAt: 5000 }));
-    expect(outcome.report.ownerId).toBe("colleague");
+    expect(reportOf(outcome).ownerId).toBe("colleague");
   });
 
   it("inserts a report the server has never seen", async () => {
