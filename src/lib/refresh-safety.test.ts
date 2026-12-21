@@ -31,10 +31,12 @@ vi.mock("./supabase", () => ({
 }));
 
 vi.mock("./offline-db", () => ({
-  getAllCachedReports: async () => [PENDING],
+  getCachedSummaries: async () => [PENDING],
   getCachedReport: async () => PENDING,
+  getCachedStamp: async () => ({ updatedAt: PENDING.updatedAt, dirty: true, deleted: false, belongsTo: () => true }),
+  getDirtyEntries: async () => [{ id: PENDING.id, deleted: false, updatedAt: PENDING.updatedAt }],
   putCachedReport: async (r: SurveyReport) => { written.push(r); },
-  getDirtyRows: async () => [PENDING],
+  putServerCopy: async (r: SurveyReport) => { written.push(r); return true; },
   isDirty: async (id: string) => id === PENDING.id,
   markDeletedLocally: async () => {},
   rowBelongsTo: () => true,
@@ -47,7 +49,10 @@ vi.mock("./sync-engine", () => ({
 
 vi.mock("./reports-remote", () => ({
   remoteListReportSummaries: async () => [SERVER_COPY],
-  remoteListReports: async () => [SERVER_COPY],
+  // The server even claims a later save than the phone's: unsent work is
+  // still not fetched over.
+  remoteRecentOwnStamps: async () => [{ id: SERVER_COPY.id, updatedAt: 5_000 }],
+  remoteReportStamp: async () => 5_000,
   remoteSaveReport: async () => ({ status: "saved", report: PENDING }),
   remoteDeleteReport: async () => {},
   remoteGetReport: async () => SERVER_COPY,

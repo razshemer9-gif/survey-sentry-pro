@@ -26,10 +26,12 @@ vi.mock("./supabase", () => ({
   supabase: { auth: { getSession: async () => ({ data: { session: { user: { id: "me" } } } }) } },
 }));
 vi.mock("./offline-db", () => ({
-  getAllCachedReports: async () => [...CACHED],
+  getCachedSummaries: async () => [...CACHED],
   getCachedReport: async () => undefined,
+  getCachedStamp: async () => undefined,
+  getDirtyEntries: async () => [],
   putCachedReport: async () => {},
-  getDirtyRows: async () => [],
+  putServerCopy: async () => true,
   isDirty: async () => false,
   markDeletedLocally: async () => {},
   rowBelongsTo: () => true,
@@ -40,10 +42,11 @@ vi.mock("./reports-remote", () => ({
     await new Promise((r) => setTimeout(r, SLOW_SUMMARY_MS));
     return [report("a-colleagues", 250)];
   },
-  remoteListReports: async () => {
+  remoteRecentOwnStamps: async () => {
     await new Promise((r) => setTimeout(r, SLOW_PREFETCH_MS));
     return [];
   },
+  remoteReportStamp: async () => undefined,
   remoteSaveReport: async () => ({ status: "saved", report: CACHED[0] }),
   remoteDeleteReport: async () => {},
   remoteGetReport: async () => undefined,

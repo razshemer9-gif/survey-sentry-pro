@@ -65,10 +65,29 @@ describe("saving while the server is reachable", () => {
 });
 
 describe("saving while the server is unreachable", () => {
-  it("still finishes, instead of waiting for ever", async () => {
+  // The device already knows who is signed in, so the save gives the server
+  // only a moment to say otherwise. It used to wait the whole five seconds,
+  // on every save made with a weak connection.
+  it("finishes within a moment when the device knows who is signed in", async () => {
     vi.useFakeTimers();
     authHangs = true;
     localStorage.setItem(SESSION_KEY, JSON.stringify({ user: { id: "u-device" } }));
+
+    const saving = saveReport(report);
+    let settled = false;
+    void saving.then(() => { settled = true; });
+
+    await vi.advanceTimersByTimeAsync(100);
+    expect(settled).toBe(false);          // the server is given its moment
+    await vi.advanceTimersByTimeAsync(400);
+    await saving;
+    expect(settled).toBe(true);
+    vi.useRealTimers();
+  });
+
+  it("still finishes, instead of waiting for ever, when the device knows nobody", async () => {
+    vi.useFakeTimers();
+    authHangs = true;
 
     const saving = saveReport(report);
     let settled = false;

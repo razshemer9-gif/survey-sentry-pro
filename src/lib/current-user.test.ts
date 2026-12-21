@@ -27,7 +27,7 @@ vi.mock("./supabase", () => ({
   },
 }));
 
-const { currentUserId, requireUserId, USER_LOOKUP_DEADLINE_MS } =
+const { currentUserId, requireUserId, USER_LOOKUP_DEADLINE_MS, DEVICE_GRACE_MS } =
   await import("./current-user");
 
 beforeEach(() => {
@@ -50,6 +50,23 @@ describe("asking who is signed in", () => {
     const asking = currentUserId();
     await vi.advanceTimersByTimeAsync(USER_LOOKUP_DEADLINE_MS + 100);
     await expect(asking).resolves.toBe("u-device");
+    vi.useRealTimers();
+  });
+
+  // Renewing the sign-in token is a trip to the server, and it is needed on
+  // nearly every launch. The phone's own list of reports must not wait for it.
+  it("does not keep the device waiting for a slow server when it already knows", async () => {
+    vi.useFakeTimers();
+    hangs = true;
+    localStorage.setItem(SESSION_KEY, JSON.stringify({ user: { id: "u-device" } }));
+
+    const asking = currentUserId();
+    let answer: string | null | undefined;
+    void asking.then((id) => { answer = id; });
+
+    await vi.advanceTimersByTimeAsync(DEVICE_GRACE_MS + 50);
+    expect(answer).toBe("u-device");
+    expect(DEVICE_GRACE_MS).toBeLessThan(1000);
     vi.useRealTimers();
   });
 

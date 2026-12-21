@@ -30,15 +30,21 @@ import { copyOfReport } from "./duplicate-report";
 import { SAFETY_CLAUSES_KEY, startingSafetyClauses } from "./clause-lock";
 import { cacheSettings, cachedSettings, resolveSettings } from "./settings-cache";
 import {
-  getAllCachedReports,
   getCachedReport,
-  getDirtyRows,
+  getCachedStamp,
+  getCachedSummaries,
+  getDirtyEntries,
   isDirty,
   markDeletedLocally,
   putCachedReport,
+  putServerCopy,
 } from "./offline-db";
-import { remoteGetProfileName, remoteGetReport, remoteListReports, remoteListReportAuthors, remoteListReportSummaries } from "./reports-remote";
-import { startSyncEngine, syncPendingReports } from "./sync-engine";
+import { ReportListItem } from "./report-summary";
+import {
+  remoteGetProfileName, remoteGetReport, remoteListReportAuthors, remoteListReportSummaries,
+  remoteRecentOwnStamps, remoteReportStamp,
+} from "./reports-remote";
+import { startSyncEngine, syncPendingReports, syncSoon } from "./sync-engine";
 
 const K_TEMPLATES = "ans.templates.v1";
 
@@ -69,19 +75,23 @@ export function getLastRefreshError(): string | null {
   return lastRefreshError;
 }
 
-// A report row carries its photos inline, so listing every user's reports can
-// mean tens of megabytes. The old 6s budget was tuned for "my reports only"
-// and is far too tight for that on a mobile connection.
+// The list of every report the account may see is one call, and on a mobile
+// connection to a distant server it is not a quick one.
 const LIST_TIMEOUT_MS = 30_000;
+/** "Which copy do you have?" — a few bytes; a server that is there answers at once. */
+const STAMP_TIMEOUT_MS = 2_500;
+/** One report in full: megabytes of photographs over a phone's connection. */
+const REPORT_TIMEOUT_MS = 30_000;
+
+const byNewest = <T extends { updatedAt?: number }>(rows: T[]): T[] =>
+  rows.sort((a, b) => (b.updatedAt ?? 0) - (a.updatedAt ?? 0));
 
 /**
  * Everything this device already holds, with no network at all.
  *
- * This is what the screen should draw first. listReports() below waits on two
- * remote calls before it returns anything — the list of names, then every
- * recent report in full, megabytes of photographs — so on a slow connection
- * the consultant watched a spinner for up to a minute with a cache sitting
- * on the device that could have answered at once.
+ * This is what the screen should draw first, and it reads no photographs:
+ * these are list rows (see ./report-summary), a few hundred bytes each,
+ * where it used to be every report in full.
  *
  * The sync engine is started here too, so work queued offline goes up whether
  * or not anybody waits for the refresh.
@@ -89,121 +99,123 @@ const LIST_TIMEOUT_MS = 30_000;
 export async function cachedReports(): Promise<SurveyReport[]> {
   startSyncEngine();
   const userId = await currentUserId();
-  const cached = await getAllCachedReports(userId);
-  return cached.sort((a, b) => (b.updatedAt ?? 0) - (a.updatedAt ?? 0));
+  return byNewest(await getCachedSummaries(userId));
+}
+
+/** The ids of this account's reports that are still waiting to be sent. */
+export async function pendingReportIds(): Promise<Set<string>> {
+  const userId = await currentUserId();
+  return new Set((await getDirtyEntries(userId)).map((entry) => entry.id));
 }
 
 /**
- * The same refresh listReports() does, but in two steps, each handed to the
- * caller as soon as it is ready.
+ * One list out of two: what the device holds and what the server listed.
  *
- * The names arrive first and complete the list; the full reports follow and
- * only add offline reach. Nothing here is awaited by the screen — it draws
- * from the cache and takes these as they come.
+ * A report with unsent work is shown as the device has it — that copy is
+ * the report, whatever the server says. A report deleted here and not yet
+ * deleted there stays gone. Otherwise the newer of the two names it; when
+ * that is the server's, the device's row still supplies what the server's
+ * short list leaves out (the cover, the name of a טופס 8).
  */
-export async function refreshReports(
-  onReady?: (reports: SurveyReport[]) => void,
-): Promise<SurveyReport[]> {
-  lastRefreshError = null;
-  const userId = await currentUserId();
-
-  const merge = async (summaries: SurveyReport[]) => {
-    const cached = await getAllCachedReports(userId);
-    const byId = new Set(cached.map((r) => r.id));
-    return [...cached, ...summaries.filter((r) => !byId.has(r.id))]
-      .sort((a, b) => (b.updatedAt ?? 0) - (a.updatedAt ?? 0));
-  };
-
-  let summaries: SurveyReport[] = [];
-  try {
-    summaries = await withTimeout(remoteListReportSummaries(), LIST_TIMEOUT_MS, [] as SurveyReport[]);
-    onReady?.(await merge(summaries));
-  } catch (err) {
-    const detail = err instanceof Error ? err.message : String((err as { message?: string })?.message ?? err);
-    lastRefreshError = `שגיאה בטעינת רשימת הדוחות: ${detail}`;
-    console.error("[refreshReports] summary fetch failed:", err);
+async function mergeWithDevice(userId: string | null, listed: SurveyReport[]): Promise<SurveyReport[]> {
+  const [held, waiting] = await Promise.all([getCachedSummaries(userId), getDirtyEntries(userId)]);
+  const unsent = new Set(waiting.map((w) => w.id));
+  const deleted = new Set(waiting.filter((w) => w.deleted).map((w) => w.id));
+  const onDevice = new Map(held.map((r) => [r.id, r]));
+  const seen = new Set<string>();
+  const out: SurveyReport[] = [];
+  for (const remote of listed) {
+    if (deleted.has(remote.id) || seen.has(remote.id)) continue;
+    seen.add(remote.id);
+    const local = onDevice.get(remote.id);
+    if (!local) out.push(remote);
+    else if (unsent.has(remote.id) || (local.updatedAt ?? 0) >= (remote.updatedAt ?? 0)) out.push(local);
+    else out.push({ ...local, ...remote });
   }
-
-  // Best-effort, and deliberately second: this is the heavy one. Failing here
-  // costs offline access to the newest reports, nothing more.
-  try {
-    const TIMED_OUT = Symbol("timeout");
-    const remote = await withTimeout<SurveyReport[] | typeof TIMED_OUT>(
-      remoteListReports(),
-      LIST_TIMEOUT_MS,
-      TIMED_OUT,
-    );
-    if (remote !== TIMED_OUT) {
-      const dirty = await getDirtyRows(userId);
-      const dirtyIds = new Set(dirty.map((r) => r.id));
-      for (const r of remote) {
-        if (!dirtyIds.has(r.id)) await putCachedReport(r, false, userId);
-      }
-    }
-  } catch (err) {
-    console.warn("[refreshReports] offline prefetch failed:", err);
-  }
-
-  const final = await merge(summaries);
-  onReady?.(final);
-  return final;
+  for (const local of held) if (!seen.has(local.id)) out.push(local);
+  return byNewest(out);
 }
 
+/**
+ * Every report the account may see: the server's list, completed by the
+ * device. Names and dates only — nothing here downloads a report.
+ */
 export async function listReports(): Promise<SurveyReport[]> {
   startSyncEngine();
   lastRefreshError = null;
   const userId = await currentUserId();
-  let summaries: SurveyReport[] = [];
-
-  // The list itself. This is the whole list — every report the account may
-  // see, names and dates only — and it is fetched FIRST and on its own.
-  //
-  // It used to be nested inside the full-report prefetch below, so when that
-  // threw, this never ran at all: the screen fell back to whatever the device
-  // had cached. On a new phone, which has cached nothing, that meant a list of
-  // two reports standing in for two hundred and seventy-seven.
+  let listed: SurveyReport[] = [];
   try {
-    summaries = await withTimeout(remoteListReportSummaries(), LIST_TIMEOUT_MS, [] as SurveyReport[]);
+    listed = await withTimeout(remoteListReportSummaries(), LIST_TIMEOUT_MS, [] as SurveyReport[]);
   } catch (err) {
     const detail = err instanceof Error ? err.message : String((err as { message?: string })?.message ?? err);
     lastRefreshError = `שגיאה בטעינת רשימת הדוחות: ${detail}`;
     console.error("[listReports] summary fetch failed:", err);
   }
+  return mergeWithDevice(userId, listed);
+}
 
-  // Separately, and best-effort: pull the most recent reports down in full so
-  // they can be opened with no signal. Failing here costs offline access to
-  // them, nothing more — the list above is already complete.
-  try {
-    const TIMED_OUT = Symbol("timeout");
-    const remote = await withTimeout<SurveyReport[] | typeof TIMED_OUT>(
-      remoteListReports(),
-      LIST_TIMEOUT_MS,
-      TIMED_OUT,
-    );
-    if (remote !== TIMED_OUT) {
-      const dirty = await getDirtyRows(userId);
-      const dirtyIds = new Set(dirty.map((r) => r.id));
-      for (const r of remote) {
-        if (!dirtyIds.has(r.id)) await putCachedReport(r, false, userId);
+let prefetching: Promise<void> | null = null;
+
+/**
+ * Keeps the account's most recent reports on the device, in full, so they
+ * open with no signal.
+ *
+ * It asks the server which they are and which copy it holds of each — a few
+ * hundred bytes — and downloads only what the device lacks, one report at a
+ * time. Opened a second time with nothing changed, it downloads nothing.
+ * It used to fetch all ten in full on every visit to the home screen: thirty
+ * megabytes for the busiest account, held in memory at once.
+ *
+ * Best-effort throughout. Failing here costs offline access to a recent
+ * report, nothing more, and it never touches a report with unsent work.
+ */
+export function prefetchRecentReports(): Promise<void> {
+  if (prefetching) return prefetching;
+  const job = (async () => {
+    try {
+      if (typeof navigator !== "undefined" && navigator.onLine === false) return;
+      const userId = await currentUserId();
+      if (!userId) return;
+      const stamps = await withTimeout(remoteRecentOwnStamps(), LIST_TIMEOUT_MS, []);
+      for (const stamp of stamps) {
+        const held = await getCachedStamp(stamp.id);
+        // Unsent work and pending deletions are left alone, whoever's they are.
+        if (held && (held.dirty || held.deleted)) continue;
+        if (held && held.belongsTo(userId) && held.updatedAt >= stamp.updatedAt) continue;
+        const report = await withTimeout(remoteGetReport(stamp.id), REPORT_TIMEOUT_MS, undefined);
+        if (report) await putServerCopy(report, userId);
       }
+    } catch (err) {
+      console.warn("[prefetch] recent reports were not all brought down:", err);
     }
-  } catch (err) {
-    console.warn("[listReports] offline prefetch failed:", err);
-  }
-
-  const cached = await getAllCachedReports(userId);
-  // The cache wins for any report it holds in full; summaries only fill in
-  // rows the device has never had (i.e. other users').
-  const byId = new Set(cached.map((r) => r.id));
-  const merged = [...cached, ...summaries.filter((r) => !byId.has(r.id))];
-  return merged.sort((a, b) => (b.updatedAt ?? 0) - (a.updatedAt ?? 0));
+  })();
+  prefetching = job;
+  void job.finally(() => { if (prefetching === job) prefetching = null; });
+  return job;
 }
 
 /**
- * Account id -> display name, for labelling reports written by someone else.
- * Returns {} when offline or when the profiles table is unreachable; callers
- * treat a missing name as "no badge" rather than an error.
+ * The list, then the recent reports for offline use — each handed to the
+ * caller as soon as it is ready.
+ *
+ * Nothing here is awaited by the screen: it draws from the device and takes
+ * these as they come.
  */
+export async function refreshReports(
+  onReady?: (reports: SurveyReport[]) => void,
+): Promise<SurveyReport[]> {
+  const listed = await listReports();
+  onReady?.(listed);
+  await prefetchRecentReports();
+  // Again, because the reports just brought down are now rows of the device's
+  // own, with what the server's short list does not carry.
+  const userId = await currentUserId();
+  const final = await mergeWithDevice(userId, listed);
+  onReady?.(final);
+  return final;
+}
+
 /**
  * The name the owner recorded for this account, for the greeting.
  *
@@ -219,6 +231,11 @@ export async function loadPublishedDisplayName(userId: string): Promise<string> 
   }
 }
 
+/**
+ * Account id -> display name, for labelling reports written by someone else.
+ * Returns {} when offline or when the profiles table is unreachable; callers
+ * treat a missing name as "no badge" rather than an error.
+ */
 export async function listReportAuthors(): Promise<Record<string, string>> {
   try {
     return await withTimeout(remoteListReportAuthors(), 6000, {} as Record<string, string>);
@@ -227,29 +244,72 @@ export async function listReportAuthors(): Promise<Record<string, string>> {
   }
 }
 
+/**
+ * One report in full, to open or to print.
+ *
+ * The device's copy is used whenever it is the current one, which the
+ * server is asked in a few bytes — the report itself is downloaded only when
+ * the device has none, or the server's is newer. It used to be downloaded on
+ * every opening, photographs and all, and given six seconds to arrive.
+ *
+ * A copy with unsent work is always the one returned: it is ahead of the
+ * server, not behind it.
+ */
 export async function getReport(id: string): Promise<SurveyReport | undefined> {
   startSyncEngine();
   const userId = await currentUserId();
-  const cached = await getCachedReport(id, userId);
+  const cached = () => getCachedReport(id, userId);
   try {
-    const dirty = await isDirty(id);
-    if (!dirty) {
-      const remote = await withTimeout(remoteGetReport(id), 6000, undefined);
-      if (remote) {
-        await putCachedReport(remote, false, userId);
-        return remote;
+    // Asked of the row whoever it was cached for: unsent work is never
+    // fetched over, not even another account's.
+    if (await isDirty(id)) return await cached();
+    if (typeof navigator !== "undefined" && navigator.onLine === false) return await cached();
+
+    const held = await getCachedStamp(id);
+    if (held && !held.deleted && held.belongsTo(userId)) {
+      const serverAt = await withTimeout(remoteReportStamp(id), STAMP_TIMEOUT_MS, undefined);
+      // Could not be asked, or the server has no such report: what is here
+      // is all there is.
+      if (serverAt === undefined || serverAt === null) return await cached();
+      if (serverAt <= held.updatedAt) {
+        const report = await cached();
+        if (report) return report;
       }
+    }
+
+    const remote = await withTimeout(remoteGetReport(id), REPORT_TIMEOUT_MS, undefined);
+    if (remote) {
+      // Not written over work saved here while it was on its way.
+      const stored = await putServerCopy(remote, userId);
+      if (stored) return remote;
     }
   } catch {
     // offline or request failed — fall back to local cache
   }
-  return cached;
+  return cached();
 }
 
-export async function saveReport(report: SurveyReport): Promise<SurveyReport> {
+/**
+ * Save a report. It is on the device when this resolves.
+ *
+ * `upload: "soon"` is for the editor's own saves while a report is being
+ * written: the copy for the server goes when the writing pauses, instead of
+ * the whole report being uploaded after every few words (see
+ * sync-engine.syncSoon). Everything else sends at once.
+ */
+export async function saveReport(
+  report: SurveyReport,
+  options: { upload?: "now" | "soon" } = {},
+): Promise<SurveyReport> {
+  // A list row has the report's name and none of its contents. Saved as the
+  // report, it would replace the findings and photographs with nothing.
+  if ((report as ReportListItem).summaryOnly) {
+    throw new Error("שורה מרשימת הדוחות אינה הדוח עצמו ואי אפשר לשמור אותה");
+  }
   const updated = { ...report, updatedAt: Date.now() };
   await putCachedReport(updated, true, await currentUserId());
-  void syncPendingReports();
+  if (options.upload === "soon") syncSoon();
+  else void syncPendingReports();
   return updated;
 }
 
@@ -276,7 +336,7 @@ export async function duplicateReport(id: string): Promise<SurveyReport> {
 }
 
 export async function deleteReport(id: string): Promise<void> {
-  await markDeletedLocally(id);
+  await markDeletedLocally(id, await currentUserId());
   void syncPendingReports();
 }
 

@@ -33,10 +33,13 @@ vi.mock("./supabase", () => ({
   supabase: { auth: { getSession: async () => ({ data: { session: { user: { id: "me" } } } }) } },
 }));
 vi.mock("./offline-db", () => ({
-  getAllCachedReports: async () => [SUMMARY],
-  getCachedReport: async (id: string) => (id === SUMMARY.id ? SUMMARY : undefined),
+  getCachedSummaries: async () => [SUMMARY],
+  // The device has never held this report in full: the list row is all it has.
+  getCachedReport: async () => undefined,
+  getCachedStamp: async () => undefined,
+  getDirtyEntries: async () => [],
   putCachedReport: async (r: SurveyReport, dirty: boolean) => { saved.push({ report: r, dirty }); },
-  getDirtyRows: async () => [],
+  putServerCopy: async (r: SurveyReport) => { saved.push({ report: r, dirty: false }); return true; },
   isDirty: async () => false,
   markDeletedLocally: async () => {},
   rowBelongsTo: () => true,
@@ -45,7 +48,8 @@ vi.mock("./sync-engine", () => ({ startSyncEngine: () => {}, syncPendingReports:
 vi.mock("./reports-remote", () => ({
   remoteGetReport: async (id: string) => (id === FULL.id ? FULL : undefined),
   remoteListReportSummaries: async () => [SUMMARY],
-  remoteListReports: async () => [],
+  remoteRecentOwnStamps: async () => [],
+  remoteReportStamp: async () => FULL.updatedAt,
   remoteSaveReport: async () => ({ status: "saved", report: FULL }),
   remoteDeleteReport: async () => {},
   remoteListReportAuthors: async () => ({}),

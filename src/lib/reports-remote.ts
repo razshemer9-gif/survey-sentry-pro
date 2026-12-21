@@ -41,30 +41,56 @@ export function resolveOwnerId(report: Pick<SurveyReport, "ownerId">, currentUse
  * failed every time and took the whole list down with it. The rest of the
  * list arrives as summaries, and opening any report fetches it in full.
  */
-const OFFLINE_PREFETCH = 10;
+export const OFFLINE_PREFETCH = 10;
+
+/** Which copy of a report the server holds: its id and when it was last saved. */
+export interface ReportStamp {
+  id: string;
+  updatedAt: number;
+}
 
 /**
- * The caller's most recent reports, in full.
+ * The caller's most recent reports — which they are, not what is in them.
  *
- * Deliberately scoped to one account even though RLS would allow an admin to
- * read every row: a report stores its photos inline, so pulling everyone's
- * full rows shipped tens of megabytes and Postgres cancelled the statement
- * ("canceling statement due to statement timeout"). Own reports are a bounded
- * set, and fetching them in full is what keeps the offline cache complete.
- * Other people's reports arrive as summaries instead — see below.
+ * These are the reports kept on the device for working with no signal. They
+ * used to be asked for in full, all ten, every time the home screen opened:
+ * thirty megabytes of photographs for the busiest account, nearly always the
+ * same thirty as the time before. This answer is a few hundred bytes, and
+ * says which of the ten the device does not already hold — see
+ * storage.prefetchRecent, which then fetches only those, one at a time.
+ *
+ * Deliberately scoped to one account even though RLS would allow an owner to
+ * read every row: own reports are a bounded set. Other people's arrive as
+ * summaries instead — see below.
  */
-export async function remoteListReports(limit = OFFLINE_PREFETCH): Promise<SurveyReport[]> {
+export async function remoteRecentOwnStamps(limit = OFFLINE_PREFETCH): Promise<ReportStamp[]> {
   const userId = await getUserId();
   const { data, error } = await supabase
     .from("reports")
-    .select("device_id, data")
+    .select("id, updated_at")
     .eq("device_id", userId)
     .order("updated_at", { ascending: false })
     .limit(limit);
   if (error) throw error;
-  return (data ?? [])
-    .map((row: { device_id: string; data: SurveyReport }) => withOwner(row.data, row.device_id))
-    .sort((a, b) => (b.updatedAt ?? 0) - (a.updatedAt ?? 0));
+  return ((data ?? []) as { id: string; updated_at: number | string }[])
+    .map((row) => ({ id: row.id, updatedAt: Number(row.updated_at) || 0 }));
+}
+
+/**
+ * When the server's copy of one report was last saved.
+ *
+ * null: the server has no such report (or will not show it to this account).
+ * undefined: it could not be asked.
+ */
+export async function remoteReportStamp(id: string): Promise<number | null | undefined> {
+  const { data, error } = await supabase
+    .from("reports")
+    .select("updated_at")
+    .eq("id", id)
+    .maybeSingle();
+  if (error) return undefined;
+  if (!data) return null;
+  return Number((data as { updated_at: number | string }).updated_at) || 0;
 }
 
 /**
@@ -102,7 +128,9 @@ export async function remoteListReportSummaries(): Promise<SurveyReport[]> {
     console.warn(`[reports] the list stops at ${SUMMARY_LIMIT} reports; older ones are not searchable`);
   }
   return ((data ?? []) as { id: string; device_id: string; summary: SurveyReport }[])
-    .map((row) => withOwner(row.summary, row.device_id))
+    // Marked, so that a row of the list can never be saved as the report it
+    // names — see storage.saveReport.
+    .map((row) => ({ ...withOwner(row.summary, row.device_id), summaryOnly: true as const }))
     .sort((a, b) => (b.updatedAt ?? 0) - (a.updatedAt ?? 0));
 }
 
