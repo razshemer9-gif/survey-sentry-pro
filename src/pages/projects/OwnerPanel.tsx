@@ -12,17 +12,17 @@
  */
 import { useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   Camera, ClipboardList, FileText, GitBranch, History, Lightbulb, Link2, Loader2, Mail, MessageCirclePlus, MessageSquare,
-  Paperclip, PauseCircle, Plus, RefreshCw, Send, ShieldAlert, Wrench, X, XCircle,
+  Paperclip, PauseCircle, Plus, RefreshCw, Send, ShieldAlert, Trash2, Wrench, X, XCircle,
 } from "lucide-react";
 import { toast } from "sonner";
 import { Check, Hint, PageHeader, Section } from "@/components/ds";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Textarea } from "@/components/ui/textarea";
 import {
-  approveFinal, attachFileToCorrection, bridgeStatus, finalBlockers, listApprovals, listBuildFiles, listBuildMails, listBuilds,
+  approveFinal, attachFileToCorrection, bridgeStatus, deleteProject, finalBlockers, listApprovals, listBuildFiles, listBuildMails, listBuilds,
   listCorrectionFiles, listEvents, postMessage, setMessageStatus, setStatus, type Approval, type Build,
   type AnswerType, type FileRole, type Project, type ProjectFile, type ProjectMessage,
 } from "@/lib/projects/api";
@@ -509,6 +509,25 @@ export function OwnerView({ fetching, ownDraft, panels, ...props }: OwnerProps &
   const desk = useOwnerDesk(props);
   const [asking, setAsking] = useState(false);
   const [logOpen, setLogOpen] = useState(false);
+  const qc = useQueryClient();
+  const [deleting, setDeleting] = useState(false);
+
+  /** For good (owner, 21.12.2026): only a draft or a cancelled project that has no version. */
+  const canDelete = ["draft", "cancelled"].includes(project.status) && desk.builds.length === 0;
+  async function remove() {
+    const n = files.filter((f) => f.transfer_state !== "cancelled").length;
+    if (!window.confirm(`למחוק לצמיתות את "${project.title}" (${project.code})?\n\n${n > 0 ? `יימחקו גם ${n} קבצים. ` : ""}אי אפשר לשחזר.`)) return;
+    setDeleting(true);
+    try {
+      await deleteProject(project);
+      toast.success("הפרויקט נמחק");
+      navigate("/projects", { replace: true });
+      void qc.invalidateQueries({ queryKey: ["projects"] });
+    } catch (err) {
+      toast.error(errorText(err));
+      setDeleting(false);
+    }
+  }
 
   const questions = questionsFor(messages, true);
   const openQ = questions.filter((q) => q.status === "open");
@@ -597,6 +616,7 @@ export function OwnerView({ fetching, ownDraft, panels, ...props }: OwnerProps &
     { label: "רענון", icon: RefreshCw, onSelect: onChanged },
     ...(hold ? [{ label: "השהיית הפרויקט", icon: PauseCircle, onSelect: () => void desk.move(hold), disabled: desk.busy }] : []),
     ...(cancel ? [{ label: cancel.label, icon: XCircle, onSelect: () => void desk.move(cancel), disabled: desk.busy, danger: true }] : []),
+    ...(canDelete ? [{ label: "מחיקה לצמיתות", icon: Trash2, onSelect: () => void remove(), disabled: desk.busy || deleting, danger: true }] : []),
   ];
 
   return (

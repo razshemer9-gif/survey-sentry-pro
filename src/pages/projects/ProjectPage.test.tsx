@@ -20,7 +20,7 @@ const api = vi.hoisted(() => ({
   listBuilds: vi.fn(async () => []), listBuildFiles: vi.fn(async () => []), listApprovals: vi.fn(async () => []),
   listBuildMails: vi.fn(async () => []), finalBlockers: vi.fn(async () => []), listEvents: vi.fn(async () => []),
   bridgeStatus: vi.fn(async () => ({ on: true })), postMessage: vi.fn(), setMessageStatus: vi.fn(),
-  approveFinal: vi.fn(), attachFileToCorrection: vi.fn(), listCorrectionFiles: vi.fn(async () => []),
+  deleteProject: vi.fn(async () => undefined), approveFinal: vi.fn(), attachFileToCorrection: vi.fn(), listCorrectionFiles: vi.fn(async () => []),
 }));
 vi.mock("@/lib/projects/api", () => api);
 vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn(), message: vi.fn() } }));
@@ -68,6 +68,40 @@ function show(url = "/projects/p1") {
     </MemoryRouter>,
   );
 }
+
+describe("deleting a project for good (owner, 21.12.2026)", () => {
+  beforeEach(() => { vi.clearAllMocks(); state.isOwner = true; });
+  const menu = async () => {
+    fireEvent.keyDown(await screen.findByRole("button", { name: "פעולות נוספות" }), { key: "Enter" });
+  };
+
+  it("the owner deletes a draft after a confirm", async () => {
+    const confirm = vi.spyOn(window, "confirm").mockReturnValue(true);
+    api.getProject.mockResolvedValue(project());
+    show();
+    await menu();
+    fireEvent.click(await screen.findByText("מחיקה לצמיתות"));
+    await vi.waitFor(() => expect(api.deleteProject).toHaveBeenCalledWith(expect.objectContaining({ id: "p1", code: "EV-1" })));
+    expect(confirm.mock.calls[0][0]).toMatch(/EV-1/);
+  });
+
+  it("nothing is deleted when the confirm is refused", async () => {
+    vi.spyOn(window, "confirm").mockReturnValue(false);
+    api.getProject.mockResolvedValue(project({ status: "cancelled" }));
+    show();
+    await menu();
+    fireEvent.click(await screen.findByText("מחיקה לצמיתות"));
+    expect(api.deleteProject).not.toHaveBeenCalled();
+  });
+
+  it("a project in work cannot be deleted", async () => {
+    api.getProject.mockResolvedValue(project({ status: "in_work" }));
+    show();
+    await menu();
+    expect(await screen.findByText("רענון")).toBeTruthy();
+    expect(screen.queryByText("מחיקה לצמיתות")).toBeNull();
+  });
+});
 
 describe("a worker's project", () => {
   beforeEach(() => { vi.clearAllMocks(); state.isOwner = false; });

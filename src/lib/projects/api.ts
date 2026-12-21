@@ -305,7 +305,12 @@ export class ProjectsError extends Error {
   }
 }
 
+const FILE_IN_CLOUD = "קובץ של הפרויקט עוד בדרך למשרד, לכן הפרויקט לא נמחק. נסו שוב אחרי שמחשב המשרד יקלוט אותו.";
+
 const KNOWN: [RegExp, string][] = [
+  [/files are still in the cloud/, FILE_IN_CLOUD],
+  [/a project with versions is kept/, "לפרויקט הזה כבר הוכנה גרסה, ולכן אפשר רק לבטל אותו."],
+  [/only a draft or a cancelled project can be deleted/, "אפשר למחוק רק טיוטה או פרויקט שבוטל."],
   [/essentials missing/, "חסרים פרטי חובה. השלימו אותם ונסו שוב."],
   [/remove the drawing instructions on this plan first/, "על התוכנית הזו יש הוראות שרטוט. הסירו אותן קודם."],
   [/the office already has this file/, "הקובץ כבר התקבל במשרד. כדי להסיר אותו, פנו למשרד."],
@@ -533,6 +538,19 @@ export async function setDetails(p: Project, details: EventDetails): Promise<Pro
 /** Remove a file added by mistake (kept in the log; the same file may be added again). */
 export async function cancelFile(fileId: string): Promise<void> {
   await rpc<null>("cancel_file", { p_file: fileId });
+}
+
+/** Owner only, for good: a draft or a cancelled project with no version (the database checks it). Its files in the
+ *  cloud go first; while one is left the database refuses, so a failure leaves the project in place. */
+export async function deleteProject(p: Pick<Project, "id" | "code">): Promise<void> {
+  const { data, error } = await db().from("files").select("id")
+    .eq("project_id", p.id).not("storage_path", "is", null).is("transit_deleted_at", null);
+  if (error) fail(error);
+  for (const f of (data ?? []) as { id: string }[]) {
+    const r = await supabase.functions.invoke("files-r2", { body: { action: "delete", file_id: f.id, reason: "removed_by_owner" } });
+    if (r.error || r.data?.error) throw new ProjectsError(FILE_IN_CLOUD);
+  }
+  await rpc<null>("delete_project", { p_project: p.id, p_code: p.code });
 }
 
 /** What is still missing before the project may go for review or drawing (empty = nothing). */
