@@ -66,6 +66,11 @@ describe("נספח א' משטרה", () => {
     expect(dom(report({ policeFieldFileOff: true })).querySelector("[data-police-field-file]")).toBeNull();
   });
 
+  it("prints the validity's hour when one is given", () => {
+    expect(dom(report({ policeValidity: "20.12.2026", policeValidityHour: "23:00" })).textContent).toContain("20.12.2026 עד השעה 23:00");
+    expect(dom(report({ policeValidity: "20.12.2026" })).textContent).not.toContain("עד השעה");
+  });
+
   it("falls back to the person's own address and phone", () => {
     const p = policeProfessional({}, { consultantName: "א", idNumber: "1", address: "נס ציונה", phone: "052" }, undefined);
     expect([p.name, p.address, p.phone, p.profession]).toEqual(["א", "נס ציונה", "052", ""]);

@@ -19,7 +19,7 @@ import {
 import { ELEMENT_STABILITY_HEADER_BANNER_APPROVAL, ELEMENT_STABILITY_HEADER_BANNER_SURVEY } from "@/lib/element-stability-banner";
 import { PLAYGROUND_HEADER_BANNER } from "@/lib/playground-banner";
 import { POLICE_ANNEX_HEADER } from "@/lib/police-annex-banner";
-import { POLICE_FIELD_GENERAL, POLICE_FIELD_OWNERS, POLICE_FIELD_PEOPLE_COLUMNS, POLICE_FIELD_PROTECTION_COLUMNS, POLICE_FIELD_PROTECTIONS, POLICE_FIELD_SECURITY_PEOPLE, POLICE_PROFESSIONS, policeIncludesFieldFile, policeProfessional, policeStamp, policeText } from "@/lib/police-annex";
+import { POLICE_FIELD_GENERAL, POLICE_FIELD_OWNERS, POLICE_FIELD_PEOPLE_COLUMNS, POLICE_FIELD_PROTECTION_COLUMNS, POLICE_FIELD_PROTECTIONS, POLICE_FIELD_SECURITY_PEOPLE, POLICE_PROFESSIONS, policeIncludesFieldFile, policeProfessional, policeStamp, policeText, policeValidityText } from "@/lib/police-annex";
 import { PLAY_BLANK, PLAY_EDITION, PLAY_INSPECTOR_ROLE, PLAY_PARTS, PLAY_SEVERITY_LABELS, PLAY_STANDARD, playCertificateNumber, playDate, playDefectRows, playFacilityRows, playKind, playParts, playSpecification, playText } from "@/lib/playground";
 import { RONIT_BLANK, RONIT_PROFESSIONS, RONIT_REGISTRIES, RONIT_STABILITY_TITLE, RONIT_TITLE, RONIT_VENUE, ronitConsultant, ronitElementRows, ronitPhotoRows, ronitSegments, ronitText, ronitValidity } from "@/lib/ronit-farm";
 import { GENERAL_SAFETY_HEADER_BANNER_APPROVAL, GENERAL_SAFETY_HEADER_BANNER_SURVEY } from "@/lib/general-safety-banner";
@@ -1593,7 +1593,7 @@ export const PrintableReport = forwardRef<HTMLDivElement, Props>(({ report: full
 
           <div data-pdf-no-break="">
             <Letter letter="ו" title="תוקף האישור" />
-            <Line>תוקף האישור: <Blank value={report.policeValidity} width={220} /></Line>
+            <Line>תוקף האישור: <Blank value={policeValidityText(report)} width={220} /></Line>
 
             {/* ז': the date, the hour, the signature and the stamp. */}
             <div style={{ display: "flex", gap: 14, alignItems: "flex-end", marginTop: 8 }}>
