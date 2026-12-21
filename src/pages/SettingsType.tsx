@@ -293,9 +293,13 @@ export default function SettingsType() {
           </>
         )}
 
-        {/* מתקן משחקים- ת"י 1498: the certified inspector's registration,
-            printed under their name at the end of the certificate. */}
-        {id === "playground_1498" && (
+        {/* מתקן משחקים- ת"י 1498 goes out in the owner's name whoever wrote
+            it (lib/owner-signer): his registration is set on his own screen,
+            and an employee's screen says that nothing here is printed. */}
+        {id === "playground_1498" && userId && (
+          <Hint>דוח זה יוצא תמיד על שם יוסי ועם החותמת שלו, גם כשעובד אחר מפיק אותו. חותמת שמוגדרת כאן לעובד לא תודפס.</Hint>
+        )}
+        {id === "playground_1498" && !userId && (
           <>
             <Section title="בודק מוסמך" flush>
               <Row label="מ.ר (מספר רישום)">
@@ -306,7 +310,7 @@ export default function SettingsType() {
                 />
               </Row>
             </Section>
-            <Hint>שם הבודק נלקח מפרטי העובד בהגדרות. החותמת שלמעלה מודפסת בסוף התעודה, ליד השם וה-מ.ר.</Hint>
+            <Hint>השם והחותמת שלך מודפסים בסוף התעודה אצל כל העובדים. בלי חותמת כאן, תודפס חותמת מהנדס הבטיחות מסקר בטיחות כללי.</Hint>
           </>
         )}
 

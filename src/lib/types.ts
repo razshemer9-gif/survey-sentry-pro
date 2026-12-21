@@ -469,7 +469,7 @@ export interface SurveyReport {
   /** The defects table. `text` is the defect, `facility` the number of the
    *  facility it was found on, `clause` the clause of the standard. */
   playDefects?: { id: string; text: string; facility?: string; clause?: string; severity?: "critical" | "severe" | "light"; details?: string; photos?: string[]; photoNotes?: string[]; photoLarge?: boolean[] }[];
-  playInspectorName?: string;               // from הגדרות, never typed: lib/report-identity
+  playInspectorName?: string;               // on older reports; no longer printed: lib/owner-signer
   // ── נספח ב' משטרה — see lib/police-annex. address is the business's
   // כתובת, clientName שם בעל העסק, placeName the report's name in the list,
   // surveyDate תאריך הבדיקה. ──

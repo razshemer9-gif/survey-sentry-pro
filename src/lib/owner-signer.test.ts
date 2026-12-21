@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { withEduSigner } from "./edu-signer";
+import { withOwnerSigner } from "./owner-signer";
 import { ConsultantSettings, DEFAULT_SETTINGS } from "./types";
 
 const ofir: ConsultantSettings = {
@@ -26,9 +26,9 @@ const yossi = {
   },
 };
 
-describe("edu-signer — a מוס\"ח report goes out in the owner's name", () => {
+describe("owner-signer — a מוס\"ח report goes out in the owner's name", () => {
   it("prints the owner's name, details and stamp on an education_safety report", () => {
-    const s = withEduSigner({ surveyType: "education_safety" }, ofir, yossi);
+    const s = withOwnerSigner({ surveyType: "education_safety" }, ofir, yossi);
     expect(s.consultantName).toBe("יוסי שמר");
     expect(s.phone).toBe("050-2222222");
     expect(s.companyName).toBe("שמר בטיחות");
@@ -41,10 +41,10 @@ describe("edu-signer — a מוס\"ח report goes out in the owner's name", () =
   });
 
   it("leaves every other report type with its author's settings", () => {
-    expect(withEduSigner({ surveyType: "general_safety" }, ofir, yossi)).toBe(ofir);
+    expect(withOwnerSigner({ surveyType: "general_safety" }, ofir, yossi)).toBe(ofir);
   });
 
   it("changes nothing when the owner's details have not arrived", () => {
-    expect(withEduSigner({ surveyType: "education_safety" }, ofir, null)).toBe(ofir);
+    expect(withOwnerSigner({ surveyType: "education_safety" }, ofir, null)).toBe(ofir);
   });
 });

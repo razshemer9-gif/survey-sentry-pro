@@ -51,7 +51,7 @@ import { STANDARDS_DATA } from "@/lib/standards-data";
 import { eduFindingLabel } from "@/lib/edu-findings";
 import { reportIdentitySync } from "@/lib/report-identity";
 import { settingsAccountFor } from "@/lib/report-author-settings";
-import { EduSigner, loadEduSigner, signedByOwner, withEduSigner } from "@/lib/edu-signer";
+import { OwnerSigner, loadOwnerSigner, ownerSignedLabel, ownerSignedType, withOwnerSigner } from "@/lib/owner-signer";
 import { getReport, loadCompanySafetyClauses, loadUserSettings, loadUserSettingsResult, saveCompanySafetyClauses, saveReferencePhotos, saveReport } from "@/lib/storage";
 import { isDirty } from "@/lib/offline-db";
 import { subscribeSyncStatus } from "@/lib/sync-engine";
@@ -311,19 +311,20 @@ export default function ReportEditor() {
   );
   const reportSettingsReady = foreignAccount ? foreignReady : settingsLoaded;
 
-  // A מוס"ח report prints the owner's name, details and stamp, whoever wrote
-  // it — see lib/edu-signer.
-  const ownerSigns = !!report && signedByOwner(report);
-  const [eduSigner, setEduSigner] = useState<EduSigner | null>(null);
+  // A מוס"ח or מתקן משחקים report prints the owner's name, details and
+  // stamp, whoever wrote it — see lib/owner-signer.
+  const ownerSigns = report ? ownerSignedType(report) : null;
+  const [ownerSigner, setOwnerSigner] = useState<OwnerSigner | null>(null);
   useEffect(() => {
+    setOwnerSigner(null);
     if (!ownerSigns || !user) return;
     let stale = false;
-    loadEduSigner().then((s) => { if (!stale) setEduSigner(s); });
+    loadOwnerSigner(ownerSigns).then((s) => { if (!stale) setOwnerSigner(s); });
     return () => { stale = true; };
   }, [ownerSigns, user]);
   const printSettings = useMemo(
-    () => (report ? withEduSigner(report, reportSettings, eduSigner) : reportSettings),
-    [report, reportSettings, eduSigner],
+    () => (report ? withOwnerSigner(report, reportSettings, ownerSigner) : reportSettings),
+    [report, reportSettings, ownerSigner],
   );
 
   // A report carries its own copy of who signed it (טופס 8, מבדק רווחה,
@@ -731,14 +732,15 @@ export default function ReportEditor() {
           else setForeignSettings({ id: settingsAccount, settings: fresh });
         });
       }
-      // A מוס"ח report does not go out in anyone's name but the owner's.
-      if (signedByOwner(latest) && !eduSigner) {
-        const signer = await loadEduSigner(20_000);
+      // A report the owner signs does not go out in anyone else's name.
+      const signedType = ownerSignedType(latest);
+      if (signedType && !ownerSigner) {
+        const signer = await loadOwnerSigner(signedType, 20_000);
         if (!signer) {
-          toast.error("פרטי החותם של מוס\"ח (יוסי) לא נטענו — בדוק חיבור לאינטרנט ונסה שוב. הדוח לא הופק.");
+          toast.error(`פרטי החותם של ${ownerSignedLabel(signedType)} (יוסי) לא נטענו — בדוק חיבור לאינטרנט ונסה שוב. הדוח לא הופק.`);
           return;
         }
-        flushSync(() => setEduSigner(signer));
+        flushSync(() => setOwnerSigner(signer));
       }
       // Load the heavy PDF engine on demand (kept out of the initial bundle).
       dropPendingAutosave();

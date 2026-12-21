@@ -1,10 +1,10 @@
 import { describe, expect, it } from "vitest";
 import {
   PLAY_AGE_GROUPS, PLAY_BLANK, playCertificateNumber, playCompliant, playDefectRows, playFacilityRows,
-  playIdentity, playKind, playPartPatch, playParts, playSpecification, playText, toggled,
+  playKind, playPartPatch, playParts, playSpecification, playText, toggled,
 } from "./playground";
 import { newReport } from "./storage";
-import { DEFAULT_SETTINGS, SURVEY_TYPES, getSurveyType } from "./types";
+import { SURVEY_TYPES, getSurveyType } from "./types";
 import { uncategorizedTypes } from "./report-categories";
 import { hasSettingsScreen, usesCredentials } from "./settings-types";
 
@@ -24,11 +24,6 @@ describe("מתקן משחקים- ת\"י 1498 as a report type", () => {
     const r = newReport("playground_1498");
     expect(r.items).toEqual([]);
     expect(r.playFacilities).toHaveLength(1);
-  });
-
-  it("carries the inspector's name from their settings", () => {
-    expect(playIdentity({ ...DEFAULT_SETTINGS, consultantName: " יוסי שמר " })).toEqual({ playInspectorName: "יוסי שמר" });
-    expect(playIdentity(DEFAULT_SETTINGS)).toEqual({});
   });
 });
 

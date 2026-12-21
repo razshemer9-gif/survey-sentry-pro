@@ -1,5 +1,4 @@
 import { ronitIdentity } from "@/lib/ronit-farm";
-import { playIdentity } from "@/lib/playground";
 import { policeIdentity } from "@/lib/police-annex";
 import { useEffect, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
@@ -208,18 +207,9 @@ const Index = () => {
         return;
       }
 
-      // מתקן משחקים opens with the inspector's name already on it.
-      if (selectedType === "playground_1498") {
-        const settings = user ? await loadUserSettings(user.id) : null;
-        const r = await saveReport({ ...newReport(selectedType), ...(settings ? playIdentity(settings) : {}) });
-        setTypeDialogOpen(false);
-        navigate(`/report/${r.id}`);
-        return;
-      }
-
-      // education_safety and element_stability start empty (no template
-      // needed)
-      if (selectedType === "education_safety" || selectedType === "element_stability") {
+      // education_safety, element_stability and playground_1498 start empty
+      // (no template needed)
+      if (selectedType === "education_safety" || selectedType === "element_stability" || selectedType === "playground_1498") {
         const r = await saveReport(newReport(selectedType));
         setTypeDialogOpen(false);
         navigate(`/report/${r.id}`);

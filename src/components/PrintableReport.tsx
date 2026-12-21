@@ -1276,8 +1276,10 @@ export const PrintableReport = forwardRef<HTMLDivElement, Props>(({ report: full
     const chosenParts = playParts(report);
     const facilities = playFacilityRows(report);
     const defects = playDefectRows(report);
-    const inspectorName = report.playInspectorName || sigName;
-    const stamp = report.signatureDataUrl || settingsSignature;
+    // The owner's name and stamp, whoever wrote or signed the report — see
+    // lib/owner-signer. Never the copy an older report keeps.
+    const inspectorName = fmt.professionalName || settings.consultantName;
+    const stamp = settingsSignature;
     const certNumber = playCertificateNumber(report);
     const defectCols = "40px 70px 1fr 84px 74px";
     const th: React.CSSProperties = { padding: "8px 4px", textAlign: "center" };
