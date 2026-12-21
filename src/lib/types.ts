@@ -482,6 +482,7 @@ export interface SurveyReport {
   policePlanNumber?: string;                // the plan's number in אישור תוכנית
   policeCapacity?: string;                  // תפוסת קהל מאושרת
   policeValidity?: string;                  // תוקף האישור, as typed
+  policeValidityHour?: string;              // ...and the hour it runs to ("HH:mm")
   policeInspectionTime?: string;            // שעת הבדיקה ("HH:mm")
   /** True leaves out the second page (תיק שטח), the business owner's. */
   policeFieldFileOff?: boolean;

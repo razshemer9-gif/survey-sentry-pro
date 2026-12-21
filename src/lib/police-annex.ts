@@ -90,6 +90,14 @@ export function policeStamp(
     || anySignature(settings);
 }
 
+/** "תוקף האישור" as printed: the date as typed, and the hour when one is given. */
+export function policeValidityText(report: Pick<SurveyReport, "policeValidity" | "policeValidityHour">): string {
+  const date = t(report.policeValidity);
+  const hour = t(report.policeValidityHour);
+  if (!hour) return date;
+  return date ? `${date} עד השעה ${hour}` : `עד השעה ${hour}`;
+}
+
 /** Whether the second page — the field file, for the business owner — prints. */
 export function policeIncludesFieldFile(report: Pick<SurveyReport, "policeFieldFileOff">): boolean {
   return !report.policeFieldFileOff;

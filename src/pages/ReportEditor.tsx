@@ -2652,9 +2652,14 @@ export default function ReportEditor() {
                 </Field>
               </Section>
               <Section title="ו. תוקף האישור">
-                <Field label="תוקף האישור">
-                  <Input value={report.policeValidity || ""} onChange={(e) => update({ policeValidity: e.target.value })} placeholder="לדוגמה: 20.12.2027" />
-                </Field>
+                <FieldPair>
+                  <Field label="תוקף האישור">
+                    <Input value={report.policeValidity || ""} onChange={(e) => update({ policeValidity: e.target.value })} placeholder="לדוגמה: 20.12.2027" />
+                  </Field>
+                  <Field label="עד השעה (לא חובה)">
+                    <Input type="time" value={report.policeValidityHour || ""} onChange={(e) => update({ policeValidityHour: e.target.value || undefined })} dir="ltr" />
+                  </Field>
+                </FieldPair>
               </Section>
               <Section title="ז. הבדיקה">
                 <FieldPair>
