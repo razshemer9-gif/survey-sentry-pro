@@ -185,8 +185,9 @@ function printNumber(element: HTMLElement | null, reportNo: string | null | unde
     number.style.unicodeBidi = "isolate";
     number.textContent = reportNo!;
     slot.append("מספר דוח: ", number);
+    slot.style.display = "block";
   }
-  return () => slots.forEach((slot) => slot.replaceChildren());
+  return () => slots.forEach((slot) => { slot.replaceChildren(); slot.style.display = "none"; });
 }
 
 /**
