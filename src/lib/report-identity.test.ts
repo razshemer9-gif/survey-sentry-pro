@@ -116,20 +116,8 @@ describe("the other survey types that ask who inspected", () => {
     expect(patch).toEqual({ riskInspectorName: "יוסי שמר" });
   });
 
-  it("fills the welfare inspector's details, split into given and family name", () => {
-    const patch = reportIdentitySync(report({ surveyType: "welfare_inspection" }), settings, ME);
-    expect(patch).toMatchObject({
-      welfareInspectorFirstName: "יוסי",
-      welfareInspectorLastName: "שמר",
-      welfareInspectorId: "028702819",
-      welfareInspectorPhone: "052-6886601",
-    });
-  });
-
-  it("corrects a mistyped identity number on a welfare report", () => {
-    const patch = reportIdentitySync(
-      report({ surveyType: "welfare_inspection", welfareInspectorId: "02870289" }), settings, ME);
-    expect(patch?.welfareInspectorId).toBe("028702819");
+  it("leaves a welfare report alone: it prints the owner's details, read when it is printed", () => {
+    expect(reportIdentitySync(report({ surveyType: "welfare_inspection", welfareInspectorId: "02870289" }), settings, ME)).toBeNull();
   });
 
   it("still refuses to touch another person's report", () => {

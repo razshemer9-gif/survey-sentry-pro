@@ -8,7 +8,7 @@
 // The wording is the certificate's and is fixed; a report fills in the
 // blanks. All of it lives here as plain text, so that it can be read and
 // corrected in one place and the PDF keeps it as selectable text.
-import type { ConsultantSettings, SurveyReport } from "./types";
+import type { SurveyReport } from "./types";
 
 export const PLAY_STANDARD = 'ת"י 1498';
 export const PLAY_EDITION = "2006";
@@ -189,10 +189,4 @@ export function playSpecification(report: Pick<SurveyReport, "playManufacturer" 
     `המותקנים ${fill(report.placeName)}`,
     "תיאור מפורט של המתקנים בהמשך תעודת הבדיקה",
   ];
-}
-
-/** The inspector's own name this certificate carries, from their הגדרות. */
-export function playIdentity(settings: ConsultantSettings): Partial<SurveyReport> {
-  const name = settings.consultantName?.trim();
-  return name ? { playInspectorName: name } : {};
 }

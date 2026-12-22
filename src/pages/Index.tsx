@@ -1,5 +1,4 @@
 import { ronitIdentity } from "@/lib/ronit-farm";
-import { playIdentity } from "@/lib/playground";
 import { policeIdentity } from "@/lib/police-annex";
 import { useEffect, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
@@ -14,7 +13,6 @@ import { startableTypes, canStartReportOfType } from "@/lib/clause-lock";
 import { loadCompanySafetyClauses, loadPublishedDisplayName, loadStartingItems, loadUserSettings, newReport, prefetchRecentReports } from "@/lib/storage";
 import { holdDraft } from "@/lib/draft-reports";
 import { startSyncEngine } from "@/lib/sync-engine";
-import { welfareInspectorPrefill } from "@/lib/welfare-prefill";
 import { form8ExpertPrefill, form8IdentityMissing } from "@/lib/form8-prefill";
 import { busStopIdentity, busStopStartingItems } from "@/lib/bus-stop";
 import { safetyControllerPrefill } from "@/lib/safety-controller";
@@ -163,12 +161,9 @@ const Index = () => {
       // They come from the account; see lib/welfare-prefill for what the
       // retyping had been costing.
       if (selectedType === "welfare_inspection") {
-        const settings = user ? await loadUserSettings(user.id) : null;
-        const draft = {
-          ...newReport(selectedType),
-          ...(settings ? welfareInspectorPrefill(settings) : {}),
-        };
-        const r = holdNew(draft);
+        // The inspector's details are read from this type's settings when it
+        // is printed (lib/type-signer), so a new report carries no copy.
+        const r = holdNew(newReport(selectedType));
         setTypeDialogOpen(false);
         navigate(`/report/${r.id}`);
         return;
@@ -219,18 +214,9 @@ const Index = () => {
         return;
       }
 
-      // מתקן משחקים opens with the inspector's name already on it.
-      if (selectedType === "playground_1498") {
-        const settings = user ? await loadUserSettings(user.id) : null;
-        const r = holdNew({ ...newReport(selectedType), ...(settings ? playIdentity(settings) : {}) });
-        setTypeDialogOpen(false);
-        navigate(`/report/${r.id}`);
-        return;
-      }
-
-      // education_safety and element_stability start empty (no template
-      // needed)
-      if (selectedType === "education_safety" || selectedType === "element_stability") {
+      // education_safety, element_stability and playground_1498 start empty
+      // (no template needed)
+      if (selectedType === "education_safety" || selectedType === "element_stability" || selectedType === "playground_1498") {
         const r = holdNew(newReport(selectedType));
         setTypeDialogOpen(false);
         navigate(`/report/${r.id}`);

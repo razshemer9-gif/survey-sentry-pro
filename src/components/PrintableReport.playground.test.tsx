@@ -7,7 +7,7 @@ const report = (over: Partial<SurveyReport> = {}): SurveyReport => ({
   id: "r", createdAt: 1, updatedAt: 1, surveyType: "playground_1498",
   placeName: "פעלטון יפו", clientName: 'ש.ת פעלטון בע"מ', address: "פעלטון בנמל יפו ביתן מס' 2", surveyDate: "2026-02-03",
   items: [], generalNotes: "",
-  playCertificateSerial: "002", playManufacturer: "ש.ת פעלטון", playInspectorName: "יוסי שמר",
+  playCertificateSerial: "002", playManufacturer: "ש.ת פעלטון", playInspectorName: "דור כובני",
   playAgeGroups: ["עד גיל 8 בליווי מבוגר"], playSurfaces: ["ספוג"], playSurfaceSupplier: "פעלטון",
   playFacilities: [{ id: "f1", text: "מתקן רב מרחב עשוי ממתכת", details: "קומה ראשונה:\nמגלשות\nקיר טיפוס", photos: ["data:image/png;base64,AAAA", "data:image/png;base64,BBBB"], photoLarge: [false, true] }],
   ...over,
@@ -15,6 +15,7 @@ const report = (over: Partial<SurveyReport> = {}): SurveyReport => ({
 
 const settings: ConsultantSettings = {
   ...DEFAULT_SETTINGS,
+  consultantName: "יוסי שמר",
   reportFormats: { playground_1498: { surveyType: "playground_1498", licenseNumber: "630.10.10" } },
 };
 const dom = (r: SurveyReport, s: ConsultantSettings = settings) => render(<PrintableReport report={r} settings={s} />).container;
@@ -80,9 +81,23 @@ describe("the printed מתקן משחקים- ת\"י 1498", () => {
     expect(c.textContent).toContain('המתקנים הנ"ל לא מתאימים לדרישות התקן');
   });
 
-  it("closes with the certified inspector's name and registration, from the writer's settings", () => {
+  it("closes with the name and registration in the settings, not the copy an older report keeps", () => {
     const c = dom(report());
     expect(c.querySelector("[data-play-inspector]")!.textContent).toBe("בודק מוסמךיוסי שמרמ.ר 630.10.10");
-    expect(dom(report(), DEFAULT_SETTINGS).querySelector("[data-play-inspector]")!.textContent).toBe("בודק מוסמךיוסי שמר");
+  });
+
+  it("is signed by whoever this type's settings name, even on an employee's report he signed himself", () => {
+    const dor: ConsultantSettings = {
+      ...DEFAULT_SETTINGS, consultantName: "דור כובני",
+      reportFormats: {
+        accessibility: { surveyType: "accessibility", signatureImage: "data:image/png;base64,DOR" },
+        playground_1498: { surveyType: "playground_1498", professionalName: "יוסי שמר", licenseNumber: "1806", signatureImage: "data:image/png;base64,ENGINEER" },
+      },
+    };
+    const r = report({ signatureDataUrl: "data:image/png;base64,DRAWN", signatureConsultantName: "דור כובני" });
+    const c = dom(r, dor);
+    expect(c.querySelector("[data-play-inspector]")!.textContent).toBe("בודק מוסמךיוסי שמרמ.ר 1806");
+    expect(c.querySelector('img[alt="חתימה וחותמת"]')!.getAttribute("src")).toBe("data:image/png;base64,ENGINEER");
+    expect(c.textContent).not.toContain("דור כובני");
   });
 });

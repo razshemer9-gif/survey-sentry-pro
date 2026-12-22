@@ -471,7 +471,7 @@ export interface SurveyReport {
   /** The defects table. `text` is the defect, `facility` the number of the
    *  facility it was found on, `clause` the clause of the standard. */
   playDefects?: { id: string; text: string; facility?: string; clause?: string; severity?: "critical" | "severe" | "light"; details?: string; photos?: string[]; photoNotes?: string[]; photoLarge?: boolean[] }[];
-  playInspectorName?: string;               // from הגדרות, never typed: lib/report-identity
+  playInspectorName?: string;               // on older reports; no longer printed: lib/type-signer
   // ── נספח ב' משטרה — see lib/police-annex. address is the business's
   // כתובת, clientName שם בעל העסק, placeName the report's name in the list,
   // surveyDate תאריך הבדיקה. ──
@@ -559,6 +559,15 @@ export interface SurveyReportFormat {
   // too. See lib/welfare-prefill. ────────────────────────────────────────
   welfareQualification?: "safety_engineer" | "safety_officer" | "school_safety_inspector";
   welfareRegistrationNum?: string;
+  // ── מוס"ח, מתקן משחקים and רווחה: the details of whoever signs this type,
+  // in place of the person's own (professionalName is the name). Empty is
+  // the person's own. See lib/type-signer. ──
+  signerCompanyName?: string;
+  signerIdNumber?: string;
+  signerPhone?: string;
+  signerEmail?: string;
+  signerAddress?: string;
+  signerYearsExperience?: string;
   // ── סקר נגישות תחנות אוטובוס — what every stop's report shares. ──
   busStopRegulation?: string;        // the regulations line under the title
   /** The rows new reports start with; unset means the template's seven. */
