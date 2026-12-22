@@ -12,7 +12,12 @@ The edge function `supabase/functions/report-pdf` (with `_shared/report-rules.ts
 ## Status
 
 - Tested on a local PostgreSQL 17 with a stand-in for the Supabase services (`scripts/report-numbers`).
-- **Not applied to TEST and not applied to LIVE.** LIVE needs the owner's explicit approval.
+- Applied to TEST (`lbyunqijwtwviothfwnh`) on 22.12.2026, with the retroactive numbering (102 reports, SH-2026-00001 to SH-2026-00102) and `report-pdf` deployed. A report produced there afterwards printed its number.
+- **Not applied to LIVE.** LIVE needs the owner's explicit approval.
+
+## Speed
+
+Measured on TEST, 22.12.2026, iPhone-shaped headless Edge, CPU 4x slower, against today's app (no server step): the server step adds about 1 s to a small report and about 2 s to a 20-photo report. Before `forceFunctionRegion` it added about 3 s: the function ran in Europe, next to the phone, and each of its database steps went to Sydney.
 
 ## How a number is given
 

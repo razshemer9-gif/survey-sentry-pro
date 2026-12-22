@@ -81,9 +81,31 @@ function bytesOf(blob: Blob): Promise<Uint8Array> {
   });
 }
 
+/**
+ * Where the PDF service runs: beside the database (both projects are in
+ * Sydney). Left to itself it runs near the phone, in Europe, and each of its
+ * few database steps then crosses the world: about 1.2 s for an issue instead
+ * of 0.5 s (measured 22.12.2026). The owner: producing must not get slower.
+ */
+export const REPORT_PDF_REGION = "ap-southeast-2";
+
 function functionUrl(action: string): string {
   if (!supabaseConfig.ok) throw new Error("no server configured");
-  return `${supabaseConfig.url.replace(/\/$/, "")}/functions/v1/report-pdf?action=${action}`;
+  return `${supabaseConfig.url.replace(/\/$/, "")}/functions/v1/report-pdf?action=${action}&forceFunctionRegion=${REPORT_PDF_REGION}`;
+}
+
+/**
+ * Wakes the PDF service while the pages are drawn, so a service that has been
+ * idle does not start up only when the file is ready (up to 4 s). Answered
+ * with a refusal, which is all it is for: nothing is read or written.
+ */
+function wakeReportPdf(): void {
+  if (!supabaseConfig.ok) return;
+  supabase.auth.getSession().then(({ data }) => {
+    const token = data.session?.access_token;
+    if (!token || !supabaseConfig.ok) return;
+    return fetch(functionUrl("wake"), { method: "GET", headers: { Authorization: `Bearer ${token}`, apikey: supabaseConfig.key } });
+  }).catch(() => { /* only a head start */ });
 }
 
 /** Calls the PDF service as the signed-in user. */
@@ -125,6 +147,7 @@ export async function produceFinalPdf(req: FinalPdfRequest): Promise<FinalPdf> {
   if (blocker) throw blocker;
   // Needed once the pages are drawn: fetched meanwhile.
   preloadLightPdf();
+  wakeReportPdf();
 
   // The server must hold exactly the copy the pages are drawn from. It is
   // saved on the device first, as it always was before drawing: saving

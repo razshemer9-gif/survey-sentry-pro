@@ -7,6 +7,7 @@ const state = {
   push: "synced" as string,
   saved: [] as SurveyReport[],
   stored: undefined as SurveyReport | undefined,
+  woken: 0,
   fetches: [] as { url: string; headers: Record<string, string>; body: Uint8Array }[],
   respond: null as null | ((body: Uint8Array) => Response),
   /** What the server answers when asked for a number. */
@@ -41,7 +42,11 @@ const sha = (b: Uint8Array) => createHash("sha256").update(b).digest("hex");
 beforeEach(() => {
   state.push = "synced"; state.saved = []; state.stored = undefined; state.fetches = []; state.respond = null; state.reserved = 0; draw.mockClear();
   state.reserve = () => new Response(JSON.stringify({ report_no: "SH-2026-00042" }));
+  state.woken = 0;
   globalThis.fetch = vi.fn(async (url: string, init: RequestInit) => {
+    expect(url).toContain("forceFunctionRegion=ap-southeast-2");
+    url = url.replace("&forceFunctionRegion=ap-southeast-2", "");
+    if (url.endsWith("action=wake")) { state.woken++; expect(init.method).toBe("GET"); return new Response("", { status: 405 }); }
     if (url.endsWith("action=reserve")) { state.reserved++; return state.reserve!(); }
     const body = init.body as Uint8Array;
     state.fetches.push({ url, headers: init.headers as Record<string, string>, body });
@@ -72,6 +77,7 @@ describe("produceFinalPdf", () => {
     const out = await produceFinalPdf({ report: ready, restricted: true, draw });
     expect(state.saved).toHaveLength(1);
     const call = state.fetches[0];
+    expect(state.woken).toBe(1);
     expect(call.url).toBe("https://test-project.supabase.co/functions/v1/report-pdf?action=finalize");
     expect(call.headers.Authorization).toBe("Bearer jwt-of-the-user");
     expect(call.headers["x-report-id"]).toBe("r1");
