@@ -137,7 +137,8 @@ begin
                   from projects.settings s where s.key like 'bridge_seen:%'), '[]'::jsonb),
     'claims', coalesce((select jsonb_agg(jsonb_build_object('code', p.code, 'computer', c.computer, 'claimed_at', c.claimed_at,
                     'by_owner', c.by_owner) order by p.code)
-                  from projects.bridge_claims c join projects.projects p on p.id = c.project_id), '[]'::jsonb));
+                  from projects.bridge_claims c join projects.projects p on p.id = c.project_id
+                  where p.status not in ('closed', 'cancelled')), '[]'::jsonb));   -- read every minute: open projects only
 end; $$;
 
 revoke all on function projects.bridge_checkin(text, boolean, text) from public, anon;
