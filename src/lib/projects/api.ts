@@ -718,9 +718,13 @@ export async function addMember(projectId: string, userId: string, role: "reques
 }
 
 // ── The SHEMER Bridge switch (owner, 15.12.2026) ──
-export type BridgeComputer = { name: string; seen_at: string };
-/** computer: the one picked to draw (null = any); computers: every computer that checked in (21.12.2026). */
-export type BridgeStatus = { on: boolean; changed_at: string | null; seen_at: string | null; computer?: string | null; computers?: BridgeComputer[] };
+/** state (22.12.2026, migration 22): "ready", or "held: <why>" (AutoCAD in use, no Claude, a hold on that computer). */
+export type BridgeComputer = { name: string; seen_at: string; state?: string | null };
+/** Which computer has each project (22.12.2026): the first ready computer claims a new one; it stays there. */
+export type BridgeClaim = { code: string; computer: string; claimed_at: string; by_owner: boolean };
+/** computer: the one picked to draw (null = automatic); computers: every computer that checked in (21.12.2026);
+ *  claims: present once the database hands projects out by itself (migration 22). */
+export type BridgeStatus = { on: boolean; changed_at: string | null; seen_at: string | null; computer?: string | null; computers?: BridgeComputer[]; claims?: BridgeClaim[] };
 /** Owner only: is the office PC allowed to start drawing by itself, and when it was last seen. */
 export async function bridgeStatus(): Promise<BridgeStatus> {
   return rpc<BridgeStatus>("bridge_status", {});
@@ -731,4 +735,8 @@ export async function setBridgeLaunch(on: boolean): Promise<void> {
 /** Owner only: which computer draws (null = any). The same AutoCAD account is used on one computer at a time. */
 export async function setBridgeComputer(name: string | null): Promise<void> {
   await rpc<string | null>("set_bridge_computer", { p_name: name });
+}
+/** Owner only: move one project to a computer (null = free it; the next ready computer takes it). */
+export async function setProjectComputer(code: string, name: string | null): Promise<void> {
+  await rpc<string | null>("set_project_computer", { p_code: code, p_name: name });
 }

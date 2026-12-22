@@ -31,6 +31,19 @@ export function seenText(seenAt: string | null, now = Date.now()): string {
   return h < 48 ? `המחשב במשרד נראה לאחרונה לפני ${h} שע'` : `המחשב במשרד נראה לאחרונה לפני ${Math.round(h / 24)} ימים`;
 }
 
+/** a computer is ready when it checked in within 5 minutes and said "ready" */
+export function computerReady(c: BridgeComputer, now = Date.now()): boolean {
+  return c.state === "ready" && now - new Date(c.seen_at).getTime() <= 5 * 60000;
+}
+/** one short line per computer: ready / not ready and why / last seen */
+export function computerStateText(c: BridgeComputer, now = Date.now()): string {
+  const min = Math.max(0, Math.round((now - new Date(c.seen_at).getTime()) / 60000));
+  if (min > 5) return seenText(c.seen_at, now).replace("המחשב במשרד ", "").replace("נראה לאחרונה", "לא מחובר, נראה לאחרונה");
+  if (c.state === "ready") return "מוכן";
+  if (c.state?.startsWith("held")) return "לא לוקח עבודות עכשיו";
+  return "מחובר";
+}
+
 export function BridgeSwitch() {
   const qc = useQueryClient();
   const st = useQuery({ queryKey: ["projects", "bridge_status"], queryFn: bridgeStatus, refetchInterval: 60000 });
@@ -104,7 +117,38 @@ export function BridgeSwitch() {
         </span>
       </button>
     </div>
-    {computers.length > 1 && (
+    {st.data.claims !== undefined && computers.length > 0 && (
+      // 22.12.2026: the app picks the computer by itself; a pick here only forces one computer (rarely needed).
+      <div className="space-y-1.5">
+        <ul className="space-y-1">
+          {computers.map((c) => (
+            <li key={c.name} className="flex items-center gap-2 text-xs">
+              <span aria-hidden className={cn("h-2 w-2 shrink-0 rounded-full", computerReady(c) ? "bg-emerald-500" : "bg-amber-500")} />
+              <span className="font-bold">{computerLabel(c.name)}</span>
+              <span className="text-muted-foreground">{computerStateText(c)}</span>
+            </li>
+          ))}
+        </ul>
+        <div className="flex flex-wrap items-center gap-2" role="radiogroup" aria-label="באיזה מחשב משרטטים">
+          <span className="text-xs font-bold text-muted-foreground">משרטט ב:</span>
+          <button type="button" role="radio" aria-checked={!pick} disabled={busy} onClick={() => choose(null)}
+            className={cn("min-h-9 rounded-full border px-3 text-sm font-bold disabled:opacity-60",
+              !pick ? "border-primary bg-primary text-primary-foreground" : "border-border")}>
+            אוטומטי
+          </button>
+          {computers.length > 1 && computers.map((c) => (
+            <button key={c.name} type="button" role="radio" aria-checked={isPick(c.name)} disabled={busy}
+              onClick={() => choose(c.name)}
+              className={cn("min-h-9 rounded-full border px-3 text-sm font-bold disabled:opacity-60",
+                isPick(c.name) ? "border-primary bg-primary text-primary-foreground" : "border-border")}>
+              רק {computerLabel(c.name)}
+            </button>
+          ))}
+        </div>
+        {!pick && <p className="text-xs text-muted-foreground">פרויקט חדש הולך למחשב הפנוי. פרויקט שהתחיל נשאר במחשב שלו.</p>}
+      </div>
+    )}
+    {st.data.claims === undefined && computers.length > 1 && (
       <div className="flex flex-wrap items-center gap-2" role="radiogroup" aria-label="באיזה מחשב משרטטים">
         <span className="text-xs font-bold text-muted-foreground">משרטט ב:</span>
         {computers.map((c) => (

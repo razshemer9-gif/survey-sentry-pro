@@ -9,7 +9,7 @@ const api = vi.hoisted(() => ({
 }));
 vi.mock("@/lib/projects/api", () => api);
 vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
-import { BridgeSwitch, seenText } from "./BridgeSwitch";
+import { BridgeSwitch, computerStateText, seenText } from "./BridgeSwitch";
 
 const show = () => render(<QueryClientProvider client={new QueryClient()}><BridgeSwitch /></QueryClientProvider>);
 
@@ -49,5 +49,24 @@ describe("the SHEMER Bridge switch", () => {
     expect(seenText(null, now)).toMatch(/עוד לא דיווח/);
     expect(seenText("2026-12-15T11:30:00Z", now)).toMatch(/לפני 30 דק'/);
     expect(seenText("2026-12-15T07:00:00Z", now)).toMatch(/לפני 5 שע'/);
+  });
+});
+
+describe("the app picks the computer by itself (22.12.2026)", () => {
+  it("shows each computer's state and 'automatic' as the default; a pick forces one computer", async () => {
+    const now = new Date().toISOString();
+    api.bridgeStatus.mockResolvedValueOnce({ on: true, changed_at: null, seen_at: now, computer: null, claims: [],
+      computers: [{ name: "PC", seen_at: now, state: "ready" }, { name: "Mac", seen_at: now, state: "held: AutoCAD in use" }] } as never);
+    show();
+    expect((await screen.findByRole("radio", { name: "אוטומטי" })).getAttribute("aria-checked")).toBe("true");
+    expect(screen.getByText("מוכן")).toBeTruthy();
+    expect(screen.getByText("לא לוקח עבודות עכשיו")).toBeTruthy();
+    fireEvent.click(screen.getByRole("radio", { name: "רק MacBook" }));
+    await waitFor(() => expect(api.setBridgeComputer).toHaveBeenCalledWith("Mac"));
+  });
+  it("a computer silent for more than 5 minutes is shown as not connected", () => {
+    const t = Date.parse("2026-12-22T20:00:00Z");
+    expect(computerStateText({ name: "Mac", seen_at: "2026-12-22T19:40:00Z", state: "ready" }, t)).toBe("לא מחובר, נראה לאחרונה לפני 20 דק'");
+    expect(computerStateText({ name: "PC", seen_at: "2026-12-22T19:58:00Z", state: "ready" }, t)).toBe("מוכן");
   });
 });
