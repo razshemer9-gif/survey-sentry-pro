@@ -12,7 +12,6 @@ import {
 import { startableTypes, canStartReportOfType } from "@/lib/clause-lock";
 import { loadCompanySafetyClauses, loadPublishedDisplayName, loadStartingItems, loadUserSettings, newReport, prefetchRecentReports, saveReport } from "@/lib/storage";
 import { startSyncEngine } from "@/lib/sync-engine";
-import { welfareInspectorPrefill } from "@/lib/welfare-prefill";
 import { form8ExpertPrefill, form8IdentityMissing } from "@/lib/form8-prefill";
 import { busStopIdentity, busStopStartingItems } from "@/lib/bus-stop";
 import { safetyControllerPrefill } from "@/lib/safety-controller";
@@ -151,12 +150,9 @@ const Index = () => {
       // They come from the account; see lib/welfare-prefill for what the
       // retyping had been costing.
       if (selectedType === "welfare_inspection") {
-        const settings = user ? await loadUserSettings(user.id) : null;
-        const draft = {
-          ...newReport(selectedType),
-          ...(settings ? welfareInspectorPrefill(settings) : {}),
-        };
-        const r = await saveReport(draft);
+        // The inspector's details are the owner's, read when it is printed
+        // (lib/owner-signer), so a new report carries no copy of them.
+        const r = await saveReport(newReport(selectedType));
         setTypeDialogOpen(false);
         navigate(`/report/${r.id}`);
         return;

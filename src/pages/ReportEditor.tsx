@@ -3640,29 +3640,9 @@ export default function ReportEditor() {
                   />
                 </Section>
 
-                {/* פרטי עורך המבדק */}
-                <Section title="פרטי עורך המבדק" bodyClassName="space-y-3">
-                  {/* Only the qualification is asked here. The name, identity
-                      number, telephone, e-mail, registration number and length
-                      of service are the inspector's own and come from הגדרות:
-                      typed into each report they had produced three identity
-                      numbers for one person across 13 filed inspections, and
-                      two different lengths of service. */}
-                  <Field label="הגדרת הכשירות">
-                    <ChoiceGroup
-                      layout="column"
-                      clearable
-                      label="הגדרת הכשירות"
-                      value={report.welfareQualification}
-                      onChange={(v) => update({ welfareQualification: v })}
-                      options={[
-                        { value: "safety_engineer", label: "מהנדס בטיחות רשום" },
-                        { value: "safety_officer", label: "ממונה על הבטיחות (יש לצרף אישור כשירות בתוקף)" },
-                        { value: "school_safety_inspector", label: "עורך מבדקי בטיחות של מוסדות חינוך" },
-                      ] as const}
-                    />
-                  </Field>
-                </Section>
+                {/* פרטי עורך המבדק: the owner's, whoever writes the report
+                    (lib/owner-signer). The qualification box too comes from
+                    his settings, so it is not asked here any more. */}
               </>
             );
           })()}
