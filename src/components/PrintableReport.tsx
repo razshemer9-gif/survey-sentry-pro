@@ -9,6 +9,7 @@ import { anySignature, matosSignature, stampsForScope } from "@/lib/report-signa
 import { printedReport } from "@/lib/finding-selection";
 import { ISRAEL_STATE_EMBLEM, MOLSA_HEADER_LOGO } from "@/lib/welfare-logos";
 import { welfareInspectorPrefill } from "@/lib/welfare-prefill";
+import { hasTypeSigner, withTypeSigner } from "@/lib/type-signer";
 import {
   ELEMENT_STABILITY_FOOTER,
   ELEMENT_STABILITY_RESULT_STABLE,
@@ -151,7 +152,10 @@ const HeaderBanner = ({ src, alt = "" }: { src: string; alt?: string }) => (
   </div>
 );
 
-export const PrintableReport = forwardRef<HTMLDivElement, Props>(({ report: fullReport, settings }, ref) => {
+export const PrintableReport = forwardRef<HTMLDivElement, Props>(({ report: fullReport, settings: accountSettings }, ref) => {
+  // מוס"ח, מתקן משחקים and רווחה print the signer kept in their own
+  // settings — see lib/type-signer.
+  const settings = withTypeSigner(fullReport.surveyType, accountSettings);
   // An accessibility survey prints only the findings switched on for it.
   const report = printedReport(fullReport);
   const surveyConfig = getSurveyType(report.surveyType);
@@ -160,7 +164,8 @@ export const PrintableReport = forwardRef<HTMLDivElement, Props>(({ report: full
   // signed onto this report, wins; otherwise any the consultant has set —
   // settings keep one per report type, and nobody expects to upload the same
   // stamp seven times. See ./lib/report-signature.
-  const settingsSignature = fmt.signatureImage || anySignature(settings);
+  // A type with its own signer prints only its own stamp: never another of the person's (lib/type-signer).
+  const settingsSignature = fmt.signatureImage || (hasTypeSigner(report.surveyType) ? undefined : anySignature(settings));
   /**
    * The stamp on a טופס 8.
    *
@@ -1277,8 +1282,8 @@ export const PrintableReport = forwardRef<HTMLDivElement, Props>(({ report: full
     const chosenParts = playParts(report);
     const facilities = playFacilityRows(report);
     const defects = playDefectRows(report);
-    // The owner's name and stamp, whoever wrote or signed the report — see
-    // lib/owner-signer. Never the copy an older report keeps.
+    // The name and stamp in this type's settings, whoever signed the
+    // report — see lib/type-signer. Never the copy an older report keeps.
     const inspectorName = fmt.professionalName || settings.consultantName;
     const stamp = settingsSignature;
     const certNumber = playCertificateNumber(report);
@@ -2586,8 +2591,8 @@ export const PrintableReport = forwardRef<HTMLDivElement, Props>(({ report: full
 
   // ── Welfare inspection: government form layout ────────────────────────────
   if (report.surveyType === "welfare_inspection") {
-    // The inspector is whoever the settings say: the owner, whoever wrote
-    // the report (lib/owner-signer). Never the copy an older report keeps.
+    // The inspector is whoever this type's settings say (lib/type-signer).
+    // Never the copy an older report keeps.
     const inspector = { ...report, ...welfareInspectorPrefill(settings) };
     const headerColor = "#1b75bc"; // Ministry blue, matches the original form
     const inspectorFull = `${inspector.welfareInspectorFirstName ?? ""} ${inspector.welfareInspectorLastName ?? ""}`.trim();

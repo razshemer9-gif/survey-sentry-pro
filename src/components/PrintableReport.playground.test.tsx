@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { render } from "@testing-library/react";
 import { PrintableReport } from "./PrintableReport";
-import { withOwnerSigner } from "@/lib/owner-signer";
 import { DEFAULT_SETTINGS, type ConsultantSettings, type SurveyReport } from "@/lib/types";
 
 const report = (over: Partial<SurveyReport> = {}): SurveyReport => ({
@@ -87,22 +86,18 @@ describe("the printed מתקן משחקים- ת\"י 1498", () => {
     expect(c.querySelector("[data-play-inspector]")!.textContent).toBe("בודק מוסמךיוסי שמרמ.ר 630.10.10");
   });
 
-  it("is signed by the owner when an employee wrote it, and even signed it", () => {
+  it("is signed by whoever this type's settings name, even on an employee's report he signed himself", () => {
     const dor: ConsultantSettings = {
       ...DEFAULT_SETTINGS, consultantName: "דור כובני",
-      reportFormats: { accessibility: { surveyType: "accessibility", signatureImage: "data:image/png;base64,DOR" } },
-    };
-    const signer = {
-      consultantName: "יוסי שמר",
-      reportFormats: { playground_1498: { surveyType: "playground_1498" as const, signatureImage: "data:image/png;base64,ENGINEER" } },
+      reportFormats: {
+        accessibility: { surveyType: "accessibility", signatureImage: "data:image/png;base64,DOR" },
+        playground_1498: { surveyType: "playground_1498", professionalName: "יוסי שמר", licenseNumber: "1806", signatureImage: "data:image/png;base64,ENGINEER" },
+      },
     };
     const r = report({ signatureDataUrl: "data:image/png;base64,DRAWN", signatureConsultantName: "דור כובני" });
-    const c = dom(r, withOwnerSigner(r, dor, signer));
-    expect(c.querySelector("[data-play-inspector]")!.textContent).toBe("בודק מוסמךיוסי שמר");
+    const c = dom(r, dor);
+    expect(c.querySelector("[data-play-inspector]")!.textContent).toBe("בודק מוסמךיוסי שמרמ.ר 1806");
     expect(c.querySelector('img[alt="חתימה וחותמת"]')!.getAttribute("src")).toBe("data:image/png;base64,ENGINEER");
     expect(c.textContent).not.toContain("דור כובני");
-    // No stamp from the owner prints none, never the author's.
-    const bare = dom(r, withOwnerSigner(r, dor, { consultantName: "יוסי שמר" }));
-    expect(bare.querySelector('img[alt="חתימה וחותמת"]')).toBeNull();
   });
 });

@@ -51,7 +51,6 @@ import { STANDARDS_DATA } from "@/lib/standards-data";
 import { eduFindingLabel } from "@/lib/edu-findings";
 import { reportIdentitySync } from "@/lib/report-identity";
 import { settingsAccountFor } from "@/lib/report-author-settings";
-import { OwnerSigner, loadOwnerSigner, ownerSignedLabel, ownerSignedType, withOwnerSigner } from "@/lib/owner-signer";
 import { getReport, loadCompanySafetyClauses, loadUserSettings, loadUserSettingsResult, saveCompanySafetyClauses, saveReferencePhotos, saveReport } from "@/lib/storage";
 import { isDirty } from "@/lib/offline-db";
 import { subscribeSyncStatus } from "@/lib/sync-engine";
@@ -311,21 +310,7 @@ export default function ReportEditor() {
   );
   const reportSettingsReady = foreignAccount ? foreignReady : settingsLoaded;
 
-  // A מוס"ח or מתקן משחקים report prints the owner's name, details and
-  // stamp, whoever wrote it — see lib/owner-signer.
-  const ownerSigns = report ? ownerSignedType(report) : null;
-  const [ownerSigner, setOwnerSigner] = useState<OwnerSigner | null>(null);
-  useEffect(() => {
-    setOwnerSigner(null);
-    if (!ownerSigns || !user) return;
-    let stale = false;
-    loadOwnerSigner(ownerSigns).then((s) => { if (!stale) setOwnerSigner(s); });
-    return () => { stale = true; };
-  }, [ownerSigns, user]);
-  const printSettings = useMemo(
-    () => (report ? withOwnerSigner(report, reportSettings, ownerSigner) : reportSettings),
-    [report, reportSettings, ownerSigner],
-  );
+  const printSettings = reportSettings;
 
   // A report carries its own copy of who signed it (טופס 8, מבדק רווחה,
   // תחנות אוטובוס, יציבות אלמנטים), so that it never depends on who has it
@@ -731,16 +716,6 @@ export default function ReportEditor() {
           if (settingsAccount === user.id) { setSettings(fresh); setSettingsLoaded(true); }
           else setForeignSettings({ id: settingsAccount, settings: fresh });
         });
-      }
-      // A report the owner signs does not go out in anyone else's name.
-      const signedType = ownerSignedType(latest);
-      if (signedType && !ownerSigner) {
-        const signer = await loadOwnerSigner(signedType, 20_000);
-        if (!signer) {
-          toast.error(`פרטי החותם של ${ownerSignedLabel(signedType)} (יוסי) לא נטענו — בדוק חיבור לאינטרנט ונסה שוב. הדוח לא הופק.`);
-          return;
-        }
-        flushSync(() => setOwnerSigner(signer));
       }
       // Load the heavy PDF engine on demand (kept out of the initial bundle).
       dropPendingAutosave();
@@ -3640,9 +3615,9 @@ export default function ReportEditor() {
                   />
                 </Section>
 
-                {/* פרטי עורך המבדק: the owner's, whoever writes the report
-                    (lib/owner-signer). The qualification box too comes from
-                    his settings, so it is not asked here any more. */}
+                {/* פרטי עורך המבדק, the qualification box among them, come
+                    from this type's settings (lib/type-signer), so they
+                    are not asked here. */}
               </>
             );
           })()}

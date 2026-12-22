@@ -12,7 +12,6 @@ import { importWithReload } from "@/lib/dynamic-import";
 import { canShareFiles } from "@/lib/pdf";
 import { reportIdentitySync } from "@/lib/report-identity";
 import { loadSettingsForReports } from "@/lib/report-author-settings";
-import { OwnerSignedType, OwnerSigner, loadOwnerSigner, ownerSignedLabel, ownerSignedType, withOwnerSigner } from "@/lib/owner-signer";
 import { Button } from "@/components/ui/button";
 import {
   Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle,
@@ -204,21 +203,7 @@ export function ReportListScreen({
       const settingsOf = user
         ? await loadSettingsForReports(fetched, user.id, role, loadOr)
         : new Map<string, { accountId: string; settings: ConsultantSettings }>();
-      // Some types print the owner's name and stamp — see lib/owner-signer.
-      const signers = new Map<OwnerSignedType, OwnerSigner>();
-      for (const type of new Set(fetched.map(ownerSignedType))) {
-        if (!type) continue;
-        const signer = await loadOwnerSigner(type, 20_000);
-        if (!signer) {
-          toast.error(`פרטי החותם של ${ownerSignedLabel(type)} (יוסי) לא נטענו — בדוק חיבור לאינטרנט ונסה שוב. הדוחות לא הופקו.`);
-          return;
-        }
-        signers.set(type, signer);
-      }
-      const settingsFor = (r: SurveyReport) => {
-        const type = ownerSignedType(r);
-        return withOwnerSigner(r, settingsOf.get(r.id)?.settings ?? { ...DEFAULT_SETTINGS }, type && signers.get(type));
-      };
+      const settingsFor = (r: SurveyReport) => settingsOf.get(r.id)?.settings ?? { ...DEFAULT_SETTINGS };
       const noSettings = fetched.filter((r) => unsigned.has(settingsOf.get(r.id)?.accountId ?? ""));
       if (noSettings.length > 0) {
         toast.error("ההגדרות (שם הבודק והחותמת) לא נטענו — בדוק חיבור לאינטרנט ונסה שוב. הדוחות לא הופקו.");

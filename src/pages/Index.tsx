@@ -150,8 +150,8 @@ const Index = () => {
       // They come from the account; see lib/welfare-prefill for what the
       // retyping had been costing.
       if (selectedType === "welfare_inspection") {
-        // The inspector's details are the owner's, read when it is printed
-        // (lib/owner-signer), so a new report carries no copy of them.
+        // The inspector's details are read from this type's settings when it
+        // is printed (lib/type-signer), so a new report carries no copy.
         const r = await saveReport(newReport(selectedType));
         setTypeDialogOpen(false);
         navigate(`/report/${r.id}`);
