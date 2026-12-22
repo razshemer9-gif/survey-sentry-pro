@@ -22,7 +22,13 @@ returns boolean language plpgsql security definer set search_path = '' as $$
 declare v_on boolean;
 begin
   if not projects.is_station() then raise exception 'projects: station only' using errcode = '42501'; end if;
-  v_on := projects.bridge_heartbeat(p_computer);                  -- validates the name, records bridge_seen:<name>
+  if p_computer is null or p_computer !~ '^[A-Za-z0-9 ._-]{1,40}$' then raise exception 'projects: bad computer name'; end if;
+  insert into projects.settings (key, value, updated_at) values ('bridge_seen', 'station', now())
+    on conflict (key) do update set updated_at = now();
+  insert into projects.settings (key, value, updated_at) values ('bridge_seen:' || lower(p_computer), p_computer, now())
+    on conflict (key) do update set value = excluded.value, updated_at = now();
+  v_on := coalesce((select value from projects.settings where key = 'bridge_launch'), 'on') = 'on'
+      and coalesce((select lower(nullif(value, '')) from projects.settings where key = 'bridge_computer'), lower(p_computer)) = lower(p_computer);
   insert into projects.settings (key, value, updated_at)
     values ('bridge_ready:' || lower(p_computer),
             case when p_ready then 'ready' else 'held: ' || left(coalesce(nullif(trim(p_why), ''), 'no reason given'), 200) end, now())
@@ -30,14 +36,39 @@ begin
   return v_on;
 end; $$;
 
+-- A watcher that does not know claims (an old bridge, a wrong rollout order, a bridge restored from a backup) asks
+-- bridge_heartbeat: from now on it answers false, so such a watcher starts no run beside a claiming one. It still checks
+-- in (the app lists it). New watchers use bridge_checkin.
+create or replace function projects.bridge_heartbeat(p_computer text)
+returns boolean language plpgsql security definer set search_path = '' as $$
+begin
+  if not projects.is_station() then raise exception 'projects: station only' using errcode = '42501'; end if;
+  if p_computer is null or p_computer !~ '^[A-Za-z0-9 ._-]{1,40}$' then raise exception 'projects: bad computer name'; end if;
+  insert into projects.settings (key, value, updated_at) values ('bridge_seen', 'station', now())
+    on conflict (key) do update set updated_at = now();
+  insert into projects.settings (key, value, updated_at) values ('bridge_seen:' || lower(p_computer), p_computer, now())
+    on conflict (key) do update set value = excluded.value, updated_at = now();
+  return false;
+end; $$;
+
+create or replace function projects.bridge_heartbeat()
+returns boolean language plpgsql security definer set search_path = '' as $$
+begin
+  if not projects.is_station() then raise exception 'projects: station only' using errcode = '42501'; end if;
+  insert into projects.settings (key, value, updated_at) values ('bridge_seen', 'station', now())
+    on conflict (key) do update set updated_at = now();
+  return false;
+end; $$;
+
 -- Claim one project for this computer. Atomic: one INSERT ... ON CONFLICT DO UPDATE with the condition inside it.
 -- true  = this computer has it (newly, or already: a second call by the same computer answers true);
--- false = the switch is off, another computer is picked, or another computer has the project (owner named in 'owner').
+-- false = another computer is picked, or another computer has the project (owner named in 'owner').
+-- The switch is not asked here: it is about automatic starts, and the watcher reads it itself in the same check;
+-- a "bridge pull" by hand may claim while the switch is off.
 create or replace function projects.claim_project(p_code text, p_computer text)
 returns jsonb language plpgsql security definer set search_path = '' as $$
 declare
   v_pick text := (select nullif(value, '') from projects.settings where key = 'bridge_computer');
-  v_on   boolean := coalesce((select value from projects.settings where key = 'bridge_launch'), 'on') = 'on';
   v_id   uuid;
   v_got  text;
 begin
@@ -45,7 +76,6 @@ begin
   if p_computer is null or p_computer !~ '^[A-Za-z0-9 ._-]{1,40}$' then raise exception 'projects: bad computer name'; end if;
   select id into v_id from projects.projects where code = p_code;
   if v_id is null then raise exception 'projects: no such project' using errcode = 'P0002'; end if;
-  if not v_on then return jsonb_build_object('ok', false, 'why', 'switch off'); end if;
   if v_pick is not null and lower(v_pick) <> lower(p_computer) then
     return jsonb_build_object('ok', false, 'why', 'picked', 'owner', v_pick);
   end if;
