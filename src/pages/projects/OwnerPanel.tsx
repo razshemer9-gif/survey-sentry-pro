@@ -36,6 +36,7 @@ import { addFileGetId, OfficeFilesSection, OpenProduct } from "./FilesSection";
 import { isV2 } from "@/lib/projects/eventForm";
 import { QuestionsSection, questionsFor } from "./MessagesSection";
 import { CardLink, HeaderMenu, HubCard, MissingBox, RowList, Sheets, useSheet, type MenuItem, type Row } from "./ProjectLayout";
+import { ProjectComputer } from "./ProjectComputer";
 import { CTA, errorText, QUIET, SEND, StatusChip } from "./shared";
 
 /** Files a final version of each product holds (the database checks the same). */
@@ -646,6 +647,8 @@ export function OwnerView({ fetching, ownDraft, panels, ...props }: OwnerProps &
             </CardLink>
           )}
           <OwnerNextStep desk={desk} onShowDetails={() => sheet.show("details")} onShowWaiting={() => sheet.show("talk")} />
+          {/* 22.12.2026: which drawing computer has it, a wait for it with the time, and the move to the other one. */}
+          {!desk.noteFor && <ProjectComputer project={project} />}
         </HubCard>
         <RowList rows={rows} onOpen={sheet.show} />
       </div>
