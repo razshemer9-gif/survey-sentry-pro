@@ -31,14 +31,32 @@ export function seenText(seenAt: string | null, now = Date.now()): string {
   return h < 48 ? `המחשב במשרד נראה לאחרונה לפני ${h} שע'` : `המחשב במשרד נראה לאחרונה לפני ${Math.round(h / 24)} ימים`;
 }
 
+/** The one rule for "checked in lately", here and on a project's card: within the last 5 minutes, in raw time. */
+export const RECENT_MS = 5 * 60000;
+export function checkedInRecently(c: BridgeComputer, now = Date.now()): boolean {
+  return now - new Date(c.seen_at).getTime() <= RECENT_MS;
+}
 /** a computer is ready when it checked in within 5 minutes and said "ready" */
 export function computerReady(c: BridgeComputer, now = Date.now()): boolean {
-  return c.state === "ready" && now - new Date(c.seen_at).getTime() <= 5 * 60000;
+  return c.state === "ready" && checkedInRecently(c, now);
 }
-/** one short line per computer: ready / not ready and why / last seen */
+
+/**
+ * 23.12.2026: the project a computer is drawing now. While a station draws, it checks in every minute with the state
+ * "held: drawing <project code>". Only that exact form counts, and only when it checked in lately; any other "held..."
+ * is a hold. The English state text itself is never shown.
+ */
+const DRAWING = /^held: drawing ([A-Z]{2}-\d{4}-\d{4})$/;
+export function drawingNow(c: BridgeComputer, now = Date.now()): string | null {
+  const m = c.state ? DRAWING.exec(c.state) : null;
+  return m && checkedInRecently(c, now) ? m[1] : null;
+}
+
+/** one short line per computer: ready / drawing a project / not ready / last seen (one 5-minute rule) */
 export function computerStateText(c: BridgeComputer, now = Date.now()): string {
-  const min = Math.max(0, Math.round((now - new Date(c.seen_at).getTime()) / 60000));
-  if (min > 5) return seenText(c.seen_at, now).replace("המחשב במשרד ", "").replace("נראה לאחרונה", "לא מחובר, נראה לאחרונה");
+  if (!checkedInRecently(c, now)) return seenText(c.seen_at, now).replace("המחשב במשרד ", "").replace("נראה לאחרונה", "לא מחובר, נראה לאחרונה");
+  const code = drawingNow(c, now);
+  if (code) return `משרטט עכשיו את ${code}`;
   if (c.state === "ready") return "מוכן";
   if (c.state?.startsWith("held")) return "לא לוקח עבודות עכשיו";
   return "מחובר";

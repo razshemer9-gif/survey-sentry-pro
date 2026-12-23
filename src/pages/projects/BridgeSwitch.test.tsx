@@ -9,7 +9,7 @@ const api = vi.hoisted(() => ({
 }));
 vi.mock("@/lib/projects/api", () => api);
 vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
-import { BridgeSwitch, computerStateText, seenText } from "./BridgeSwitch";
+import { BridgeSwitch, checkedInRecently, computerStateText, drawingNow, seenText } from "./BridgeSwitch";
 
 const show = () => render(<QueryClientProvider client={new QueryClient()}><BridgeSwitch /></QueryClientProvider>);
 
@@ -68,5 +68,42 @@ describe("the app picks the computer by itself (22.12.2026)", () => {
     const t = Date.parse("2026-12-22T20:00:00Z");
     expect(computerStateText({ name: "Mac", seen_at: "2026-12-22T19:40:00Z", state: "ready" }, t)).toBe("לא מחובר, נראה לאחרונה לפני 20 דק'");
     expect(computerStateText({ name: "PC", seen_at: "2026-12-22T19:58:00Z", state: "ready" }, t)).toBe("מוכן");
+  });
+});
+
+describe("23.12 round 2: a computer that is drawing a project", () => {
+  const T = Date.parse("2026-12-23T20:00:00Z");
+  const at = (sec: number) => new Date(T - sec * 1000).toISOString();
+
+  it("drawingNow: only 'held: drawing <code>', and only within 5 minutes", () => {
+    expect(drawingNow({ name: "PC", seen_at: at(60), state: "held: drawing EV-2026-0013" }, T)).toBe("EV-2026-0013");
+    expect(drawingNow({ name: "PC", seen_at: at(300), state: "held: drawing ST-2026-0002" }, T)).toBe("ST-2026-0002");
+    expect(drawingNow({ name: "PC", seen_at: at(301), state: "held: drawing EV-2026-0013" }, T)).toBeNull();
+    for (const state of ["held: drawing EV-2026-0013 x", "held: drawing ev-2026-0013", "held:drawing EV-2026-0013", "held: drawing ", "held: AutoCAD in use", "ready", null]) {
+      expect(drawingNow({ name: "PC", seen_at: at(60), state }, T), String(state)).toBeNull();
+    }
+  });
+
+  it("the list line says it draws that project now, not 'not taking work'; a stale one is silent", () => {
+    expect(computerStateText({ name: "PC", seen_at: at(60), state: "held: drawing EV-2026-0013" }, T)).toBe("משרטט עכשיו את EV-2026-0013");
+    expect(computerStateText({ name: "PC", seen_at: at(60), state: "held: AutoCAD in use" }, T)).toBe("לא לוקח עבודות עכשיו");
+    expect(computerStateText({ name: "PC", seen_at: at(20 * 60), state: "held: drawing EV-2026-0013" }, T)).toMatch(/^לא מחובר, נראה לאחרונה/);
+  });
+
+  it("one 5-minute rule: 5:10 ago is silent (the rounded minutes said 'ready' before)", () => {
+    expect(computerStateText({ name: "PC", seen_at: at(310), state: "ready" }, T)).toBe("לא מחובר, נראה לאחרונה לפני 5 דק'");
+    expect(computerStateText({ name: "PC", seen_at: at(300), state: "ready" }, T)).toBe("מוכן");
+    expect(checkedInRecently({ name: "PC", seen_at: at(300) }, T)).toBe(true);
+    expect(checkedInRecently({ name: "PC", seen_at: at(301) }, T)).toBe(false);
+  });
+
+  it("the card at the bottom of the list: 'drawing <code> now', and never the English state", async () => {
+    const now = new Date().toISOString();
+    api.bridgeStatus.mockResolvedValueOnce({ on: true, changed_at: null, seen_at: now, computer: null, claims: [],
+      computers: [{ name: "PC", seen_at: now, state: "held: drawing EV-2026-0013" }, { name: "Mac", seen_at: now, state: "held: AutoCAD in use" }] } as never);
+    const { container } = show();
+    expect(await screen.findByText("משרטט עכשיו את EV-2026-0013")).toBeTruthy();
+    expect(screen.getAllByText("לא לוקח עבודות עכשיו")).toHaveLength(1);   // the Mac's hold only
+    expect(container.textContent).not.toMatch(/held|drawing|AutoCAD in use/);
   });
 });
