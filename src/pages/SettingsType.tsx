@@ -15,6 +15,7 @@ import { RONIT_PROFESSIONS, RONIT_REGISTRIES, ronitConsultant } from "@/lib/roni
 import { POLICE_PROFESSIONS } from "@/lib/police-annex";
 import { BUS_STOP_DEFAULT_REGULATION, BUS_STOP_DEFAULT_REQUIREMENTS, BusStopRequirement } from "@/lib/bus-stop";
 import { SurveyReportFormat, SurveyType } from "@/lib/types";
+import { hasTypeSigner } from "@/lib/type-signer";
 
 /**
  * One survey type's settings.
@@ -91,6 +92,34 @@ export default function SettingsType() {
             </Button>
           )}
         </Section>
+
+        {/* מוס"ח, מתקן משחקים and רווחה: who signs them, in place of the
+            person's own details — see lib/type-signer. */}
+        {hasTypeSigner(id) && (
+          <>
+            <Section title="פרטי החותם בדוח" flush>
+              <Row label="שם">
+                <RowInput value={fmt.professionalName ?? ""} onChange={(v) => upd({ professionalName: v || undefined })} placeholder={settings.consultantName || undefined} />
+              </Row>
+              <Row label="חברה">
+                <RowInput value={fmt.signerCompanyName ?? ""} onChange={(v) => upd({ signerCompanyName: v || undefined })} placeholder={settings.companyName || undefined} />
+              </Row>
+              <Row label="ת.ז.">
+                <RowInput value={fmt.signerIdNumber ?? ""} onChange={(v) => upd({ signerIdNumber: v || undefined })} placeholder={settings.idNumber || undefined} dir="ltr" inputMode="numeric" />
+              </Row>
+              <Row label="טלפון">
+                <RowInput value={fmt.signerPhone ?? ""} onChange={(v) => upd({ signerPhone: v || undefined })} placeholder={settings.phone || undefined} dir="ltr" inputMode="tel" />
+              </Row>
+              <Row label="דוא&quot;ל">
+                <RowInput value={fmt.signerEmail ?? ""} onChange={(v) => upd({ signerEmail: v || undefined })} placeholder={settings.email || undefined} dir="ltr" inputMode="email" />
+              </Row>
+              <Row label="כתובת">
+                <RowInput value={fmt.signerAddress ?? ""} onChange={(v) => upd({ signerAddress: v || undefined })} placeholder={settings.address || undefined} />
+              </Row>
+            </Section>
+            <Hint>מה שממולא כאן מודפס בדוח הזה במקום הפרטים של העובד. שדה ריק: יודפסו הפרטים של העובד עצמו.</Hint>
+          </>
+        )}
 
         {/* נגישות and טופס 8: the מתו"ס stamp. A report that covers מתו"ס
             prints it, one that covers שירות prints the stamp above, one that
@@ -281,12 +310,11 @@ export default function SettingsType() {
                   dir="ltr"
                 />
               </Row>
-              {/* One value on the account — only this form asks for it. */}
               <Row label="שנות ותק">
                 <RowInput
-                  value={settings.yearsExperience ?? ""}
-                  onChange={(v) => setAccount({ yearsExperience: v || undefined })}
-                  dir="ltr" inputMode="numeric" placeholder="10"
+                  value={fmt.signerYearsExperience ?? ""}
+                  onChange={(v) => upd({ signerYearsExperience: v || undefined })}
+                  dir="ltr" inputMode="numeric" placeholder={settings.yearsExperience || "10"}
                 />
               </Row>
             </Section>
@@ -294,7 +322,7 @@ export default function SettingsType() {
         )}
 
         {/* מתקן משחקים- ת"י 1498: the certified inspector's registration,
-            printed under their name at the end of the certificate. */}
+            printed under the name at the end of the certificate. */}
         {id === "playground_1498" && (
           <>
             <Section title="בודק מוסמך" flush>
@@ -306,7 +334,7 @@ export default function SettingsType() {
                 />
               </Row>
             </Section>
-            <Hint>שם הבודק נלקח מפרטי העובד בהגדרות. החותמת שלמעלה מודפסת בסוף התעודה, ליד השם וה-מ.ר.</Hint>
+            <Hint>החותמת שלמעלה מודפסת בסוף התעודה, ליד השם וה-מ.ר.</Hint>
           </>
         )}
 

@@ -8,6 +8,8 @@ import { itemPhotoLarge, itemPhotoNotes, itemPhotos } from "@/lib/item-photos";
 import { anySignature, matosSignature, stampsForScope } from "@/lib/report-signature";
 import { printedReport } from "@/lib/finding-selection";
 import { ISRAEL_STATE_EMBLEM, MOLSA_HEADER_LOGO } from "@/lib/welfare-logos";
+import { welfareInspectorPrefill } from "@/lib/welfare-prefill";
+import { hasTypeSigner, withTypeSigner } from "@/lib/type-signer";
 import {
   ELEMENT_STABILITY_FOOTER,
   ELEMENT_STABILITY_RESULT_STABLE,
@@ -150,7 +152,10 @@ const HeaderBanner = ({ src, alt = "" }: { src: string; alt?: string }) => (
   </div>
 );
 
-export const PrintableReport = forwardRef<HTMLDivElement, Props>(({ report: fullReport, settings }, ref) => {
+export const PrintableReport = forwardRef<HTMLDivElement, Props>(({ report: fullReport, settings: accountSettings }, ref) => {
+  // מוס"ח, מתקן משחקים and רווחה print the signer kept in their own
+  // settings — see lib/type-signer.
+  const settings = withTypeSigner(fullReport.surveyType, accountSettings);
   // An accessibility survey prints only the findings switched on for it.
   const report = printedReport(fullReport);
   const surveyConfig = getSurveyType(report.surveyType);
@@ -159,7 +164,8 @@ export const PrintableReport = forwardRef<HTMLDivElement, Props>(({ report: full
   // signed onto this report, wins; otherwise any the consultant has set —
   // settings keep one per report type, and nobody expects to upload the same
   // stamp seven times. See ./lib/report-signature.
-  const settingsSignature = fmt.signatureImage || anySignature(settings);
+  // A type with its own signer prints only its own stamp: never another of the person's (lib/type-signer).
+  const settingsSignature = fmt.signatureImage || (hasTypeSigner(report.surveyType) ? undefined : anySignature(settings));
   /**
    * The stamp on a טופס 8.
    *
@@ -1276,8 +1282,10 @@ export const PrintableReport = forwardRef<HTMLDivElement, Props>(({ report: full
     const chosenParts = playParts(report);
     const facilities = playFacilityRows(report);
     const defects = playDefectRows(report);
-    const inspectorName = report.playInspectorName || sigName;
-    const stamp = report.signatureDataUrl || settingsSignature;
+    // The name and stamp in this type's settings, whoever signed the
+    // report — see lib/type-signer. Never the copy an older report keeps.
+    const inspectorName = fmt.professionalName || settings.consultantName;
+    const stamp = settingsSignature;
     const certNumber = playCertificateNumber(report);
     const defectCols = "40px 70px 1fr 84px 74px";
     const th: React.CSSProperties = { padding: "8px 4px", textAlign: "center" };
@@ -2583,8 +2591,11 @@ export const PrintableReport = forwardRef<HTMLDivElement, Props>(({ report: full
 
   // ── Welfare inspection: government form layout ────────────────────────────
   if (report.surveyType === "welfare_inspection") {
+    // The inspector is whoever this type's settings say (lib/type-signer).
+    // Never the copy an older report keeps.
+    const inspector = { ...report, ...welfareInspectorPrefill(settings) };
     const headerColor = "#1b75bc"; // Ministry blue, matches the original form
-    const inspectorFull = `${report.welfareInspectorFirstName ?? ""} ${report.welfareInspectorLastName ?? ""}`.trim();
+    const inspectorFull = `${inspector.welfareInspectorFirstName ?? ""} ${inspector.welfareInspectorLastName ?? ""}`.trim();
 
     const APPROVAL_ROWS = [
       { title: "מוכנות אמצעי כיבוי למניעת דליקות, ואמצעי מילוט", authority: "הרשות לכיבוי אש", refresh: 'ע"פ דרישת רשות כבאות והצלה' },
@@ -2850,10 +2861,10 @@ export const PrintableReport = forwardRef<HTMLDivElement, Props>(({ report: full
 
           <h3 style={{ fontSize: 15, fontWeight: 800, textDecoration: "underline", marginTop: 24, marginBottom: 10 }}>פרטי עורך המבדק וחתימתו</h3>
           <div style={{ display: "flex", gap: 16, marginBottom: 12 }}>
-            <div style={{ flex: 1 }}><Line label="שם משפחה:" value={report.welfareInspectorLastName} /></div>
-            <div style={{ flex: 1 }}><Line label="שם פרטי:" value={report.welfareInspectorFirstName} /></div>
+            <div style={{ flex: 1 }}><Line label="שם משפחה:" value={inspector.welfareInspectorLastName} /></div>
+            <div style={{ flex: 1 }}><Line label="שם פרטי:" value={inspector.welfareInspectorFirstName} /></div>
           </div>
-          <Line label="מספר תעודת זהות:" value={report.welfareInspectorId} />
+          <Line label="מספר תעודת זהות:" value={inspector.welfareInspectorId} />
 
           {/* Ministry footer with government emblem — end of page 4 */}
           <MinistryFooter />
@@ -2870,21 +2881,21 @@ export const PrintableReport = forwardRef<HTMLDivElement, Props>(({ report: full
             { v: "school_safety_inspector", label: "עורך מבדקי בטיחות של מוסדות חינוך" },
           ].map(({ v, label }) => (
             <div key={v} style={{ display: "flex", alignItems: "flex-start", gap: 8, marginBottom: 6, fontSize: 13 }}>
-              <CheckBox checked={report.welfareQualification === v} />
+              <CheckBox checked={inspector.welfareQualification === v} />
               <span>{label}</span>
             </div>
           ))}
 
           <div style={{ marginTop: 20, display: "flex", gap: 16 }}>
-            <div style={{ flex: 1 }}><Line label="מספר תעודת הרישום :" value={report.welfareRegistrationNum} /></div>
-            <div style={{ flex: 1 }}><Line label="טלפון נייד:" value={report.welfareInspectorPhone} /></div>
+            <div style={{ flex: 1 }}><Line label="מספר תעודת הרישום :" value={inspector.welfareRegistrationNum} /></div>
+            <div style={{ flex: 1 }}><Line label="טלפון נייד:" value={inspector.welfareInspectorPhone} /></div>
           </div>
-          <Line label="כתובת דואר אלקטרוני:" value={report.welfareInspectorEmail} />
+          <Line label="כתובת דואר אלקטרוני:" value={inspector.welfareInspectorEmail} />
 
           <div style={{ marginTop: 20 }}>
             <Line label="אני" value={inspectorFull} />
-            <Line label="ת.ז." value={report.welfareInspectorId} />
-            <Line label="מצהיר בזאת כי הנני בעל/ת וותק של" value={report.welfareInspectorYearsExperience} />
+            <Line label="ת.ז." value={inspector.welfareInspectorId} />
+            <Line label="מצהיר בזאת כי הנני בעל/ת וותק של" value={inspector.welfareInspectorYearsExperience} />
             <div style={{ fontSize: 13, lineHeight: 1.7 }}>
               שנים מיום קבלת הסמכה בתחום בטיחות וביצעתי לפחות 50 מבדקי בטיחות במסגרות ציבוריות.
             </div>
@@ -2898,13 +2909,14 @@ export const PrintableReport = forwardRef<HTMLDivElement, Props>(({ report: full
                   type takes it. This form used to read the report's own
                   signature and nothing else, so a stamp set in settings never
                   reached it and the line came out blank. Taller than it was,
-                  too: at 36px a stamp's registration numbers were a smudge. */}
-              {(settingsSignature || report.signatureDataUrl) ? (
+                  too: at 36px a stamp's registration numbers were a smudge.
+                  Only the owner's, never a signature drawn on the report. */}
+              {settingsSignature ? (
                 // The line is drawn by the wrapper, not the image: the image
                 // is laid into the PDF on its own (data-pdf-crisp), and a
                 // border of its own would go with it.
                 <span style={{ display: "block", borderBottom: "1px solid #000000", flexShrink: 0 }}>
-                  <img src={settingsSignature || report.signatureDataUrl} alt="חתימה" data-pdf-crisp="" crossOrigin="anonymous"
+                  <img src={settingsSignature} alt="חתימה" data-pdf-crisp="" crossOrigin="anonymous"
                     style={{ maxHeight: 64, maxWidth: 210, height: "auto", display: "block" }} />
                 </span>
               ) : (

@@ -1,4 +1,5 @@
 import { ConsultantSettings, SurveyType } from "./types";
+import { hasTypeSigner } from "./type-signer";
 
 /**
  * The survey types, in the order the settings screens list them.
@@ -137,6 +138,7 @@ export function typeFacts(settings: ConsultantSettings | null, shown: SurveyType
   const type = settingsSourceType(shown);
   const fmt = settings?.reportFormats?.[type];
   const facts: { label: string; value: string | undefined }[] = [];
+  if (hasTypeSigner(type)) facts.push({ label: "חותם", value: fmt?.professionalName });
 
   if (type === "accessibility" || type === "accessibility_form_8") {
     facts.push({ label: 'חותמת מתו"ס', value: fmt?.matosSignatureImage ? "הוגדרה" : undefined });

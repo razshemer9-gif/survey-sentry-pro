@@ -51,7 +51,6 @@ import { STANDARDS_DATA } from "@/lib/standards-data";
 import { eduFindingLabel } from "@/lib/edu-findings";
 import { reportIdentitySync } from "@/lib/report-identity";
 import { settingsAccountFor } from "@/lib/report-author-settings";
-import { EduSigner, loadEduSigner, signedByOwner, withEduSigner } from "@/lib/edu-signer";
 import { getReport, loadCompanySafetyClauses, loadUserSettings, loadUserSettingsResult, saveCompanySafetyClauses, saveReferencePhotos, saveReport } from "@/lib/storage";
 import { isDirty } from "@/lib/offline-db";
 import { subscribeSyncStatus } from "@/lib/sync-engine";
@@ -311,20 +310,7 @@ export default function ReportEditor() {
   );
   const reportSettingsReady = foreignAccount ? foreignReady : settingsLoaded;
 
-  // A מוס"ח report prints the owner's name, details and stamp, whoever wrote
-  // it — see lib/edu-signer.
-  const ownerSigns = !!report && signedByOwner(report);
-  const [eduSigner, setEduSigner] = useState<EduSigner | null>(null);
-  useEffect(() => {
-    if (!ownerSigns || !user) return;
-    let stale = false;
-    loadEduSigner().then((s) => { if (!stale) setEduSigner(s); });
-    return () => { stale = true; };
-  }, [ownerSigns, user]);
-  const printSettings = useMemo(
-    () => (report ? withEduSigner(report, reportSettings, eduSigner) : reportSettings),
-    [report, reportSettings, eduSigner],
-  );
+  const printSettings = reportSettings;
 
   // A report carries its own copy of who signed it (טופס 8, מבדק רווחה,
   // תחנות אוטובוס, יציבות אלמנטים), so that it never depends on who has it
@@ -730,15 +716,6 @@ export default function ReportEditor() {
           if (settingsAccount === user.id) { setSettings(fresh); setSettingsLoaded(true); }
           else setForeignSettings({ id: settingsAccount, settings: fresh });
         });
-      }
-      // A מוס"ח report does not go out in anyone's name but the owner's.
-      if (signedByOwner(latest) && !eduSigner) {
-        const signer = await loadEduSigner(20_000);
-        if (!signer) {
-          toast.error("פרטי החותם של מוס\"ח (יוסי) לא נטענו — בדוק חיבור לאינטרנט ונסה שוב. הדוח לא הופק.");
-          return;
-        }
-        flushSync(() => setEduSigner(signer));
       }
       // Load the heavy PDF engine on demand (kept out of the initial bundle).
       dropPendingAutosave();
@@ -3638,29 +3615,9 @@ export default function ReportEditor() {
                   />
                 </Section>
 
-                {/* פרטי עורך המבדק */}
-                <Section title="פרטי עורך המבדק" bodyClassName="space-y-3">
-                  {/* Only the qualification is asked here. The name, identity
-                      number, telephone, e-mail, registration number and length
-                      of service are the inspector's own and come from הגדרות:
-                      typed into each report they had produced three identity
-                      numbers for one person across 13 filed inspections, and
-                      two different lengths of service. */}
-                  <Field label="הגדרת הכשירות">
-                    <ChoiceGroup
-                      layout="column"
-                      clearable
-                      label="הגדרת הכשירות"
-                      value={report.welfareQualification}
-                      onChange={(v) => update({ welfareQualification: v })}
-                      options={[
-                        { value: "safety_engineer", label: "מהנדס בטיחות רשום" },
-                        { value: "safety_officer", label: "ממונה על הבטיחות (יש לצרף אישור כשירות בתוקף)" },
-                        { value: "school_safety_inspector", label: "עורך מבדקי בטיחות של מוסדות חינוך" },
-                      ] as const}
-                    />
-                  </Field>
-                </Section>
+                {/* פרטי עורך המבדק, the qualification box among them, come
+                    from this type's settings (lib/type-signer), so they
+                    are not asked here. */}
               </>
             );
           })()}
