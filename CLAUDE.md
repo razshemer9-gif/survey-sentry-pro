@@ -25,6 +25,20 @@ A fix that stays only on the PC does not exist for the cloud.
 - If a push is rejected because the other environment pushed first, merge (`git pull`) and push again. Never force-push `main`.
 - Deploys happen only from `main`, through `.github/workflows/deploy.yml`.
 
+## Commits
+
+- When a request includes several kinds of changes, make a separate commit for each kind: bug fix; new
+  feature or behaviour change; design or wording only; security and permissions; cleanup with no
+  behaviour change; docs and knowledge.
+- Unrelated changes of the same kind also get separate commits: two unrelated bugs are two commits.
+- Keep together what only works together: a change with its tests, the database migration it needs, its
+  changelog line and any synced copies. Every commit must leave the project working.
+- If changes are too entangled in the same lines to separate safely, make one commit and list each
+  change in its message.
+- Subject line: "Area: what changed", following the project's existing style.
+- This rule only says how to split commits. When to commit, push or merge follows the rest of
+  this file and the owner's request.
+
 ## Commands
 
 - `npm run dev`: dev server at http://localhost:8080. Needs `.env.development.local`. Create it with `node scripts/setup-local.mjs`.
