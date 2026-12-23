@@ -15,8 +15,8 @@ vi.mock("@/lib/projects/api", () => api);
 vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 import { toast } from "sonner";
 import {
-  checkedInRecently, conflictText, fromComputer, inComputer, moveAsk, NO_MOVE_WHILE_DRAWN, pickNote, ProjectComputer, projectComputerView,
-  toComputer, waitingFor, waitSince,
+  checkedInRecently, conflictText, drawnWhere, fromComputer, inComputer, markedText, moveAsk, NO_MOVE_WHILE_DRAWN, pickNote, ProjectComputer,
+  projectComputerView, toComputer, waitingFor, waitSince,
 } from "./ProjectComputer";
 
 const NOW = Date.parse("2026-12-23T20:00:00Z");
@@ -180,8 +180,8 @@ describe("23.12: no button leads to a project that no computer takes (QA finding
     expect(conflictText("Mac", false)).toBe(
       'נבחר "רק MacBook", לכן אף מחשב לא ייקח את הפרויקט. אפשר לשנות את "משרטט ב:" בתחתית רשימת הפרויקטים.');
     // 23.12 round 2: only the choice and where to change it; never that the picked computer draws now.
-    expect(pickNote("PC")).toBe(
-      'נבחר "רק מחשב המשרד" ב"משרטט ב:" בתחתית רשימת הפרויקטים. כדי לתת את הפרויקט למחשב השני, קודם משנים שם.');
+    // 23.12 round 3: shorter, no 'ב"משרטט ב:"'.
+    expect(pickNote("PC")).toBe("בתחתית רשימת הפרויקטים נבחר לשרטט רק במחשב המשרד. כדי לתת את הפרויקט למחשב השני, קודם משנים שם.");
   });
 });
 
@@ -251,10 +251,12 @@ describe("23.12: a project that is being drawn (QA finding 4)", () => {
     claims: [{ code: "EV-2026-0042", computer: "Mac", claimed_at: ago(60), by_owner: false }],
   });
 
+  // 23.12 round 3: drawn only when its state says so; otherwise marked in work there, no wait.
   for (const state of ["ready", "held: AutoCAD in use", "held: drawing EV-2026-0042", null]) {
-    it(`in work, its computer checked in 3 minutes ago (state ${state ?? "none"}): drawn there, no wait`, () => {
+    it(`in work, its computer checked in 3 minutes ago (state ${state ?? "none"}): no wait`, () => {
       const v = projectComputerView(onMac(3, state), project("in_work"), NOW)!;
-      expect(v.drawing).toBe("Mac");
+      expect(v.drawing).toBe(state === "held: drawing EV-2026-0042" ? "Mac" : null);
+      expect(v.inWorkOn).toBe(state === "held: drawing EV-2026-0042" ? null : "Mac");
       expect(v.waiting).toBeNull();
       expect(v.noReport).toBeNull();
     });
@@ -406,11 +408,12 @@ describe("23.12 round 2: a computer that says it is drawing a project", () => {
     expect(v.waiting).toBeNull();
   });
 
-  it("the older rule stays: in work and its computer checked in lately, whatever else its state says", () => {
+  it("round 3: in work and its computer checked in lately is NOT 'being drawn' unless its state says so; the move stays", () => {
     for (const state of ["ready", "held: AutoCAD in use", null]) {
       const st = status({ computers: [{ name: "PC", seen_at: ago(2), state }, { name: "Mac", seen_at: ago(1), state: "ready" }] });
-      expect(projectComputerView(st, project("in_work"), NOW)?.drawing, String(state)).toBe("PC");
-      expect(projectComputerView(st, project("in_work"), NOW)?.moveTo, String(state)).toEqual([]);   // P11: no move while drawn
+      expect(projectComputerView(st, project("in_work"), NOW)?.drawing, String(state)).toBeNull();
+      expect(projectComputerView(st, project("in_work"), NOW)?.inWorkOn, String(state)).toBe("PC");
+      expect(projectComputerView(st, project("in_work"), NOW)?.moveTo, String(state)).toEqual(["Mac"]);
     }
   });
 
@@ -432,7 +435,7 @@ describe("23.12 round 2: a computer that says it is drawing a project", () => {
     }));
     const { container } = show(project("ready_for_work"));
     await screen.findByRole("group", { name: "מחשב השרטוט" });
-    expect(container.textContent).toContain("מחשב המשרד משרטט עכשיו את EV-2026-0013. הפרויקט הזה ממתין לו בתור.");
+    expect(container.textContent).toContain("מחשב המשרד משרטט עכשיו את EV-2026-0013. הפרויקט הזה ממתין בתור.");
     expect(screen.queryByRole("status")).toBeNull();
     expect(container.textContent).not.toMatch(/לא לוקח|משורטט עכשיו|held|drawing/);
   });
@@ -561,5 +564,141 @@ describe("23.12 round 2: a move to a computer that is not available now", () => 
     show(project("corrections"));
     fireEvent.click(await screen.findByRole("button", { name: "העברה ל-MacBook" }));
     expect(String(confirm.mock.calls[0][0])).not.toMatch(/לא זמין/);
+  });
+});
+
+/**
+ * 23.12.2026, round 3: the second check's findings N1, N3, N4, the dead-run trap, and its wording nits.
+ */
+describe("23.12 round 3: N1, no pick line while the project is drawn", () => {
+  it("pick PC, project on PC, PC draws it: no pick line under the no-move line", async () => {
+    api.bridgeStatus.mockResolvedValue(status({
+      computer: "PC",
+      computers: [{ name: "PC", seen_at: new Date().toISOString(), state: "held: drawing EV-2026-0042" }, { name: "Mac", seen_at: new Date().toISOString(), state: "ready" }],
+    }));
+    const { container } = show(project("final_requested"));
+    expect(await screen.findByText(NO_MOVE_WHILE_DRAWN)).toBeTruthy();
+    expect(container.textContent).not.toContain(pickNote("PC"));
+    expect(container.textContent).not.toMatch(/למחשב השני/);
+  });
+
+  it("the same pick, not drawn: the pick line is there", async () => {
+    api.bridgeStatus.mockResolvedValue(status({
+      computer: "PC",
+      computers: [{ name: "PC", seen_at: new Date().toISOString(), state: "ready" }, { name: "Mac", seen_at: new Date().toISOString(), state: "ready" }],
+    }));
+    const { container } = show(project("corrections"));
+    await screen.findByRole("group", { name: "מחשב השרטוט" });
+    expect(container.textContent).toContain(pickNote("PC"));
+  });
+});
+
+describe("23.12 round 3: the dead-run trap (in work, nothing says it draws it)", () => {
+  beforeEach(() => { api.setProjectComputer.mockClear(); });
+  const t = () => new Date().toISOString();
+
+  it("its computer checked in a minute ago with 'ready': a neutral line, not 'being drawn', and the move is offered", async () => {
+    const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
+    api.bridgeStatus.mockResolvedValue(status({ computers: [{ name: "PC", seen_at: t(), state: "ready" }, { name: "Mac", seen_at: t(), state: "ready" }] }));
+    const { container } = show(project("in_work"));
+    expect(await screen.findByText('מסומן "בעבודה" במחשב המשרד.')).toBeTruthy();
+    expect(container.textContent).not.toMatch(/משורטט עכשיו|אי אפשר להעביר|ממתין/);
+    expect(screen.queryByRole("status")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "העברה ל-MacBook" }));
+    expect(confirm).toHaveBeenCalledWith(
+      'להעביר את הפרויקט ל-MacBook?\n\nהפרויקט מסומן "בעבודה" במחשב המשרד. להעביר אותו רק אם מחשב המשרד לא משרטט אותו עכשיו.\nתיקיית העבודה שלו נשארת במחשב המשרד עד שהתיקיות יסונכרנו.');
+    expect(api.setProjectComputer).not.toHaveBeenCalled();
+  });
+
+  it("a hold set during a run ('held: <reason>'): the same neutral line, no amber 'not taking work'", async () => {
+    api.bridgeStatus.mockResolvedValue(status({ computers: [{ name: "PC", seen_at: t(), state: "held: AutoCAD in use" }, { name: "Mac", seen_at: t(), state: "ready" }] }));
+    const { container } = show(project("in_work"));
+    expect(await screen.findByText('מסומן "בעבודה" במחשב המשרד.')).toBeTruthy();
+    expect(screen.queryByRole("status")).toBeNull();
+    expect(container.textContent).not.toMatch(/לא לוקח|משורטט עכשיו/);
+    expect(screen.getByRole("button", { name: "העברה ל-MacBook" })).toBeTruthy();
+  });
+
+  it("its state says it draws this project: being drawn, no move (unchanged)", () => {
+    const st = status({ computers: [{ name: "PC", seen_at: ago(1), state: "held: drawing EV-2026-0042" }, { name: "Mac", seen_at: ago(1), state: "ready" }] });
+    const v = projectComputerView(st, project("in_work"), NOW)!;
+    expect(v.drawing).toBe("PC");
+    expect(v.inWorkOn).toBeNull();
+    expect(v.moveTo).toEqual([]);
+  });
+
+  it("the confirm's line: only for a project in work, and only for a move", () => {
+    expect(markedText("Mac")).toBe('הפרויקט מסומן "בעבודה" ב-MacBook. להעביר אותו רק אם MacBook לא משרטט אותו עכשיו.');
+    expect(moveAsk("PC", "Mac", true)).not.toMatch(/מסומן/);
+    expect(moveAsk(null, "Mac", true, "PC")).not.toMatch(/מסומן/);
+    expect(projectComputerView(status(), project("corrections"), NOW)?.markedOn).toBeNull();
+    expect(projectComputerView(status(), project("in_work"), NOW)?.markedOn).toBe("PC");
+    // silent over 5 minutes (no report): the move's confirm says it too
+    const silent = status({ computers: [{ name: "PC", seen_at: ago(40), state: "ready" }, { name: "Mac", seen_at: ago(1), state: "ready" }] });
+    expect(projectComputerView(silent, project("in_work"), NOW)?.markedOn).toBe("PC");
+    expect(projectComputerView(silent, project("in_work"), NOW)?.inWorkOn).toBeNull();
+  });
+});
+
+describe("23.12 round 3: N4, computers busy drawing are not an alarm", () => {
+  const t = () => new Date().toISOString();
+
+  it("both drawing other projects: a calm line, no amber box", async () => {
+    api.bridgeStatus.mockResolvedValue(status({ claims: [], computers: [
+      { name: "Mac", seen_at: t(), state: "held: drawing EV-2026-0013" }, { name: "PC", seen_at: t(), state: "held: drawing ST-2026-0002" }] }));
+    const { container } = show(project("ready_for_work"));
+    await screen.findByRole("group", { name: "מחשב השרטוט" });
+    expect(container.textContent).toContain("המחשבים משרטטים עכשיו פרויקטים אחרים. הפרויקט הזה ממתין בתור.");
+    expect(screen.queryByRole("status")).toBeNull();
+    expect(container.textContent).not.toContain("אין עכשיו מחשב שרטוט פנוי");
+  });
+
+  it("one computer, drawing another project: the calm line names it and the code", async () => {
+    api.bridgeStatus.mockResolvedValue(status({ claims: [], computers: [{ name: "PC", seen_at: t(), state: "held: drawing EV-2026-0013" }] }));
+    const { container } = show(project("ready_for_work"));
+    await screen.findByRole("group", { name: "מחשב השרטוט" });
+    expect(container.textContent).toContain("מחשב המשרד משרטט עכשיו את EV-2026-0013. הפרויקט הזה ממתין בתור.");
+    expect(screen.queryByRole("status")).toBeNull();
+  });
+
+  it("no computer ready for another reason (silent, held, or one drawing and one silent): the amber line stays", () => {
+    const old = ago(30);
+    for (const computers of [
+      [{ name: "PC", seen_at: old, state: "ready" }],
+      [{ name: "PC", seen_at: ago(1), state: "held: AutoCAD in use" }],
+      [{ name: "PC", seen_at: ago(1), state: "held: drawing EV-2026-0013" }, { name: "Mac", seen_at: old, state: "ready" }],
+      [{ name: "PC", seen_at: ago(1), state: "held: drawing EV-2026-0013" }, { name: "Mac", seen_at: old, state: "held: drawing EV-2026-0014" }],
+    ]) {
+      const v = projectComputerView(status({ claims: [], computers }), project("ready_for_work"), NOW)!;
+      expect(v.noneReady, JSON.stringify(computers)).toBe(true);
+      expect(v.allBusy).toBe(false);
+    }
+  });
+});
+
+describe("23.12 round 3: N3, two computers that both say they draw this project", () => {
+  it("both are named, the one that has it first", async () => {
+    api.bridgeStatus.mockResolvedValue(status({ computers: [
+      { name: "Mac", seen_at: new Date().toISOString(), state: "held: drawing EV-2026-0042" },
+      { name: "PC", seen_at: new Date().toISOString(), state: "held: drawing EV-2026-0042" }] }));
+    const { container } = show(project("final_requested"));
+    expect(await screen.findByText("משורטט עכשיו גם במחשב המשרד וגם ב-MacBook.")).toBeTruthy();
+    expect(screen.getByText(NO_MOVE_WHILE_DRAWN)).toBeTruthy();
+    expect(screen.queryAllByRole("button")).toHaveLength(0);
+    expect(container.textContent).toContain("הפרויקט במחשב המשרד");
+  });
+
+  it("drawnWhere: one computer, or both", () => {
+    expect(drawnWhere(["Mac"])).toBe("ב-MacBook");
+    expect(drawnWhere(["Mac", "PC"])).toBe("גם ב-MacBook וגם במחשב המשרד");
+  });
+});
+
+describe("23.12 round 3: the checker's wording", () => {
+  it("the exact lines", () => {
+    expect(NO_MOVE_WHILE_DRAWN).toBe("אי אפשר להעביר את הפרויקט בזמן שהוא משורטט.");
+    expect(pickNote("Mac")).toBe("בתחתית רשימת הפרויקטים נבחר לשרטט רק ב-MacBook. כדי לתת את הפרויקט למחשב השני, קודם משנים שם.");
+    expect(pickNote("Mac")).not.toMatch(/ב"משרטט ב:"/);
+    expect(pickNote("PC").split(" ").length).toBeLessThan(19);
   });
 });

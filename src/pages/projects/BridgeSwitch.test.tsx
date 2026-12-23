@@ -107,3 +107,18 @@ describe("23.12 round 2: a computer that is drawing a project", () => {
     expect(container.textContent).not.toMatch(/held|drawing|AutoCAD in use/);
   });
 });
+
+describe("23.12 round 3: a drawing computer is calm on the card", () => {
+  it("the dot of a computer that draws is the same calm colour as a ready one, not amber", async () => {
+    const now = new Date().toISOString();
+    api.bridgeStatus.mockResolvedValueOnce({ on: true, changed_at: null, seen_at: now, computer: null, claims: [],
+      computers: [{ name: "PC", seen_at: now, state: "held: drawing EV-2026-0013" }, { name: "Mac", seen_at: now, state: "ready" },
+        { name: "Other", seen_at: now, state: "held: AutoCAD in use" }] } as never);
+    show();
+    const dot = (text: string) => screen.getByText(text).closest("li")!.querySelector("span")!.className;
+    await screen.findByText("משרטט עכשיו את EV-2026-0013");
+    expect(dot("משרטט עכשיו את EV-2026-0013")).toContain("bg-emerald-500");
+    expect(dot("מוכן")).toContain("bg-emerald-500");
+    expect(dot("לא לוקח עבודות עכשיו")).toContain("bg-amber-500");
+  });
+});

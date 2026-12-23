@@ -14,6 +14,12 @@
  * calmly. A project that is being drawn offers no move (the database does not refuse one yet). A move to a computer
  * that is not available now is still offered, and the confirm says that the project will wait for it.
  *
+ * 23.12.2026, round 3: "being drawn now" only when a computer's state says it draws this project (a run that died can
+ * leave a project in work although nothing draws it, and the owner must still be able to move it). In work on a computer
+ * that checked in lately but does not say so: a neutral line, and the move's confirm says to move it only if that
+ * computer does not draw it now. Two computers that both say they draw it are both named. Computers that are all busy
+ * drawing other projects are not an alarm: the project waits in line.
+ *
  * Shown only on the owner's side of a project. Nothing is shown on a database without migration 22 (no "claims").
  */
 import { useState } from "react";
@@ -96,27 +102,36 @@ export function projectComputerView(st: BridgeStatus | undefined, project: Pick<
   const claim = claimOf(st, project.code);
   const office = ownerTurn(project.status) === "office";      // the office has the next move: a wait matters
   const computers = st.computers ?? [];
-  /** A computer that says it is drawing this very project now ("held: drawing <code>", checked in lately). */
-  const drawnBy = computers.find((c) => drawingNow(c, now) === project.code)?.name ?? null;
-  if (!claim && !office && !drawnBy) return null;
+  /**
+   * Being drawn now: only a computer whose state says it draws this very project ("held: drawing <code>", checked in
+   * lately), whatever the status. Every such computer, the one that has the project first (two = a double run).
+   */
+  const drawnBy = computers.filter((c) => drawingNow(c, now) === project.code).map((c) => c.name)
+    .sort((a, b) => Number(same(b, claim?.computer)) - Number(same(a, claim?.computer)));
+  if (!claim && !office && drawnBy.length === 0) return null;
   const pick = st.computer ?? null;
   const target = claim?.computer ?? pick;
   const own = claim ? computers.find((c) => same(c.name, claim.computer)) ?? null : null;
   const inWork = project.status === "in_work" && !!own;
-  /**
-   * Being drawn now: a computer says so (whatever the status); or, the older rule, in work and its computer checked in
-   * lately, unless that computer says it is drawing another project.
-   */
-  const drawing = drawnBy ?? (inWork && checkedInRecently(own!, now) && !drawingNow(own!, now) ? own!.name : null);
+  const drawing = drawnBy[0] ?? null;
   /** In work, not being drawn, and its computer has not checked in for more than 5 minutes: no report since then. */
   const noReport = inWork && !drawing && !checkedInRecently(own!, now) ? { computer: own!.name, since: own!.seen_at } : null;
+  /**
+   * In work, its computer checked in lately but does not say it draws this project (nor another one): marked in work
+   * there, not "being drawn" (a run that died leaves this too). No wait line: in the first minute of a run, or under a
+   * hold set during a run, the state does not say "drawing".
+   */
+  const inWorkOn = inWork && !drawing && checkedInRecently(own!, now) && !drawingNow(own!, now) ? own!.name : null;
   /** The owner forced one computer, but this project is on the other: no computer takes it until he acts. */
   const conflict = !!claim && !!pick && !same(pick, claim.computer);
-  const waits = office && !!target && !drawing && !noReport && !conflict;
+  const waits = office && !!target && !drawing && !noReport && !inWorkOn && !conflict;
   const targetComputer = waits ? computers.find((c) => same(c.name, target)) ?? null : null;
   /** The computer it waits for is drawing another project now: it waits in line (a calm line, not a warning). */
   const busyWith = targetComputer ? drawingNow(targetComputer, now) : null;
-  const queued = targetComputer && busyWith ? { computer: targetComputer.name, code: busyWith } : null;
+  /** No computer has it, none is forced, and every computer is drawing another project now: it waits in line, calmly. */
+  const allBusy = !claim && !pick && office && !drawing && computers.length > 0 && computers.every((c) => !!drawingNow(c, now));
+  const queued = targetComputer && busyWith ? { computer: targetComputer.name, code: busyWith }
+    : allBusy && computers.length === 1 ? { computer: computers[0].name, code: drawingNow(computers[0], now)! } : null;
   /**
    * Where the owner can move it: every computer that checked in, except the one that has it. While one computer is
    * picked, claim_project gives the project to that computer only, so only the picked one is offered (to undo a
@@ -130,11 +145,18 @@ export function projectComputerView(st: BridgeStatus | undefined, project: Pick<
     pick,
     conflict,
     drawing,
+    /** Every computer that says it draws this project (more than one = a double run, all named). */
+    drawnBy,
+    inWorkOn,
+    /** In work on a computer: the move's confirm says to move it only if that computer does not draw it now. */
+    markedOn: project.status === "in_work" && claim ? claim.computer : null,
     noReport,
     queued,
     waiting: waits && !queued ? waitingFor(target!, claim?.claimed_at ?? null, computers, now) : null,
-    /** No computer has it, none is forced, and no computer is ready now. */
-    noneReady: !claim && !pick && office && !drawing && !computers.some((c) => readyNow(c, now)),
+    /** Several computers, all drawing other projects now (one computer: the queued line names it). */
+    allBusy: allBusy && computers.length > 1,
+    /** No computer has it, none is forced, and no computer is ready now for another reason than drawing. */
+    noneReady: !claim && !pick && office && !drawing && !allBusy && !computers.some((c) => readyNow(c, now)),
     moveTo,
     /** The move targets that are not available now (silent, held, drawing, not ready): the project would wait there. */
     notReady: moveTo.filter((n) => !computers.some((c) => same(c.name, n) && readyNow(c, now))),
@@ -148,7 +170,7 @@ const WHERE = '"משרטט ב:" בתחתית רשימת הפרויקטים';
  * computer draws now (it may be held or silent), and not what the header above it says.
  */
 export const pickNote = (pick: string) =>
-  `נבחר "רק ${computerLabel(pick)}" ב${WHERE}. כדי לתת את הפרויקט למחשב השני, קודם משנים שם.`;
+  `בתחתית רשימת הפרויקטים נבחר לשרטט רק ${inComputer(pick)}. כדי לתת את הפרויקט למחשב השני, קודם משנים שם.`;
 
 /**
  * A project on one computer while the other is picked: no computer takes it (claim_project). What changes that: a move
@@ -165,16 +187,25 @@ export function conflictText(pick: string, canMove: boolean, drawing = false): s
 /** A computer that is not available now: said plainly in the move's confirm. */
 const notNow = (name: string) => `כרגע ${computerLabel(name)} לא זמין, והפרויקט ימתין לו.`;
 
+/** A project in work on a computer: move it only if that computer is not drawing it now. */
+export const markedText = (on: string) =>
+  `הפרויקט מסומן "בעבודה" ${inComputer(on)}. להעביר אותו רק אם ${computerLabel(on)} לא משרטט אותו עכשיו.`;
+
 /** The confirm of a move (the project has a computer) or of a first placement (it has none). */
-export function moveAsk(has: string | null, name: string, availableNow: boolean): string {
+export function moveAsk(has: string | null, name: string, availableNow: boolean, markedOn: string | null = null): string {
   const wait = availableNow ? "" : `${notNow(name)}\n`;
+  const marked = has && markedOn ? `${markedText(markedOn)}\n` : "";
   return has
-    ? `להעביר את הפרויקט ${toComputer(name)}?\n\n${wait}תיקיית העבודה שלו נשארת ${inComputer(has)} עד שהתיקיות יסונכרנו.`
+    ? `להעביר את הפרויקט ${toComputer(name)}?\n\n${marked}${wait}תיקיית העבודה שלו נשארת ${inComputer(has)} עד שהתיקיות יסונכרנו.`
     : `לשרטט את הפרויקט ${inComputer(name)}?\n\n${wait}רק ${computerLabel(name)} ייקח אותו.`;
 }
 
 /** While it is being drawn, no move (the other computer could start a second run of it). */
-export const NO_MOVE_WHILE_DRAWN = "אי אפשר להעביר פרויקט בזמן שהוא משורטט.";
+export const NO_MOVE_WHILE_DRAWN = "אי אפשר להעביר את הפרויקט בזמן שהוא משורטט.";
+
+/** "במחשב המשרד" or, for a double run, "גם במחשב המשרד וגם ב-MacBook". */
+export const drawnWhere = (names: string[]) =>
+  names.length > 1 ? `גם ${names.map(inComputer).join(" וגם ")}` : inComputer(names[0]);
 
 export function ProjectComputer({ project }: { project: Project }) {
   const qc = useQueryClient();
@@ -183,11 +214,11 @@ export function ProjectComputer({ project }: { project: Project }) {
   const [busy, setBusy] = useState<string | null>(null);
   const view = st.error ? null : projectComputerView(st.data, project);
   if (!view) return null;
-  const { claim, pick, conflict, drawing, noReport, queued, waiting, noneReady, moveTo, notReady } = view;
+  const { claim, pick, conflict, drawing, drawnBy, inWorkOn, markedOn, noReport, queued, waiting, allBusy, noneReady, moveTo, notReady } = view;
   const since = waiting ? waitSince(waiting) : null;
 
   async function move(name: string) {
-    const ask = moveAsk(claim?.computer ?? null, name, !notReady.some((n) => same(n, name)));
+    const ask = moveAsk(claim?.computer ?? null, name, !notReady.some((n) => same(n, name)), markedOn);
     if (!window.confirm(ask)) return;
     setBusy(name);
     try {
@@ -212,13 +243,15 @@ export function ProjectComputer({ project }: { project: Project }) {
             {claim?.by_owner && <span className="font-normal text-muted-foreground"> · נקבע ידנית</span>}
           </p>
           {!claim && !pick && !drawing && <p className="text-xs text-muted-foreground">המחשב הפנוי הראשון ייקח אותו.</p>}
-          {drawing && <p className="text-xs text-muted-foreground">משורטט עכשיו {inComputer(drawing)}.</p>}
+          {drawing && <p className="text-xs text-muted-foreground">משורטט עכשיו {drawnWhere(drawnBy)}.</p>}
           {drawing && <p className="text-xs text-muted-foreground">{NO_MOVE_WHILE_DRAWN}</p>}
+          {inWorkOn && <p className="text-xs text-muted-foreground">מסומן "בעבודה" {inComputer(inWorkOn)}.</p>}
           {queued && (
             <p className="text-xs text-muted-foreground">
-              {computerLabel(queued.computer)} משרטט עכשיו את <bdi dir="ltr">{queued.code}</bdi>. הפרויקט הזה ממתין לו בתור.
+              {computerLabel(queued.computer)} משרטט עכשיו את <bdi dir="ltr">{queued.code}</bdi>. הפרויקט הזה ממתין בתור.
             </p>
           )}
+          {allBusy && <p className="text-xs text-muted-foreground">המחשבים משרטטים עכשיו פרויקטים אחרים. הפרויקט הזה ממתין בתור.</p>}
         </div>
       </div>
 
@@ -247,7 +280,7 @@ export function ProjectComputer({ project }: { project: Project }) {
         </p>
       )}
 
-      {pick && !conflict && <p className="text-xs text-muted-foreground">{pickNote(pick)}</p>}
+      {pick && !conflict && !drawing && <p className="text-xs text-muted-foreground">{pickNote(pick)}</p>}
 
       {moveTo.length > 0 && (
         <div className={cn("grid gap-2", moveTo.length > 1 ? "grid-cols-2" : "grid-cols-1")}>

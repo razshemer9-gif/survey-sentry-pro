@@ -141,7 +141,7 @@ export function BridgeSwitch() {
         <ul className="space-y-1">
           {computers.map((c) => (
             <li key={c.name} className="flex items-center gap-2 text-xs">
-              <span aria-hidden className={cn("h-2 w-2 shrink-0 rounded-full", computerReady(c) ? "bg-emerald-500" : "bg-amber-500")} />
+              <span aria-hidden className={cn("h-2 w-2 shrink-0 rounded-full", computerReady(c) || drawingNow(c) ? "bg-emerald-500" : "bg-amber-500")} />
               <span className="font-bold">{computerLabel(c.name)}</span>
               <span className="text-muted-foreground">{computerStateText(c)}</span>
             </li>
