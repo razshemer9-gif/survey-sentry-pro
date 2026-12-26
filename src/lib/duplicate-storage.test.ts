@@ -53,7 +53,6 @@ vi.mock("./reports-remote", () => ({
   remoteSaveReport: async () => ({ status: "saved", report: FULL }),
   remoteDeleteReport: async () => {},
   remoteListReportAuthors: async () => ({}),
-  remoteOldestOwnReports: async () => [],
 }));
 
 describe("duplicating a report the screen only holds a summary of", () => {

@@ -65,7 +65,6 @@ vi.mock("./reports-remote", () => ({
   remoteSaveReport: async () => ({ status: "saved" }),
   remoteDeleteReport: async () => {},
   remoteListReportAuthors: async () => ({}),
-  remoteOldestOwnReports: async () => [],
   resolveOwnerId: (r: { ownerId?: string }, me: string) => r.ownerId || me,
 }));
 

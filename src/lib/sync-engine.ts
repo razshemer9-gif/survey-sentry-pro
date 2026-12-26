@@ -6,8 +6,8 @@ import { toast } from "sonner";
 import { reportDisplayNameOr } from "./report-name";
 import { getCachedRow, getDirtyEntries, markSynced, removeCachedReport, replaceIfUnchanged } from "./offline-db";
 import { currentUserId } from "./current-user";
-import { remoteDeleteReport, remoteOldestOwnReports, remoteSaveReport, SaveOutcome } from "./reports-remote";
-import { isOutOfSpace, MAX_EVICTIONS_PER_SAVE, pickEviction } from "./storage-pressure";
+import { remoteDeleteReport, remoteSaveReport } from "./reports-remote";
+import { isOutOfSpace } from "./storage-pressure";
 import { SurveyReport } from "./types";
 
 export interface SyncStatus {
@@ -125,10 +125,6 @@ async function pushOnce(): Promise<void> {
 
   setStatus({ syncing: true, pendingCount: waiting.length });
   try {
-    // Everything still waiting to be sent is off limits when room has to
-    // be made: it exists on this device only.
-    const unsent = new Set(waiting.map((r) => r.id));
-
     for (const entry of waiting) {
       try {
         if (entry.deleted) {
@@ -140,7 +136,7 @@ async function pushOnce(): Promise<void> {
         const row = await getCachedRow(entry.id);
         if (!row || row.deleted) continue;
         const sent = row.report;
-        const outcome = await saveMakingRoomIfNeeded(sent, unsent);
+        const outcome = await remoteSaveReport(sent);
         if (outcome.status === "stale") {
           // Somebody saved this report after this device last had it.
           // The newer one wins: the server's copy replaces what is held
@@ -162,8 +158,10 @@ async function pushOnce(): Promise<void> {
           // Sent is the copy that went, not whatever is held by now.
           await markSynced(entry.id, sent.updatedAt);
         }
-      } catch {
+        outOfSpaceTold = false;
+      } catch (err) {
         // stays dirty — will retry on the next trigger
+        if (isOutOfSpace(err)) tellOutOfSpace();
       }
     }
   } finally {
@@ -172,35 +170,20 @@ async function pushOnce(): Promise<void> {
   }
 }
 
+let outOfSpaceTold = false;
+
 /**
- * Sends a report, and if the database turns it away for want of room, makes
- * room and tries again.
- *
- * The oldest of this account's reports goes first, one at a time, until the
- * save goes through — so the day's work is never the thing that is lost. It
- * only ever runs on an error that means "no room"; see ./storage-pressure
- * for how narrowly that is read, and why.
+ * The server has no room. No report is ever deleted to make some (owner,
+ * 26.12.2026): the work stays on the device and is sent again on the next
+ * round. Said once, not every thirty seconds, until a save goes through.
  */
-async function saveMakingRoomIfNeeded(report: SurveyReport, unsent: Set<string>): Promise<SaveOutcome> {
-  for (let attempt = 0; ; attempt++) {
-    try {
-      return await remoteSaveReport(report);
-    } catch (err) {
-      if (!isOutOfSpace(err) || attempt >= MAX_EVICTIONS_PER_SAVE) throw err;
-
-      const candidates = await remoteOldestOwnReports();
-      const victim = pickEviction(candidates, [report.id, ...unsent]);
-      if (!victim) throw err;
-
-      await remoteDeleteReport(victim.id);
-      await removeCachedReport(victim.id);
-      console.warn("[storage] out of room — removed the oldest report", victim.id, victim.name);
-      toast.warning(
-        `האחסון התמלא. נמחק הדוח הישן ביותר כדי לשמור את החדש: ${victim.name?.trim() || "דוח ללא שם"}`,
-        { duration: 10_000 },
-      );
-    }
-  }
+function tellOutOfSpace(): void {
+  if (outOfSpaceTold) return;
+  outOfSpaceTold = true;
+  toast.warning(
+    "אין כרגע מקום בשרת. הדוח שמור במכשיר ויישלח אוטומטית כשיתפנה מקום. כדאי לעדכן את המנהל.",
+    { duration: 12_000 },
+  );
 }
 
 let started = false;

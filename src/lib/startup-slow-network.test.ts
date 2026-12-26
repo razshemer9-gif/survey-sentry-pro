@@ -51,7 +51,6 @@ vi.mock("./reports-remote", () => ({
   remoteDeleteReport: async () => {},
   remoteGetReport: async () => undefined,
   remoteListReportAuthors: async () => ({}),
-  remoteOldestOwnReports: async () => [],
 }));
 
 const ms = async (fn: () => Promise<unknown>) => {

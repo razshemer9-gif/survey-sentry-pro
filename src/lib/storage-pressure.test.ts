@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { isOutOfSpace, MAX_EVICTIONS_PER_SAVE, pickEviction } from "./storage-pressure";
+import { isOutOfSpace } from "./storage-pressure";
 
 describe("isOutOfSpace", () => {
   it("recognises the Postgres codes that mean there is no room", () => {
@@ -14,8 +14,7 @@ describe("isOutOfSpace", () => {
     expect(isOutOfSpace({ message: "No space left on device" })).toBe(true);
   });
 
-  // The cost of a false positive here is somebody's report, so these matter
-  // more than the ones above.
+  // A false positive would tell the consultant the server is full when it is not.
   it("does not fire on anything else that can fail a save", () => {
     for (const error of [
       { code: "42501", message: "new row violates row-level security policy" },
@@ -37,37 +36,5 @@ describe("isOutOfSpace", () => {
     expect(isOutOfSpace(undefined)).toBe(false);
     expect(isOutOfSpace("read-only transaction")).toBe(false);
     expect(isOutOfSpace({})).toBe(false);
-  });
-});
-
-describe("pickEviction", () => {
-  const candidates = [
-    { id: "new", updatedAt: 3000, name: "חדש" },
-    { id: "old", updatedAt: 1000, name: "ישן" },
-    { id: "middle", updatedAt: 2000, name: "אמצע" },
-  ];
-
-  it("takes the report written to longest ago", () => {
-    expect(pickEviction(candidates, [])?.id).toBe("old");
-  });
-
-  it("never takes one that is still waiting to be sent, or the one being saved", () => {
-    expect(pickEviction(candidates, ["old"])?.id).toBe("middle");
-    expect(pickEviction(candidates, ["old", "middle"])?.id).toBe("new");
-  });
-
-  it("returns nothing rather than take something it was told to protect", () => {
-    expect(pickEviction(candidates, ["old", "middle", "new"])).toBeNull();
-    expect(pickEviction([], [])).toBeNull();
-  });
-
-  it("treats a missing timestamp as the oldest there is", () => {
-    const withMissing = [...candidates, { id: "undated", updatedAt: undefined as unknown as number }];
-    expect(pickEviction(withMissing, [])?.id).toBe("undated");
-  });
-
-  it("will not empty an account over one save", () => {
-    expect(MAX_EVICTIONS_PER_SAVE).toBeLessThanOrEqual(10);
-    expect(MAX_EVICTIONS_PER_SAVE).toBeGreaterThan(0);
   });
 });

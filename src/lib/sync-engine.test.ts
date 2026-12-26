@@ -55,7 +55,6 @@ vi.mock("./reports-remote", () => ({
     return saveReply(report);
   },
   remoteDeleteReport: async (id: string) => { deletedRemotely.push(id); },
-  remoteOldestOwnReports: async () => [],
 }));
 
 const engine = await import("./sync-engine");
@@ -137,6 +136,38 @@ describe("a run of the sync loop", () => {
     await engine.syncPendingReports();
     expect(rows.get("a")?.dirty).toBe(true);
     expect(engine.getSyncStatus()).toEqual({ syncing: false, pendingCount: 1 });
+  });
+});
+
+// Owner, 26.12.2026: no report is ever deleted to make room for another.
+describe("a server with no room left", () => {
+  const full = async () => { throw { code: "53100", message: "could not extend file" }; };
+
+  it("deletes nothing, keeps the report waiting, and says so once", async () => {
+    hold("a", 100);
+    hold("b", 200);
+    rows.set("old", { id: "old", report: report("old", 1), dirty: false, deleted: false });
+    saveReply = full;
+
+    await engine.syncPendingReports();
+    await engine.syncPendingReports();
+
+    expect(deletedRemotely).toEqual([]);
+    expect(removed).toEqual([]);
+    expect(rows.has("old")).toBe(true);
+    expect(rows.get("a")?.dirty).toBe(true);
+    expect(rows.get("b")?.dirty).toBe(true);
+    expect(warned).toHaveBeenCalledTimes(1);
+  });
+
+  it("sends the report once there is room again", async () => {
+    hold("a", 100);
+    saveReply = full;
+    await engine.syncPendingReports();
+    saveReply = async (r) => ({ status: "saved", report: r });
+    await engine.syncPendingReports();
+    expect(rows.get("a")?.dirty).toBe(false);
+    expect(deletedRemotely).toEqual([]);
   });
 });
 

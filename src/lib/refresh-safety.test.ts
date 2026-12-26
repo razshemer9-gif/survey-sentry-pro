@@ -57,7 +57,6 @@ vi.mock("./reports-remote", () => ({
   remoteDeleteReport: async () => {},
   remoteGetReport: async () => SERVER_COPY,
   remoteListReportAuthors: async () => ({}),
-  remoteOldestOwnReports: async () => [],
 }));
 
 describe("a background refresh and a report with unsent work", () => {
