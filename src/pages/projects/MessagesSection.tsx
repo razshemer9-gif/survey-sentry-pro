@@ -274,23 +274,23 @@ function AnswerFiles({ project, q, files, att, setAtt, busy }: {
       )}
       <div className="grid grid-cols-2 gap-2">
         <button className={QUIET} disabled={busy || adding} onClick={() => camRef.current?.click()}>
-          {adding ? <Loader2 className="h-4 w-4 animate-spin" /> : <Camera className="h-4 w-4" />} צירוף תמונה
+          {adding ? <Loader2 className="h-4 w-4 animate-spin" /> : <Camera className="h-4 w-4" />} צילום
         </button>
-        {markable.length > 0 ? markable.map((b) => (
-          <button key={b.id} className={QUIET} disabled={busy || markup.busyId === b.id} onClick={() => markup.open(b)}>
+        <button className={QUIET} disabled={busy || adding} onClick={() => galRef.current?.click()}>
+          <Paperclip className="h-4 w-4" /> מהגלריה
+        </button>
+        {markable.map((b) => (
+          <button key={b.id} className={`${QUIET} last:odd:col-span-2`} disabled={busy || markup.busyId === b.id} onClick={() => markup.open(b)}>
             {markup.busyId === b.id ? <Loader2 className="h-4 w-4 animate-spin" /> : <PenLine className="h-4 w-4" />}
             {markable.length > 1 ? `סימון על ${b.original_name}` : "סימון על התוכנית"}
           </button>
-        )) : (
-          <button className={QUIET} disabled={busy || adding} onClick={() => galRef.current?.click()}>
-            <Paperclip className="h-4 w-4" /> מהגלריה
-          </button>
-        )}
+        ))}
       </div>
       {q.answer_type === "mark" && markable.length === 0 && (
         <p className="text-xs text-muted-foreground">תוכנית הבסיס לא שמורה בטלפון הזה. אפשר לצלם דף מודפס שסימנתם בעט.</p>
       )}
-      <input ref={camRef} type="file" accept="image/*" className="hidden" multiple onChange={(e) => onPicked(e.target.files)} />
+      {/* `capture` asks for the camera by name: without it a recent Android opens the gallery alone. */}
+      <input ref={camRef} type="file" accept="image/*" capture="environment" className="hidden" onChange={(e) => onPicked(e.target.files)} />
       <input ref={galRef} type="file" accept="image/*,application/pdf,.pdf" className="hidden" multiple onChange={(e) => onPicked(e.target.files)} />
       {markup.ui}
     </div>

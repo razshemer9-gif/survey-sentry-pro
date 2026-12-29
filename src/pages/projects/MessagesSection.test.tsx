@@ -50,10 +50,26 @@ describe("answering a question with a photo or a marking (4e)", () => {
 
   it("offers a photo and a marking on the base plan, and sending needs something", () => {
     show([question]);
-    expect(screen.getByText("צירוף תמונה")).toBeTruthy();
+    expect(screen.getByText("צילום")).toBeTruthy();
     fireEvent.click(screen.getByText("סימון על התוכנית"));
     expect(files.markOpen).toHaveBeenCalledWith(base);
     expect((screen.getByText("שליחה").closest("button") as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  // Android opens the gallery alone unless the camera is asked for by name.
+  it("opens the camera from one button and the gallery from the other, a plan to mark or not", () => {
+    for (const projectFiles of [[base], []]) {
+      const { container, unmount } = show([question], projectFiles);
+      const [camera, gallery] = [...container.querySelectorAll<HTMLInputElement>('input[type="file"]')];
+      expect(camera.getAttribute("capture")).toBe("environment");
+      expect(gallery.hasAttribute("capture")).toBe(false);
+      const opened = [vi.spyOn(camera, "click"), vi.spyOn(gallery, "click")];
+      fireEvent.click(screen.getByText("צילום"));
+      expect(opened.map((o) => o.mock.calls.length)).toEqual([1, 0]);
+      fireEvent.click(screen.getByText("מהגלריה"));
+      expect(opened.map((o) => o.mock.calls.length)).toEqual([1, 1]);
+      unmount();
+    }
   });
 
   it("a photo alone is an answer: file declared first, answer sent, then the file linked", async () => {
@@ -85,6 +101,6 @@ describe("answering a question with a photo or a marking (4e)", () => {
     show([answered, answer], [base, photo]);
     expect(await screen.findByText(/gate\.jpg/)).toBeTruthy();
     expect(screen.getByText(/התקבל במשרד/)).toBeTruthy();
-    expect(screen.queryByText("צירוף תמונה")).toBeNull();  // answered: no more files
+    expect(screen.queryByText("צילום")).toBeNull();  // answered: no more files
   });
 });
