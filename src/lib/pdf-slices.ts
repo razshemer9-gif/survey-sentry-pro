@@ -241,7 +241,12 @@ function avoidOrphanTail(slices: Slice[], pageH: number, noBreaks: NoBreakCard[]
       .sort((a, b) => b.top - a.top)[0];
     if (!card) continue;
 
-    const boundary = Math.round(card.top);
+    // It may be a part of a larger block that must not split (a clause inside
+    // the box of clauses): then the whole block goes, not its last line.
+    let start = card.top;
+    for (let outer: NoBreakCard | undefined; (outer = noBreaks.find((c) => c.top < start - EDGE && c.bottom > start + EDGE)); ) start = outer.top;
+
+    const boundary = Math.round(start);
     // Don't cross a forced break, don't empty the page before, and don't make
     // the closing page taller than a page.
     if (boundary <= prev.top) continue;

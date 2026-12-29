@@ -423,3 +423,14 @@ describe("a block kept whole only when that is cheap", () => {
     expect(computeSlices(input({ top: 800, bottom: 2000 }, []))[0]).toEqual({ top: 0, height: 1000 });
   });
 });
+
+describe("a block with marked parts inside it, before a short closing page", () => {
+  it("is not cut to give the closing page company", () => {
+    // Clauses inside a box that must not split, then a sign-off that spilled over.
+    const box = { top: 500, bottom: 940 };
+    const clauses = [520, 660, 800].map((top) => ({ top, bottom: top + 130 }));
+    const signOff = { top: 960, bottom: 1060 };
+    const slices = computeSlices({ contentHeight: 1060, pageH: 1000, noBreaks: [...clauses, box, signOff], pageBreaks: [] });
+    expect(slices).toEqual([{ top: 0, height: 500 }, { top: 500, height: 560 }]);
+  });
+});
