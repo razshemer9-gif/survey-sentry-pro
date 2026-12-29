@@ -357,11 +357,14 @@ export async function generateReportPdf(
     const lw = parseFloat(cs.borderLeftWidth) || 0;
     const rw = parseFloat(cs.borderRightWidth) || 0;
     if (lw > 0 && rw > 0 && cs.borderLeftStyle !== "none" && cs.borderRightStyle !== "none") {
-      const ruled = (w: string, st: string) => (parseFloat(w) || 0) > 0 && st !== "none";
+      // A box with rounded corners is not ruled again where it merely meets
+      // the cut: a straight line over it runs out past its corners.
+      const ruled = (w: string, st: string, ...radii: string[]) =>
+        (parseFloat(w) || 0) > 0 && st !== "none" && radii.every((r) => !(parseFloat(r) > 0));
       rule = {
         color: cs.borderLeftColor, width: lw,
-        ruledTop: ruled(cs.borderTopWidth, cs.borderTopStyle),
-        ruledBottom: ruled(cs.borderBottomWidth, cs.borderBottomStyle),
+        ruledTop: ruled(cs.borderTopWidth, cs.borderTopStyle, cs.borderTopLeftRadius, cs.borderTopRightRadius),
+        ruledBottom: ruled(cs.borderBottomWidth, cs.borderBottomStyle, cs.borderBottomLeftRadius, cs.borderBottomRightRadius),
       };
     } else if (el.tagName === "TABLE") {
       // A table drawn by its cells' borders rather than its own.
