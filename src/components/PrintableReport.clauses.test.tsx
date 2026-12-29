@@ -54,3 +54,14 @@ describe("an existing risk survey on the printed page", () => {
     for (const line of RISK_DISCLAIMERS_DEFAULT) expect(text).toContain(line);
   });
 });
+
+describe("the notes box at a page break", () => {
+  // "fit": kept whole whenever one sheet can hold it (lib/pdf-generate).
+  it.each(["general_safety", "risk_survey"] as const)("is marked to stay whole in %s, and its clauses too", (surveyType) => {
+    const page = printed(report({ surveyType }));
+    const title = [...page.querySelectorAll<HTMLElement>("[data-pdf-no-break]")].find((el) => el.textContent === "הערות וסייגים");
+    const box = title?.parentElement;
+    expect(box?.getAttribute("data-pdf-no-break")).toBe("fit");
+    expect(box!.querySelectorAll('[data-pdf-no-break=""]').length).toBeGreaterThan(5);
+  });
+});

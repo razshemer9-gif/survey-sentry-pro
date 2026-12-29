@@ -2551,13 +2551,11 @@ export const PrintableReport = forwardRef<HTMLDivElement, Props>(({ report: full
           )}
 
           {/* Disclaimers — what the survey is, and what it is not.
-              Numbered, because they get referred to by number. Each clause
-              is marked rather than the block as a whole: nine of them will
-              not fit on the tail of a page, and a block that cannot fit
-              anywhere would be pushed to a page of its own with the rest of
-              the report left short. A clause, though, always fits. */}
+              Numbered, because they get referred to by number. The block
+              stays on one sheet (owner, 29.12.2026), and only if it is longer
+              than a sheet does it break, between clauses ("fit"). */}
           {riskDisclaimerList.length > 0 && (
-            <div style={{ marginTop: 28, border: `1px solid ${accent}`, borderRadius: 12, padding: "16px 20px", background: "#f8fafc" }}>
+            <div data-pdf-no-break="fit" style={{ marginTop: 28, border: `1px solid ${accent}`, borderRadius: 12, padding: "16px 20px", background: "#f8fafc" }}>
               <div data-pdf-no-break="" style={{ fontWeight: 800, color: accent, fontSize: 14, marginBottom: 10 }}>הערות וסייגים</div>
               <div style={{ direction: "rtl" }}>
                 {riskDisclaimerList.map((line, i) => (
@@ -3480,12 +3478,12 @@ export const PrintableReport = forwardRef<HTMLDivElement, Props>(({ report: full
           </div>
         )}
 
-        {/* Disclaimer clauses — general_safety. Each clause is kept whole
-            rather than the block: the eight of them are long, and a block
-            that may not be split is one that can be pushed off the page or
-            cut. A clause always fits, so every one of them prints in full. */}
+        {/* Disclaimer clauses — general_safety. The block stays on one sheet:
+            with a few photographs above it, it was cut between clauses 3 and
+            4 (owner, 29.12.2026). The clauses can be added to, so one that
+            has grown longer than a sheet still breaks between them ("fit"). */}
         {report.surveyType === "general_safety" && safetyClauseList.length > 0 && (
-          <div style={{ marginTop: 32, border: "2px solid #1e3a8a", borderRadius: 14, padding: "20px 24px", backgroundColor: "#f0f4ff" }}>
+          <div data-pdf-no-break="fit" style={{ marginTop: 32, border: "2px solid #1e3a8a", borderRadius: 14, padding: "20px 24px", backgroundColor: "#f0f4ff" }}>
             <h3 data-pdf-no-break="" style={{ margin: "0 0 14px", fontSize: 17, fontWeight: 800, color: "#1e3a8a" }}>הערות וסייגים</h3>
             <div style={{ direction: "rtl" }}>
               {safetyClauseList.map((clause, idx) => (
@@ -3519,9 +3517,10 @@ export const PrintableReport = forwardRef<HTMLDivElement, Props>(({ report: full
           </div>
         )}
 
-        {/* Opinion summary */}
+        {/* Opinion summary. On a general-safety report it stays with the
+            sign-off under it, so a stamp never stands alone on a sheet. */}
         {report.accessibilityComplianceStatus && (
-          <div data-pdf-no-break="" style={{ marginTop: 32, border: "2px solid #1e3a8a", borderRadius: 14, padding: "20px 24px", backgroundColor: "#f0f4ff", pageBreakInside: "avoid" }}>
+          <div data-pdf-no-break="" data-pdf-keep-with-next={report.surveyType === "general_safety" ? "" : undefined} style={{ marginTop: 32, border: "2px solid #1e3a8a", borderRadius: 14, padding: "20px 24px", backgroundColor: "#f0f4ff", pageBreakInside: "avoid" }}>
             <h3 style={{ margin: "0 0 12px", fontSize: 17, fontWeight: 800, color: "#1e3a8a" }}>
               {report.surveyType === "general_safety" ? "סיכום ממצאי הבדיקה:" : "סיכום חוות הדעת:"}
             </h3>

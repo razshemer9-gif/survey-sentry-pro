@@ -78,7 +78,7 @@ export function onlyUnder(root: HTMLElement) {
  *    break, but only between two of its lines, never through one.
  */
 /** What the layout marks as a box no break may cut ("soft" ones aside). */
-const STRICT_NO_BREAK = '[data-pdf-no-break]:not([data-pdf-no-break="soft"])';
+const STRICT_NO_BREAK = '[data-pdf-no-break]:not([data-pdf-no-break="soft"]):not([data-pdf-no-break="fit"])';
 
 function unmarkedBoxes(root: HTMLElement, pageH: number, rel: (r: DOMRect) => NoBreakCard): NoBreakCard[] {
   const small = pageH / 2;
@@ -327,6 +327,12 @@ export async function generateReportPdf(
   // is inside it is collected like anything else — see ./pdf-slices)
   const marked = Array.from(element.querySelectorAll<HTMLElement>(STRICT_NO_BREAK))
     .map((el) => rel(el.getBoundingClientRect()));
+  // (a block marked "fit" is kept whole whenever one sheet can hold it; one
+  // longer than a sheet breaks between the marked boxes inside it, where a
+  // plain mark would shrink the whole of it onto one sheet)
+  marked.push(...Array.from(element.querySelectorAll<HTMLElement>('[data-pdf-no-break="fit"]'))
+    .map((el) => rel(el.getBoundingClientRect()))
+    .filter((b) => b.bottom - b.top <= PAGE_H));
   const softNoBreaks = Array.from(element.querySelectorAll<HTMLElement>('[data-pdf-no-break="soft"]'))
     .map((el) => rel(el.getBoundingClientRect()));
   // …every other row, picture and line of text…
@@ -351,11 +357,14 @@ export async function generateReportPdf(
     const lw = parseFloat(cs.borderLeftWidth) || 0;
     const rw = parseFloat(cs.borderRightWidth) || 0;
     if (lw > 0 && rw > 0 && cs.borderLeftStyle !== "none" && cs.borderRightStyle !== "none") {
-      const ruled = (w: string, st: string) => (parseFloat(w) || 0) > 0 && st !== "none";
+      // A box with rounded corners is not ruled again where it merely meets
+      // the cut: a straight line over it runs out past its corners.
+      const ruled = (w: string, st: string, ...radii: string[]) =>
+        (parseFloat(w) || 0) > 0 && st !== "none" && radii.every((r) => !(parseFloat(r) > 0));
       rule = {
         color: cs.borderLeftColor, width: lw,
-        ruledTop: ruled(cs.borderTopWidth, cs.borderTopStyle),
-        ruledBottom: ruled(cs.borderBottomWidth, cs.borderBottomStyle),
+        ruledTop: ruled(cs.borderTopWidth, cs.borderTopStyle, cs.borderTopLeftRadius, cs.borderTopRightRadius),
+        ruledBottom: ruled(cs.borderBottomWidth, cs.borderBottomStyle, cs.borderBottomLeftRadius, cs.borderBottomRightRadius),
       };
     } else if (el.tagName === "TABLE") {
       // A table drawn by its cells' borders rather than its own.
