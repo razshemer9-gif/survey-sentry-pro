@@ -1,15 +1,24 @@
 import { useRef, useState } from "react";
-import { Camera, Loader2, X } from "lucide-react";
+import { Camera, Images, Loader2, X } from "lucide-react";
 import { fileToCompressedDataUrl } from "@/lib/image";
 import { LargePhotoBadge } from "@/components/PhotoPicker";
 
+const TILE =
+  "flex h-16 w-16 flex-col items-center justify-center gap-1 rounded-lg border-2 border-dashed border-border " +
+  "text-muted-foreground hover:border-primary/50 hover:text-primary disabled:opacity-60";
+
 /**
- * A row's photos as a strip of thumbnails, with one small tile to add more.
+ * A row's photos as a strip of thumbnails, with two small tiles to add more:
+ * the camera and the gallery.
  *
  * For forms with many rows (בקר בטיחות has over thirty), where PhotoPicker's
- * full-width box and two buttons on every row would bury the text. The phone
- * offers camera or gallery from the one tile. Tapping a thumbnail opens it
- * in the editor.
+ * full-width box and two buttons on every row would bury the text. Tapping a
+ * thumbnail opens it in the editor.
+ *
+ * There used to be one tile, which left it to the phone to offer the camera.
+ * An iPhone does; a recent Android opens the gallery alone, and no photo could
+ * be taken from the report (owner, 29.12.2026). So the camera is asked for by
+ * name (`capture`), as PhotoPicker does.
  */
 export function PhotoStrip({
   photos, large, onAdd, onEdit, onRemove, alt,
@@ -21,7 +30,8 @@ export function PhotoStrip({
   onRemove: (index: number) => void;
   alt: string;
 }) {
-  const input = useRef<HTMLInputElement>(null);
+  const camera = useRef<HTMLInputElement>(null);
+  const gallery = useRef<HTMLInputElement>(null);
   const [busy, setBusy] = useState(false);
 
   async function handle(files: FileList | null) {
@@ -55,17 +65,24 @@ export function PhotoStrip({
           </button>
         </div>
       ))}
-      <button
-        type="button"
-        disabled={busy}
-        onClick={() => input.current?.click()}
-        className="grid h-16 w-16 place-items-center rounded-lg border-2 border-dashed border-border text-muted-foreground hover:border-primary/50 hover:text-primary disabled:opacity-60"
-        aria-label="צרף תמונה"
-      >
+      <button type="button" disabled={busy} onClick={() => camera.current?.click()} className={TILE} aria-label="צילום תמונה">
         {busy ? <Loader2 className="h-5 w-5 animate-spin" /> : <Camera className="h-5 w-5" />}
+        <span className="text-[11px] font-semibold leading-none">מצלמה</span>
+      </button>
+      <button type="button" disabled={busy} onClick={() => gallery.current?.click()} className={TILE} aria-label="בחירה מהגלריה">
+        <Images className="h-5 w-5" />
+        <span className="text-[11px] font-semibold leading-none">גלריה</span>
       </button>
       <input
-        ref={input}
+        ref={camera}
+        type="file"
+        accept="image/jpeg,image/png"
+        capture="environment"
+        className="hidden"
+        onChange={(e) => { handle(e.target.files); e.target.value = ""; }}
+      />
+      <input
+        ref={gallery}
         type="file"
         accept="image/*"
         multiple
