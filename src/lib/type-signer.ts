@@ -36,3 +36,26 @@ export function withTypeSigner(type: SurveyType | undefined | null, settings: Co
     yearsExperience: pick(fmt.signerYearsExperience, settings.yearsExperience),
   };
 }
+
+/**
+ * True when a report of this type must not be printed from these settings:
+ * they are the copy kept on the device, not the server's answer, and they
+ * name no signer. Such a copy may be older than the day the signer was filled
+ * in, and the report would go out in the employee's own name, with nothing on
+ * screen saying so. A kept copy that does name the signer is good offline.
+ *
+ * `ownersAccount`: the settings are the owner's own. He is the signer, and
+ * his settings name no other.
+ */
+export function signerUnknown(
+  type: SurveyType | undefined | null,
+  settings: ConsultantSettings,
+  source: "server" | "cache" | "none" | undefined,
+  ownersAccount: boolean,
+): boolean {
+  if (!hasTypeSigner(type) || source === "server" || ownersAccount) return false;
+  return !settings.reportFormats?.[type!]?.professionalName?.trim();
+}
+
+export const SIGNER_UNKNOWN_MESSAGE =
+  "פרטי החותם של הדוח לא התעדכנו במכשיר הזה — בדוק חיבור לאינטרנט ונסה שוב. הדוח לא הופק.";
