@@ -51,7 +51,8 @@ import { STANDARDS_DATA } from "@/lib/standards-data";
 import { eduFindingLabel } from "@/lib/edu-findings";
 import { reportIdentitySync } from "@/lib/report-identity";
 import { settingsAccountFor } from "@/lib/report-author-settings";
-import { getReport, loadCompanySafetyClauses, loadUserSettings, loadUserSettingsResult, saveCompanySafetyClauses, saveReferencePhotos, saveReport } from "@/lib/storage";
+import { SIGNER_UNKNOWN_MESSAGE, signerUnknown } from "@/lib/type-signer";
+import { getReport, loadCompanySafetyClauses, loadUserSettings, loadUserSettingsResult, saveCompanySafetyClauses, saveReferencePhotos, saveReport, type SettingsSource } from "@/lib/storage";
 import { isDirty } from "@/lib/offline-db";
 import { subscribeSyncStatus } from "@/lib/sync-engine";
 import { importWithReload } from "@/lib/dynamic-import";
@@ -268,14 +269,14 @@ export default function ReportEditor() {
   const autoSaveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const isFirstLoad = useRef(true);
 
-  // Accounts whose settings did not arrive at all: the server did not answer
-  // and this device keeps no copy. A report is not produced from those — see
-  // handleGenerate.
-  const settingsMissing = useRef<Record<string, boolean>>({});
+  // Where each account's settings came from. "none": the server did not
+  // answer and this device keeps no copy; a report is not produced from
+  // those — see handleGenerate.
+  const settingsSource = useRef<Record<string, SettingsSource>>({});
   useEffect(() => {
     if (!user) return;
     loadUserSettingsResult(user.id).then(({ settings: s, source }) => {
-      settingsMissing.current[user.id] = source === "none";
+      settingsSource.current[user.id] = source;
       setSettings(s); setSettingsLoaded(true);
     });
   }, [user]);
@@ -294,7 +295,7 @@ export default function ReportEditor() {
     let stale = false;
     loadUserSettingsResult(foreignAccount).then(({ settings: s, source }) => {
       if (stale) return;
-      settingsMissing.current[foreignAccount] = source === "none";
+      settingsSource.current[foreignAccount] = source;
       setForeignSettings({ id: foreignAccount, settings: s });
     });
     return () => { stale = true; };
@@ -705,13 +706,22 @@ export default function ReportEditor() {
       // on this device — ask once more, patiently, and do not produce a
       // report without them: it would go out unsigned and with no inspector's
       // name, and nothing on screen would say so (owner, 14.12.2026).
-      if (user && settingsAccount && (!reportSettingsReady || settingsMissing.current[settingsAccount])) {
+      // The same for a kept copy that does not name who signs this type: it
+      // may be from before the signer was filled in (lib/type-signer).
+      const ownersAccount = role === "owner" && settingsAccount === user?.id;
+      const noSigner = (s: ConsultantSettings, source?: SettingsSource) => signerUnknown(latest.surveyType, s, source, ownersAccount);
+      if (user && settingsAccount && (!reportSettingsReady || settingsSource.current[settingsAccount] === "none"
+        || noSigner(reportSettings, settingsSource.current[settingsAccount]))) {
         const { settings: fresh, source } = await loadUserSettingsResult(settingsAccount, 20_000);
         if (source === "none") {
           toast.error("ההגדרות (שם הבודק והחותמת) לא נטענו — בדוק חיבור לאינטרנט ונסה שוב. הדוח לא הופק.");
           return;
         }
-        settingsMissing.current[settingsAccount] = false;
+        if (noSigner(fresh, source)) {
+          toast.error(SIGNER_UNKNOWN_MESSAGE);
+          return;
+        }
+        settingsSource.current[settingsAccount] = source;
         flushSync(() => {
           if (settingsAccount === user.id) { setSettings(fresh); setSettingsLoaded(true); }
           else setForeignSettings({ id: settingsAccount, settings: fresh });

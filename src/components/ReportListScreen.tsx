@@ -7,11 +7,12 @@ import { AppShell } from "@/components/AppShell";
 import { ReportRow } from "@/components/ReportRow";
 import { useResolvedTheme } from "@/hooks/use-theme";
 import { useAuth } from "@/contexts/AuthContext";
-import { cachedReports, getReport, listReportAuthors, loadUserSettingsResult, pendingReportIds, refreshReports } from "@/lib/storage";
+import { cachedReports, getReport, listReportAuthors, loadUserSettingsResult, pendingReportIds, refreshReports, type SettingsSource } from "@/lib/storage";
 import { importWithReload } from "@/lib/dynamic-import";
 import { canShareFiles } from "@/lib/pdf";
 import { reportIdentitySync } from "@/lib/report-identity";
 import { loadSettingsForReports } from "@/lib/report-author-settings";
+import { SIGNER_UNKNOWN_MESSAGE, signerUnknown } from "@/lib/type-signer";
 import { Button } from "@/components/ui/button";
 import {
   Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle,
@@ -185,9 +186,11 @@ export function ReportListScreen({
       // and this device keeps no copy — has no name and no stamp to print.
       // Its reports are not produced, rather than go out unsigned.
       const unsigned = new Set<string>();
+      const sources = new Map<string, SettingsSource>();
       const loadOr = async (userId: string) => {
         const { settings, source } = await loadUserSettingsResult(userId, 20_000)
           .catch(() => ({ settings: { ...DEFAULT_SETTINGS }, source: "none" as const }));
+        sources.set(userId, source);
         if (source === "none") unsigned.add(userId);
         return settings;
       };
@@ -207,6 +210,15 @@ export function ReportListScreen({
       const noSettings = fetched.filter((r) => unsigned.has(settingsOf.get(r.id)?.accountId ?? ""));
       if (noSettings.length > 0) {
         toast.error("ההגדרות (שם הבודק והחותמת) לא נטענו — בדוק חיבור לאינטרנט ונסה שוב. הדוחות לא הופקו.");
+        return;
+      }
+      // A kept copy that does not name who signs the type may be out of date.
+      const noSigner = fetched.some((r) => {
+        const own = settingsOf.get(r.id);
+        return !!own && signerUnknown(r.surveyType, own.settings, sources.get(own.accountId), role === "owner" && own.accountId === user?.id);
+      });
+      if (noSigner) {
+        toast.error(SIGNER_UNKNOWN_MESSAGE);
         return;
       }
       // The signer's details, refreshed from הגדרות as the editor does
